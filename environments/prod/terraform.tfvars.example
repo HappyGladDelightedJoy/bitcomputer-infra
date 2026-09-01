@@ -1,0 +1,17 @@
+# prod 환경 입력값. 이 파일을 terraform.tfvars 로 복사해 쓴다.
+#
+# 비밀은 여기 넣지 않는다. RDS 비밀번호는 `manage_master_user_password = true`
+# 로 RDS 가 만들어 Secrets Manager 에 넣고, 애플리케이션은 External Secrets
+# Operator 로 받는다.
+
+environment = "prod"
+region      = "ap-northeast-2"
+
+vpc_cidr = "10.0.0.0/16"
+
+# AZ 순서(a·b·c)와 같은 순서다.
+private_app_subnet_cidrs  = ["10.0.10.0/24", "10.0.11.0/24", "10.0.12.0/24"]
+private_data_subnet_cidrs = ["10.0.20.0/24", "10.0.21.0/24", "10.0.22.0/24"]
+
+# 10.0.0.0/24 ~ 10.0.9.0/24 는 향후 public 서브넷이 필요해질 때를 위해 비워 둔다.
+# 서브넷은 추가할 수 있고 크기만 못 바꾼다.

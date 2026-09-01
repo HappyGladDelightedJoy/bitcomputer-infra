@@ -1,0 +1,22 @@
+// 이 파일은 `00-backend.tf` 로 복사해 쓴다. **부트스트랩 이후에.**
+//
+// 순서가 이렇다. state 를 담을 S3 버킷을 만드는 것이 `00-bootstrap` 이고,
+// 그 버킷이 없는 상태에서 이 backend 블록이 있으면 `terraform init` 이 실패한다.
+// 부트스트랩을 로컬 state 로 먼저 돌린 뒤 이 파일을 놓는다.
+//
+//   1. cd 00-bootstrap && terraform init && terraform apply     로컬 state
+//   2. cp 00-backend.tf.example 00-backend.tf                   버킷 이름 채우기
+//   3. cd environments/prod && terraform init                   S3 로 마이그레이션
+
+terraform {
+  backend "s3" {
+    bucket = "emr-platform-tfstate-<ACCOUNT_ID>"
+    key    = "dev/main/terraform.tfstate"
+    region = "ap-northeast-2"
+
+    # S3 네이티브 락. DynamoDB 테이블이 필요 없다.
+    use_lockfile = true
+
+    encrypt = true
+  }
+}
