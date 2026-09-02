@@ -17,7 +17,7 @@ BitComputer EMR 의 Terraform. 설계 근거는 앱 레포의 `Docs/09`~`13` 에
 AZ         a · b · c               AmazonMQ 클러스터가 3 AZ 를 요구한다
 VPC        prod 10.0.0.0/16        dev 10.1.0.0/16
 서브넷      private app x3 + private data x3.  public 없음
-NAT        Regional NAT 1개, Automatic Mode
+NAT        없음. AWS 서비스는 VPC Endpoint 로 연결
 ```
 
 ### 사이징
