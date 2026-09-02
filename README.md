@@ -53,7 +53,7 @@ environments/
   prod/                루트 모듈. 여기서 apply 한다
   dev/
 modules/
-  10-network/          VPC · 서브넷 · 라우팅 · NAT · VPC 엔드포인트
+  10-network/          VPC · 서브넷 · 라우팅 · IGW · VPC 엔드포인트
   20-security/         SG · IAM · KMS · ACM · WAF
   30-data/             RDS · EFS · S3 x2 · ElastiCache · AmazonMQ · AWS Backup
   40-platform/         Bastion · CloudFront · WAF Association
@@ -136,8 +136,9 @@ private app  kubernetes.io/role/internal-elb = 1
 
 public 서브넷이 없으므로 `kubernetes.io/role/elb` 태그도 없다.
 
-**IGW 는 필수다.** public 서브넷이 없어도 VPC 에 부착해야 한다. Regional NAT 과
-CloudFront VPC Origin 이 각각 "이 VPC 가 인터넷과 통할 수 있다"는 표시로 요구한다.
+**IGW는 CloudFront VPC Origin 조건 때문에 필수다.** VPC에 부착만 하고
+Private Route Table에는 IGW를 향하는 인터넷 기본 경로를 만들지 않는다.
+따라서 Private Subnet의 외부 인터넷 통신에는 사용되지 않는다.
 
 **SG 순환 참조.** 클러스터 SG 는 `eksctl` 이, RDS SG 는 Terraform 이 만든다.
 Terraform 이 클러스터 SG ID 를 참조하면 순환이 생기므로 **소스를 private app
