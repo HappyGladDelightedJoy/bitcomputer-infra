@@ -13,3 +13,9 @@ output "state_bucket_region" {
   description = "AWS region of the Terraform state bucket"
   value       = var.aws_region
 }
+
+# GitHub Actions Workflow의 role-to-assume 값으로 사용할 Role ARN
+output "github_actions_terraform_role_arn" {
+  description = "ARN of the Terraform execution role for GitHub Actions"
+  value       = aws_iam_role.github_actions_terraform.arn
+}
