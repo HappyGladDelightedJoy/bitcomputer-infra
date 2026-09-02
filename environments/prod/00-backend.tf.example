@@ -6,7 +6,7 @@
 //
 //   1. cd 00-bootstrap && terraform init && terraform apply     로컬 state
 //   2. cp 00-backend.tf.example 00-backend.tf                   버킷 이름 채우기
-//   3. cd environments/prod && terraform init                   S3 로 마이그레이션
+//   3. cd environments/prod && terraform init                   S3 Backend 초기화
 
 terraform {
   backend "s3" {
