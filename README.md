@@ -48,6 +48,7 @@ NAT        없음. AWS 서비스는 VPC Endpoint 로 연결
 ## 구조
 
 ```
+docs/                  브랜치 간 계약 문서 (설계 결정 · 변수/출력 이름)
 00-bootstrap/          state 버킷과 GH Actions OIDC 역할. 로컬 state
 environments/
   prod/                루트 모듈. 여기서 apply 한다
@@ -58,7 +59,11 @@ modules/
   20-security/         SG · IAM · KMS · ACM · WAF
   30-data/             RDS · EFS · S3 x2 · ElastiCache · AmazonMQ · AWS Backup
   40-platform/         Bastion · CloudFront · WAF Association
+  45-karpenter/        Karpenter 컨트롤러/노드 IAM · 인터럽션 큐 (count 로 게이팅)
   50-app/              Terraform 자원 없음 (gitops 레포 담당)
+eksctl/
+  cluster-poc.yaml     PoC 클러스터. eksctl 이 VPC 까지 만든다
+  cluster-prod.yaml    prod 클러스터. Terraform 이 만든 기존 서브넷을 받는다
 ```
 
 **숫자 접두사는 실행 순서가 아니다.** Terraform 은 의존성 그래프를 계산한다.
@@ -76,25 +81,28 @@ s3://emr-platform-tfstate-<account-id>/dev/main/terraform.tfstate
 
 ## 구축 순서
 
+**Terraform apply 가 세 번이다.** 클러스터가 없는 상태 → 있는 상태 → ALB 가
+있는 상태, 이 세 지점을 순서대로 지난다. 한 번에 끝내려 하면 존재하지 않는
+클러스터·ALB 를 참조하다 실패한다. (`bitcomputer-gitops` 쪽 단계는 그 레포
+README 를 본다 - 여기서는 이 레포가 관여하는 지점만 번호를 그대로 쓴다.)
+
 ```
-00-bootstrap
-→ 10-network 최소 기반
-→ 15-vpc-endpoints Private AWS 서비스 연결
-→ 20-security 최소 SG/IAM
-→ 40-platform Bastion 우선
-→ 30-data
-→ eksctl EKS (privateCluster, skipEndpointCreation)
-→ helm ArgoCD 1회 + root-app
-→ ArgoCD: ESO, Gateway API CRD, AWS LB 컨트롤러
-→ Gateway / HTTPRoute / Service
-→ 컨트롤러가 Private ALB 를 만든다
-→ 40-platform CloudFront VPC Origin · CDN · WAF Association
+1  00-bootstrap apply                                 ECR 미러 저장소 · gitops OIDC 역할
+2  (gitops) scripts/mirror-images.sh                  인터넷 있는 곳에서 이미지·차트를 ECR 로 미러
+3  environments/prod apply                            10 · 15 · 20 · 30 · 40(Bastion)
+                                                        enable_karpenter=false enable_cloudfront=false
+4  eksctl create cluster -f eksctl/cluster-prod.yaml   서브넷 id 를 output 값으로 채운 뒤 (20분쯤)
+5  environments/prod apply                            enable_karpenter=true → 45 계층 추가
+6  (gitops) envs/prod/values.yaml 에 output 값 반영     시크릿 emr-platform/prod/app 은 Secrets Manager 에 손으로
+7  Bastion 에서 ArgoCD 부트스트랩                        helm install argocd → ecr-secret 스크립트 → root-app.yaml
+8  (gitops) chart-v0.1.0 태그 push                     Helm 차트를 ECR 에 업로드
+9  ALB 생긴 뒤 environments/prod apply                  enable_cloudfront=true alb_arn=<Gateway 가 만든 ALB ARN>
 ```
 
-**마지막 단계가 Gateway 에 의존한다.** CloudFront Origin 에 ALB 가 필요한데
-그것은 Gateway 가 만든다. **한 번에 `terraform apply` 하면 실패한다.**
+**9단계가 7~8단계(Gateway)에 의존한다.** CloudFront Origin 에 ALB 가 필요한데
+그것은 Gateway API 컨트롤러가 클러스터 안에서 만든다.
 
-각 단계에서 이 절차를 반복한다.
+3·5·9단계 각각에서 이 절차를 반복한다.
 
 ```bash
 terraform fmt -recursive
@@ -117,12 +125,14 @@ terraform plan
 ```
 Gateway · HTTPRoute · Service 삭제  (컨트롤러가 ALB 를 회수한다)
 → CloudFront VPC Origin 삭제
-→ eksctl delete cluster
+→ Karpenter NodePool 삭제 · NodeClaim 이 다 사라졌는지 확인 (노드가 남으면 EC2 인스턴스가 고아로 남는다)
+→ eksctl delete cluster -f eksctl/cluster-prod.yaml
 → terraform destroy
 ```
 
 ALB 가 살아 있는 채로 서브넷을 지우면 ENI 의존 때문에 **오래 매달린 뒤
-실패한다.**
+실패한다.** Karpenter 가 띄운 노드도 마찬가지다 - eksctl 이 만든 노드그룹이
+아니라서 `eksctl delete cluster` 가 회수하지 않는다.
 
 ---
 
@@ -130,10 +140,13 @@ ALB 가 살아 있는 채로 서브넷을 지우면 ENI 의존 때문에 **오�
 
 **서브넷 EKS 태그.** `eksctl` 에 기존 서브넷을 넘기면 **태그를 추가하지 않는다.**
 없으면 LB 컨트롤러가 서브넷을 못 찾고, **클러스터를 다 만든 뒤 Gateway 가 안 뜨는
-형태로** 드러난다.
+형태로** 드러난다. `cluster-prod.yaml` 은 (`cluster-poc.yaml` 과 달리) 기존
+서브넷을 받으므로 세 태그 모두 `10-network` 모듈이 미리 붙여 둬야 한다.
 
 ```
 private app  kubernetes.io/role/internal-elb = 1
+private app  kubernetes.io/cluster/<cluster_name> = shared   # eksctl 이 기존 서브넷임을 인식하는 조건
+private app  karpenter.sh/discovery = <cluster_name>          # EC2NodeClass 의 subnetSelectorTerms 가 참조
 ```
 
 public 서브넷이 없으므로 `kubernetes.io/role/elb` 태그도 없다.
@@ -150,3 +163,30 @@ Terraform 이 클러스터 SG ID 를 참조하면 순환이 생기므로 **소�
 Terraform 이 모른다. StorageClass 의 `tagSpecification` 과 AWS Backup selection
 조건이 **같은 태그**여야 한다. 어긋나면 백업 계획은 만들어지는데 대상이 0건이 되고,
 콘솔에서 초록으로 보이므로 **복원할 때까지 모른다.**
+
+---
+
+## 이 브랜치에서 바뀐 것
+
+`feat/prod-layers-b` (`docs/2026-09-03-prod-layers-design.md` 1.7~1.11 담당).
+같은 계약 문서의 1.2~1.6, 1.4 는 사이블링 브랜치(`feat/prod-layers-a`)가 만든다 -
+`modules/10-network` 의 `cluster_name` 변수, `modules/15-vpc-endpoints` 의
+`logs`·`ec2messages` 엔드포인트, `modules/20-security`, `modules/30-data`,
+`00-bootstrap` 의 ECR·gitops OIDC 추가는 이 브랜치의 diff 에 없다. 병합 전까지는
+아래 목록 중 `environments/prod` 는 **이 저장소에서 단독으로 `terraform validate`
+가 되지 않는다** - `module.security`·`module.data` 가 아직 없기 때문이다.
+
+```
+신설   modules/40-platform     Bastion(SSM 전용) · CloudFront VPC Origin · WAF 연결 설명
+신설   modules/45-karpenter    Karpenter 컨트롤러/노드 IAM · SQS 인터럽션 큐 (count 로 게이팅)
+신설   eksctl/cluster-prod.yaml   기존 서브넷을 받는 prod 클러스터 정의. cluster-poc.yaml 은 그대로
+수정   environments/prod       30-modules.tf 에 security·data·platform·karpenter 배선,
+                                40-outputs.tf 신설, variables.tf 에 cluster_name·enable_karpenter·
+                                enable_cloudfront·alb_arn·domain_name 추가
+```
+
+**설계 문서와 다르게 구현한 것 하나.** `40-platform` 의 Bastion `user_data` 는
+dnf·curl 로 도구를 설치하지 않는다 - Private App Subnet 에 NAT 가 없어 그
+설치 자체가 조용히 실패하기 때문이다. SSM Agent 재확인만 하는 no-op 로 줄이고,
+kubectl·helm·eksctl·git·jq 설치 절차는 `modules/40-platform/README.md` 의 수동
+단계(S3 로 중계)로 옮겼다. 자세한 이유는 그 README 를 본다.

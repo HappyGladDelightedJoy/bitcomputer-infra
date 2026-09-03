@@ -59,3 +59,57 @@ variable "private_data_subnet_cidrs" {
     error_message = "AZ 3개에 하나씩, 정확히 3개여야 한다."
   }
 }
+
+variable "cluster_name" {
+  description = <<-EOT
+    eksctl 이 만들 EKS 클러스터 이름.
+
+    10-network 의 서브넷 태그(kubernetes.io/cluster/<이름>, karpenter.sh/discovery),
+    45-karpenter 의 OIDC 조회·인터럽션 큐 이름, eksctl/cluster-prod.yaml 의
+    metadata.name 이 전부 이 값과 같아야 한다.
+  EOT
+  type        = string
+  default     = "emr-platform-prod"
+}
+
+variable "enable_karpenter" {
+  description = <<-EOT
+    45-karpenter 모듈 전체를 켤지 여부. 기본 false.
+
+    eksctl 로 클러스터를 만들기 전(1차 apply)에는 OIDC Provider 를 조회할
+    대상이 없어 반드시 false 여야 한다. 클러스터 생성 후 2차 apply 에서
+    true 로 바꾼다 - 3 단계 apply 순서는 루트 README 를 본다.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "enable_cloudfront" {
+  description = <<-EOT
+    40-platform 의 CloudFront 배포를 켤지 여부. 기본 false.
+
+    CloudFront VPC Origin 이 가리킬 Internal ALB 는 Gateway API 컨트롤러가
+    클러스터 안에서 만든다. ALB 가 생긴 뒤에야 alb_arn 과 함께 켤 수 있다
+    (3 단계 apply 의 마지막 단계).
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "alb_arn" {
+  description = "CloudFront VPC Origin 이 가리킬 Internal ALB ARN. enable_cloudfront=true 면 필수"
+  type        = string
+  default     = ""
+}
+
+variable "domain_name" {
+  description = <<-EOT
+    CloudFront·ACM 에 붙일 커스텀 도메인. 비어 있으면(기본값) ACM 인증서를
+    만들지 않고, CloudFront 는 기본 도메인(*.cloudfront.net)만 쓴다.
+
+    Route53 레코드는 만들지 않는다 - ACM 검증 CNAME 은 output 으로만 나가고,
+    실제 DNS 등록은 운영자가 손으로 한다(20-security 모듈 README 참고).
+  EOT
+  type        = string
+  default     = ""
+}

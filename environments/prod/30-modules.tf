@@ -8,8 +8,9 @@ module "network" {
   name_prefix = local.name_prefix
   common_tags = local.common_tags
 
-  vpc_cidr = var.vpc_cidr
-  azs      = local.azs
+  vpc_cidr     = var.vpc_cidr
+  azs          = local.azs
+  cluster_name = var.cluster_name
 
   private_app_subnet_cidrs  = var.private_app_subnet_cidrs
   private_data_subnet_cidrs = var.private_data_subnet_cidrs
@@ -30,4 +31,76 @@ module "vpc_endpoints" {
 
   private_app_route_table_id  = module.network.private_app_route_table_id
   private_data_route_table_id = module.network.private_data_route_table_id
+}
+
+# SG · IAM(Bastion) · KMS(RDS) · WAF(CloudFront용) · ACM(선택) 구성
+#
+# WAF와 ACM은 us-east-1에서만 만들 수 있어(10-providers.tf 주석 참고) 이 모듈에
+# aws.us_east_1 provider alias를 넘긴다.
+module "security" {
+  source = "../../modules/20-security"
+
+  providers = {
+    aws.us_east_1 = aws.us_east_1
+  }
+
+  name_prefix = local.name_prefix
+  common_tags = local.common_tags
+
+  vpc_id                   = module.network.vpc_id
+  private_app_subnet_cidrs = module.network.private_app_subnet_cidrs
+
+  domain_name = var.domain_name
+}
+
+# RDS · EFS · S3(로그·X-Ray) · ElastiCache · AmazonMQ · AWS Backup
+#
+# 대부분의 입력은 모듈 기본값이 이미 prod 목표값이라 여기서는 이 환경에서만
+# 정해지는 값(서브넷 · SG · KMS 키)만 넘긴다.
+module "data" {
+  source = "../../modules/30-data"
+
+  name_prefix = local.name_prefix
+  common_tags = local.common_tags
+
+  vpc_id                  = module.network.vpc_id
+  private_data_subnet_ids = module.network.private_data_subnet_ids
+  data_sg_id              = module.security.data_sg_id
+  rds_kms_key_arn         = module.security.rds_kms_key_arn
+}
+
+# Bastion과 CloudFront.
+#
+# CloudFront는 enable_cloudfront=false가 기본이다 - ALB가 Gateway API
+# 컨트롤러로 생긴 뒤에야 alb_arn을 채워 켤 수 있다(3단계 apply. 루트 README 참고).
+module "platform" {
+  source = "../../modules/40-platform"
+
+  name_prefix = local.name_prefix
+  common_tags = local.common_tags
+
+  private_app_subnet_id         = module.network.private_app_subnet_ids[0]
+  bastion_sg_id                 = module.security.bastion_sg_id
+  bastion_instance_profile_name = module.security.bastion_instance_profile_name
+  cluster_name                  = var.cluster_name
+
+  enable_cloudfront   = var.enable_cloudfront
+  alb_arn             = var.alb_arn
+  waf_web_acl_arn     = module.security.waf_web_acl_arn
+  acm_certificate_arn = module.security.acm_certificate_arn
+  domain_name         = var.domain_name
+}
+
+# Karpenter 컨트롤러/노드 IAM과 인터럽션 큐.
+#
+# enable_karpenter=false가 기본이다 - eksctl로 클러스터를 만들기 전에는
+# OIDC Provider를 조회할 대상이 없다(모듈 내부에서 count로 게이팅한다).
+module "karpenter" {
+  source = "../../modules/45-karpenter"
+
+  name_prefix = local.name_prefix
+  common_tags = local.common_tags
+
+  cluster_name     = var.cluster_name
+  enable_karpenter = var.enable_karpenter
 }
