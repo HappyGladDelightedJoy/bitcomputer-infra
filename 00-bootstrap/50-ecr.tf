@@ -6,15 +6,14 @@ locals {
     "emr/frontend"           = "IMMUTABLE"
     "emr/llm-gateway"        = "IMMUTABLE"
     "emr/prescription"       = "IMMUTABLE"
-    # 실제 계정에는 emr/seed-data가 아니라 emr/seeder로 만들어져 있다.
-    # 코드를 실제 이름에 맞춘다 (README의 import 절차를 먼저 따른다).
+    # 시더 이미지. 앱 레포 CI 가 미는 이름이 emr/seeder 다(emr/seed-data 는 오기).
     "emr/seeder"           = "IMMUTABLE"
     "emr/spring-boot"      = "IMMUTABLE"
     "emr/validation-agent" = "IMMUTABLE"
     "emr/xraygraph"        = "IMMUTABLE"
 
-    # 아래 두 저장소는 콘솔에서 먼저 만들어졌다. Terraform이 관리하게 하려면
-    # apply 전에 README의 import 명령을 실행해야 한다.
+    # 서드파티 미러. PoC 때 콘솔로 만들었던 것은 2026-09-03 에 지웠다 - 이제
+    # 이 층이 처음부터 만든다(README "이 층이 계정의 유일한 소유자다").
     "emr/mirror/arangodb"                     = "IMMUTABLE"
     "emr/mirror/aws-load-balancer-controller" = "IMMUTABLE"
 

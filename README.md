@@ -165,17 +165,16 @@ Terraform 이 모른다. StorageClass 의 `tagSpecification` 과 AWS Backup sele
 
 ---
 
-## 이 브랜치에서 바뀐 것
+## 2026-09-03 에 바뀐 것 (feat/prod-layers)
 
-`feat/prod-layers-b` (`docs/2026-09-03-prod-layers-design.md` 1.7~1.11 담당).
-같은 계약 문서의 1.2~1.6, 1.4 는 사이블링 브랜치(`feat/prod-layers-a`)가 만든다 -
-`modules/10-network` 의 `cluster_name` 변수, `modules/15-vpc-endpoints` 의
-`logs`·`ec2messages` 엔드포인트, `modules/20-security`, `modules/30-data`,
-`00-bootstrap` 의 ECR·gitops OIDC 추가는 이 브랜치의 diff 에 없다. 병합 전까지는
-아래 목록 중 `environments/prod` 는 **이 저장소에서 단독으로 `terraform validate`
-가 되지 않는다** - `module.security`·`module.data` 가 아직 없기 때문이다.
+`docs/2026-09-03-prod-layers-design.md` 계약대로 prod 층을 완성했다.
 
 ```
+수정   00-bootstrap            ECR 미러 저장소 추가 · gitops/app 용 GitHub Actions 역할 추가
+수정   modules/10-network      cluster_name 변수, 서브넷 태그(kubernetes.io/cluster · karpenter.sh/discovery)
+수정   modules/15-vpc-endpoints  logs · ec2messages 추가 (14종)
+신설   modules/20-security     데이터/Bastion SG · RDS KMS · Bastion IAM · WAF · ACM
+신설   modules/30-data         RDS · EFS · S3 x2 · ElastiCache · AmazonMQ · AWS Backup
 신설   modules/40-platform     Bastion(SSM 전용) · CloudFront VPC Origin · WAF 연결 설명
 신설   modules/45-karpenter    Karpenter 컨트롤러/노드 IAM · SQS 인터럽션 큐 (count 로 게이팅)
 신설   eksctl/cluster-prod.yaml   기존 서브넷을 받는 prod 클러스터 정의. PoC 정의(cluster-poc.yaml)는 지웠다
@@ -183,6 +182,9 @@ Terraform 이 모른다. StorageClass 의 `tagSpecification` 과 AWS Backup sele
                                 40-outputs.tf 신설, variables.tf 에 cluster_name·enable_karpenter·
                                 enable_cloudfront·alb_arn·domain_name 추가
 ```
+
+`environments/dev` 는 뼈대(providers·locals·variables)만 있고 모듈 배선이 없다.
+dev 환경을 실제로 만들 때 prod 의 `30-modules.tf` `40-outputs.tf` 를 옮겨 배선한다.
 
 **설계 문서와 다르게 구현한 것 하나.** `40-platform` 의 Bastion `user_data` 는
 dnf·curl 로 도구를 설치하지 않는다 - Private App Subnet 에 NAT 가 없어 그
