@@ -36,3 +36,18 @@ output "private_data_subnet_cidrs" {
     for az in var.azs : aws_subnet.private_data[az].cidr_block
   ]
 }
+
+output "internet_gateway_id" {
+  description = "CloudFront VPC Origin 조건을 위해 VPC에 부착한 Internet Gateway ID"
+  value       = aws_internet_gateway.main.id
+}
+
+output "private_app_route_table_id" {
+  description = "Private App Subnet 3개가 공통으로 사용하는 Route Table ID"
+  value       = aws_route_table.private_app.id
+}
+
+output "private_data_route_table_id" {
+  description = "Private Data Subnet 3개가 공통으로 사용하는 Route Table ID"
+  value       = aws_route_table.private_data.id
+}
