@@ -1,0 +1,49 @@
+output "rds_security_group_id" {
+  description = "RDS MySQL에 연결할 Security Group ID"
+  value       = aws_security_group.data["rds"].id
+}
+
+output "elasticache_security_group_id" {
+  description = "ElastiCache Redis에 연결할 Security Group ID"
+  value       = aws_security_group.data["elasticache"].id
+}
+
+output "amazonmq_security_group_id" {
+  description = "AmazonMQ RabbitMQ에 연결할 Security Group ID"
+  value       = aws_security_group.data["amazonmq"].id
+}
+
+output "efs_security_group_id" {
+  description = "EFS Mount Target에 연결할 Security Group ID"
+  value       = aws_security_group.data["efs"].id
+}
+
+output "bastion_security_group_id" {
+  description = "Private SSM Bastion에 연결할 Security Group ID"
+  value       = aws_security_group.bastion.id
+}
+
+output "bastion_role_arn" {
+  description = "Private SSM Bastion IAM Role ARN"
+  value       = aws_iam_role.bastion.arn
+}
+
+output "bastion_instance_profile_name" {
+  description = "Private SSM Bastion에 연결할 IAM Instance Profile 이름"
+  value       = aws_iam_instance_profile.bastion.name
+}
+
+output "rds_kms_key_id" {
+  description = "RDS 전용 KMS Key ID"
+  value       = aws_kms_key.rds.key_id
+}
+
+output "rds_kms_key_arn" {
+  description = "RDS 전용 KMS Key ARN"
+  value       = aws_kms_key.rds.arn
+}
+
+output "rds_kms_alias_name" {
+  description = "RDS 전용 KMS Alias 이름"
+  value       = aws_kms_alias.rds.name
+}

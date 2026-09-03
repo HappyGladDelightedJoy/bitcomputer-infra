@@ -59,3 +59,18 @@ variable "private_data_subnet_cidrs" {
     error_message = "AZ 3개에 하나씩, 정확히 3개여야 한다."
   }
 }
+
+variable "eks_cluster_name" {
+  description = "Bastion이 조회하고 운영할 Production EKS Cluster 이름"
+  type        = string
+  default     = "emr-platform-prod-eks"
+
+  validation {
+    condition = (
+      length(var.eks_cluster_name) >= 1 &&
+      length(var.eks_cluster_name) <= 100 &&
+      can(regex("^[0-9A-Za-z_-]*$", var.eks_cluster_name))
+    )
+    error_message = "eks_cluster_name은 유효한 EKS Cluster 이름이어야 한다."
+  }
+}

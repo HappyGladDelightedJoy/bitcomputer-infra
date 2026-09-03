@@ -5,7 +5,7 @@
 ## 만드는 것
 
 ```text
-Security Group   RDS · ElastiCache · AmazonMQ · EFS · Bastion · Internal ALB
+Security Group   RDS · ElastiCache · AmazonMQ · EFS · Bastion
 IAM              Bastion Role · Instance Profile
 KMS              RDS 전용 고객 관리형 키와 Alias
 ```
@@ -24,9 +24,8 @@ ACM과 WAF는 이번 모듈에서 만들지 않는다.
 ```text
 10-data-security-groups.tf   RDS · ElastiCache · AmazonMQ · EFS
 20-bastion-security.tf       Bastion SG
-30-alb-security.tf           Internal ALB SG
-40-bastion-iam.tf            Bastion Role · Instance Profile
-50-rds-kms.tf                RDS KMS Key · Alias
+30-bastion-iam.tf            Bastion Role · Instance Profile
+40-rds-kms.tf                RDS KMS Key · Alias
 variables.tf
 outputs.tf
 versions.tf
@@ -88,60 +87,6 @@ Bastion egress:
 Bastion에서 EFS로 직접 접근하거나 RabbitMQ 관리 콘솔에 접근하는 규칙은 만들지
 않는다.
 
-## Internal ALB SG
-
-초기 CloudFront VPC Origin과 Internal ALB 사이는 HTTP 80을 사용한다.
-
-Ingress:
-
-```text
-CloudFront Managed Prefix List → TCP 80
-```
-
-사용할 AWS Managed Prefix List:
-
-```text
-com.amazonaws.global.cloudfront.origin-facing
-```
-
-Egress:
-
-| Target | 프로토콜/포트 |
-|---|---|
-| frontend | TCP 3000 |
-| spring-boot | TCP 8080 |
-| xraygraph | TCP 8000 |
-
-Egress 대상은 Private App Subnet CIDR로 제한한다.
-
-CloudFront VPC Origin이 생성되면 AWS가 다음 이름의 Service-managed SG를 자동으로
-생성한다.
-
-```text
-CloudFront-VPCOrigins-Service-SG
-```
-
-Service-managed SG를 이용하는 방식은 CloudFront Managed Prefix List보다 더
-좁지만 VPC Origin 생성 후에만 사용할 수 있다. AWS 예약 이름으로 시작하는 SG를
-Terraform에서 직접 만들지 않는다.
-
-Custom Domain과 서울 리전 ALB 인증서가 준비되면 CloudFront와 ALB 사이를 HTTPS
-443으로 전환한다.
-
-## CloudFront VPC Origin NACL 주의사항
-
-CloudFront VPC Origin 트래픽은 NACL 인바운드 규칙을 평가하지 않지만, 응답 경로의
-NACL 아웃바운드 규칙은 평가한다.
-
-따라서 별도 Custom NACL을 적용할 경우 CloudFront로 돌아가는 다음 Ephemeral Port를
-허용해야 한다.
-
-```text
-TCP 1024-65535
-```
-
-현재 기본 NACL을 사용한다면 별도 변경은 필요하지 않다.
-
 ## Bastion IAM
 
 EKS Cluster는 Bastion이 아니라 GitHub Actions에서 생성한다.
@@ -202,7 +147,6 @@ elasticache_security_group_id
 amazonmq_security_group_id
 efs_security_group_id
 bastion_security_group_id
-alb_security_group_id
 bastion_role_arn
 bastion_instance_profile_name
 rds_kms_key_id
@@ -215,8 +159,6 @@ rds_kms_alias_name
 - 기존 Network 및 VPC Endpoint 자원이 변경되거나 삭제되지 않아야 한다.
 - Public ingress가 없어야 한다.
 - Bastion ingress가 없어야 한다.
-- ALB ingress는 CloudFront Managed Prefix List의 TCP 80만 허용해야 한다.
-- ALB egress는 TCP 3000, 8000, 8080만 허용해야 한다.
 - 데이터 SG는 정의된 서비스 포트만 허용해야 한다.
 - Bastion에는 인프라 생성 권한이 없어야 한다.
 - KMS Key는 자동 회전과 `prevent_destroy`가 설정돼야 한다.
