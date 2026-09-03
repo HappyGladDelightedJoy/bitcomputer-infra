@@ -4,8 +4,9 @@
 # 로 RDS 가 만들어 Secrets Manager 에 넣고, 애플리케이션은 External Secrets
 # Operator 로 받는다.
 
-environment = "prod"
-region      = "ap-northeast-2"
+environment  = "prod"
+region       = "ap-northeast-2"
+cluster_name = "emr-platform-prod"
 
 vpc_cidr = "10.0.0.0/16"
 
@@ -15,3 +16,15 @@ private_data_subnet_cidrs = ["10.0.20.0/24", "10.0.21.0/24", "10.0.22.0/24"]
 
 # 10.0.0.0/24 ~ 10.0.9.0/24는 향후 네트워크 확장을 위해 비워 둔다.
 # 현재 설계에서는 Public Subnet과 NAT Gateway를 만들지 않는다.
+
+# --- 3단계 apply. 루트 README "구축 순서" 참고 ---
+#
+# 1단계 (10·15·20·30·40 계층. 클러스터 없음): 아래 둘 다 false로 둔 채 apply.
+# eksctl 로 클러스터를 만든 뒤, 2단계에서 enable_karpenter 만 true 로 바꿔
+# 다시 apply(45 계층). ALB 가 Gateway API 컨트롤러로 생긴 뒤 3단계에서
+# enable_cloudfront 와 alb_arn 을 채워 마지막으로 apply한다.
+
+enable_karpenter  = false # 1단계 false → 클러스터 생성 후 2단계에서 true
+enable_cloudfront = false # 1·2단계 false → ALB 생성 후 3단계에서 true
+alb_arn           = ""    # 3단계에서 Gateway API 컨트롤러가 만든 ALB ARN
+domain_name       = ""    # 커스텀 도메인을 쓸 때만. 비우면 ACM 인증서를 만들지 않는다
