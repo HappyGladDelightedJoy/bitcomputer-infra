@@ -62,7 +62,6 @@ modules/
   45-karpenter/        Karpenter 컨트롤러/노드 IAM · 인터럽션 큐 (count 로 게이팅)
   50-app/              Terraform 자원 없음 (gitops 레포 담당)
 eksctl/
-  cluster-poc.yaml     PoC 클러스터. eksctl 이 VPC 까지 만든다
   cluster-prod.yaml    prod 클러스터. Terraform 이 만든 기존 서브넷을 받는다
 ```
 
@@ -140,7 +139,7 @@ ALB 가 살아 있는 채로 서브넷을 지우면 ENI 의존 때문에 **오�
 
 **서브넷 EKS 태그.** `eksctl` 에 기존 서브넷을 넘기면 **태그를 추가하지 않는다.**
 없으면 LB 컨트롤러가 서브넷을 못 찾고, **클러스터를 다 만든 뒤 Gateway 가 안 뜨는
-형태로** 드러난다. `cluster-prod.yaml` 은 (`cluster-poc.yaml` 과 달리) 기존
+형태로** 드러난다. `cluster-prod.yaml` 은 (VPC 까지 eksctl 이 만들던 PoC 정의와 달리) 기존
 서브넷을 받으므로 세 태그 모두 `10-network` 모듈이 미리 붙여 둬야 한다.
 
 ```
@@ -179,7 +178,7 @@ Terraform 이 모른다. StorageClass 의 `tagSpecification` 과 AWS Backup sele
 ```
 신설   modules/40-platform     Bastion(SSM 전용) · CloudFront VPC Origin · WAF 연결 설명
 신설   modules/45-karpenter    Karpenter 컨트롤러/노드 IAM · SQS 인터럽션 큐 (count 로 게이팅)
-신설   eksctl/cluster-prod.yaml   기존 서브넷을 받는 prod 클러스터 정의. cluster-poc.yaml 은 그대로
+신설   eksctl/cluster-prod.yaml   기존 서브넷을 받는 prod 클러스터 정의. PoC 정의(cluster-poc.yaml)는 지웠다
 수정   environments/prod       30-modules.tf 에 security·data·platform·karpenter 배선,
                                 40-outputs.tf 신설, variables.tf 에 cluster_name·enable_karpenter·
                                 enable_cloudfront·alb_arn·domain_name 추가
