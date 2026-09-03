@@ -9,7 +9,7 @@ resource "aws_elasticache_subnet_group" "main" {
 
 resource "aws_elasticache_replication_group" "main" {
   replication_group_id = "${var.name_prefix}-redis"
-  description           = "Session/cache store for bitcomputer"
+  description          = "Session/cache store for bitcomputer"
 
   engine         = "redis"
   engine_version = var.redis_engine_version
@@ -23,7 +23,7 @@ resource "aws_elasticache_replication_group" "main" {
   multi_az_enabled           = var.redis_replicas > 0
   automatic_failover_enabled = var.redis_replicas > 0
 
-  subnet_group_name = aws_elasticache_subnet_group.main.name
+  subnet_group_name  = aws_elasticache_subnet_group.main.name
   security_group_ids = [var.data_sg_id]
 
   at_rest_encryption_enabled = true

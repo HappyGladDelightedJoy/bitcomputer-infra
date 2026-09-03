@@ -10,7 +10,7 @@ locals {
     "ec2messages", # SSM 세션의 명령 채널. ssmmessages와 별도 API라 둘 다 있어야 SSM 세션이 붙는다.
     "ecr.api",
     "ecr.dkr",
-    "eks",              # bastion에서 `aws eks update-kubeconfig`로 클러스터 정보를 받을 때 사용
+    "eks",               # bastion에서 `aws eks update-kubeconfig`로 클러스터 정보를 받을 때 사용
     "elasticfilesystem", # EFS CSI 컨트롤러가 마운트 타깃 정보를 조회할 때 사용
     "elasticloadbalancing",
     "logs", # CloudWatch Logs. Fluent Bit·컨테이너 로그 전송, RDS/MQ 로그 내보내기가 이 API를 쓴다.

@@ -39,10 +39,10 @@ resource "aws_secretsmanager_secret_version" "mq" {
 resource "aws_mq_broker" "main" {
   broker_name = "${var.name_prefix}-mq"
 
-  engine_type    = "RabbitMQ"
-  engine_version = var.mq_engine_version
+  engine_type        = "RabbitMQ"
+  engine_version     = var.mq_engine_version
   host_instance_type = var.mq_instance_type
-  deployment_mode = var.mq_deployment_mode
+  deployment_mode    = var.mq_deployment_mode
 
   # CLUSTER_MULTI_AZ는 노드 3개를 서로 다른 AZ에 두므로 Subnet 3개가 필요하고,
   # SINGLE_INSTANCE는 노드가 하나라 Subnet도 하나만 쓴다.
