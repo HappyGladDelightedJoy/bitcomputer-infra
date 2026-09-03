@@ -31,6 +31,12 @@ resource "aws_subnet" "private_app" {
 
     # AWS Load Balancer Controller가 Internal ALB를 생성할 Private Subnet으로 탐색할 수 있게 하는 역할 태그
     "kubernetes.io/role/internal-elb" = "1"
+
+    # eksctl이 기존 Subnet을 클러스터에 받아들일 때 이 태그를 요구한다.
+    "kubernetes.io/cluster/${var.cluster_name}" = "shared"
+
+    # Karpenter EC2NodeClass의 subnetSelectorTerms가 이 태그로 Subnet을 찾는다.
+    "karpenter.sh/discovery" = var.cluster_name
   })
 }
 

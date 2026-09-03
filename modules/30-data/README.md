@@ -52,6 +52,23 @@ flask-radiology 가 `overlay/` 에 각자 쓴다. EBS 는 ReadWriteOnce 라 안 
 용량은 작다(X-ray 원본 1장 46KB). 단가가 S3 의 10배여도 이 규모에서 절대 금액
 차이가 무의미하다.
 
+## Redis (ElastiCache)
+
+```
+엔진        Redis 7.1
+노드        cache.t3.medium
+포트        6379 (평문)
+복제        redis_replicas 만큼. 0이면 단일 노드
+스냅샷      7일 보존
+```
+
+**`transit_encryption_enabled = false`로 둔다.** 앱이 지금 평문 6379로 접속하는
+구조라, 켜면 애플리케이션 커넥션 문자열과 클라이언트 TLS 설정을 같이 바꿔야
+한다. 이번 범위에는 넣지 않았다(design doc 4절 "이번에 하지 않는 것").
+
+`redis_replicas = 0`이면 `multi_az_enabled`·`automatic_failover_enabled`도
+같이 끈다 — Replica가 없는데 장애 조치 옵션만 켜 두면 대상이 없어 오류가 난다.
+
 ## AmazonMQ
 
 ```
@@ -95,3 +112,20 @@ EBS 스냅샷은 crash-consistent 다. ArangoDB 는 WAL 이 있어 대부분 복
 | 합성 케이스 | 스크립트 재실행 (결정론적) |
 | X-ray 코퍼스 | CheXpert 재시드 (4.5분) |
 | **운영 중 쌓인 피드백 이력** | **백업뿐이다** |
+
+## 입력 / 출력
+
+```text
+입력   name_prefix · common_tags · vpc_id · private_data_subnet_ids · data_sg_id
+       rds_kms_key_arn (모두 20-security 출력)
+       rds_instance_class · rds_engine_version · rds_multi_az · rds_backup_retention_days
+       rds_deletion_protection · redis_node_type · redis_engine_version · redis_replicas
+       mq_instance_type · mq_engine_version · mq_deployment_mode · mq_username
+       efs_transition_to_ia · backup_retention_days
+       (기본값은 전부 prod 목표값. dev나 다른 사이징이 필요하면 override)
+
+출력   rds_address · rds_port · rds_master_user_secret_arn
+       redis_primary_endpoint · redis_port
+       mq_amqps_endpoint(host만, 포트 5671은 별도) · mq_secret_arn
+       efs_id · xray_bucket · logs_bucket · backup_vault_name
+```

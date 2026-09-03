@@ -75,3 +75,14 @@ variable "common_tags" {
   type        = map(string)
   nullable    = false
 }
+
+variable "cluster_name" {
+  description = "EKS 클러스터 이름. Private App Subnet의 EKS·Karpenter 탐색 태그에 사용"
+  type        = string
+  nullable    = false
+
+  validation {
+    condition     = trimspace(var.cluster_name) != ""
+    error_message = "cluster_name은 빈 문자열일 수 없다."
+  }
+}
