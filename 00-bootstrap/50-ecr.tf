@@ -1,7 +1,7 @@
 # 애플리케이션 이미지와 Helm Chart를 저장할 Private ECR Repository
 locals {
   ecr_repositories = {
-    "emr/charts/bitcomputer" = "MUTABLE"
+    "emr/charts/bitcomputer" = "IMMUTABLE"
     "emr/flask-radiology"    = "IMMUTABLE"
     "emr/frontend"           = "IMMUTABLE"
     "emr/llm-gateway"        = "IMMUTABLE"
