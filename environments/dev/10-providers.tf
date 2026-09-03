@@ -1,7 +1,7 @@
 terraform {
-  # 6.24.0 이 하한이다. Regional NAT Gateway 의 `availability_mode = "regional"`
-  # 이 그 버전부터 들어왔다 — 낮추면 NAT 가 조용히 존별(zonal)로 만들어진다.
-  required_version = ">= 1.10.0"
+  # Root Module과 하위 모듈은 Terraform 1.16 버전을 기준으로 작성한다.
+  # 2.x의 호환성 변경이 자동 유입되지 않도록 상한을 둔다.
+  required_version = ">= 1.16.0, < 2.0.0"
 
   required_providers {
     aws = {

@@ -2,57 +2,70 @@
 
 ## 만드는 것
 
-```
-VPC                    prod 10.0.0.0/16 · dev 10.1.0.0/16
-private app 서브넷 x3    EKS 노드와 ALB
-private data 서브넷 x3   RDS · ElastiCache · AmazonMQ · EFS 마운트 타깃
-IGW                    VPC 에 부착만. 라우팅 테이블에 넣지 않는다
-Regional NAT           1개, Automatic Mode
-라우팅 테이블
-VPC 엔드포인트
-```
-
-**public 서브넷을 만들지 않는다.** ALB 는 CloudFront VPC Origin 이 닿는 private
-이고, Bastion 은 SSM 전용이다. 공인 IP 를 가진 자원이 하나도 없다.
-
-## Regional NAT
-
-```hcl
-resource "aws_nat_gateway" "regional" {
-  vpc_id            = aws_vpc.main.id
-  availability_mode = "regional"
-}
+```text
+VPC                     prod 10.0.0.0/16 · dev 10.1.0.0/16
+private app 서브넷 x3     EKS 노드와 Private ALB
+private data 서브넷 x3    RDS · ElastiCache · AmazonMQ · EFS 마운트 타깃
+IGW                     CloudFront VPC Origin 조건을 위해 VPC에 부착만 함
+라우팅 테이블             인터넷 기본 경로 없음
+VPC 엔드포인트            AWS 서비스에 Private 연결
+Endpoint SG             Interface Endpoint 전용
 ```
 
-Automatic Mode 에서는 `subnet_id`, `allocation_id`, `availability_zone_address` 를
-지정하지 않는다. 세 AZ 의 라우팅 테이블이 **같은 NAT ID** 를 기본 경로로 쓴다.
+Public Subnet과 NAT Gateway를 만들지 않는다. 공인 IP를 가진 리소스도 만들지
+않는다.
 
-**대가 둘.** 스케일 다운·재확장 때 egress IP 가 바뀌고, 확장에 최대 60분이 걸리며
-그동안 교차 AZ 트래픽이 생길 수 있다. 지금 밖으로 나가는 곳은 상류 LLM API 와
-GHCR 뿐이고 둘 다 허용목록이 없어 문제가 없다. 외부가 우리 IP 를 허용목록에 넣어야
-하는 요구가 생기면 Manual Mode 로 EIP 를 고정한다.
+## 인터넷 경로
+
+Private Route Table에 `0.0.0.0/0` 기본 경로를 만들지 않는다.
+
+IGW는 CloudFront VPC Origin의 필수 조건이므로 VPC에 부착하지만, Private
+Route Table에는 연결하지 않는다. 따라서 Private Subnet의 외부 인터넷 통신에는
+사용되지 않는다.
+
+GitHub와 외부 LLM API처럼 VPC Endpoint를 제공하지 않는 서비스의 통신은 이
+모듈에서 구성하지 않는다. 별도의 Egress Proxy 또는 중계 구조를 결정한 후
+추가한다.
 
 ## VPC 엔드포인트
 
-```
-S3          Gateway.  private app / data 라우팅 테이블에 연결
-ssm         Interface
-ssmmessages Interface
-ec2messages Interface
+```text
+S3                       Gateway
+ssm                      Interface
+ssmmessages              Interface
+ec2messages              Interface
+ec2                      Interface
+ecr.api                  Interface
+ecr.dkr                  Interface
+sts                      Interface
+eks                      Interface
+oidc-eks                 Interface
+elasticloadbalancing     Interface
+autoscaling              Interface
+logs                     Interface
+secretsmanager           Interface
+cloudformation           Interface
 ```
 
-**Bastion 이 private 에 있어 SSM 접속에 세 엔드포인트가 다 필요하다.** Regional NAT
-으로도 되지만 엔드포인트가 더 좁고 안정적이다. Interface 엔드포인트는 시간당 비용이
-있으므로 필요한 것만 만든다.
+S3 Gateway Endpoint는 Private App 및 Data Route Table에 연결한다.
 
-**ECR 엔드포인트는 만들지 않는다.** 레지스트리가 GHCR 이라 어차피 NAT 를 탄다.
+Interface Endpoint는 Private App Subnet에 생성하고 Private DNS를 활성화한다.
+Endpoint 전용 Security Group은 Private App Subnet CIDR에서 들어오는 HTTPS
+443 통신만 허용한다.
+
+NAT가 없으므로 EKS Node와 Pod가 사용할 컨테이너 이미지는 Private ECR에
+저장해야 한다. ECR 이미지 Layer를 내려받기 위해 S3 Gateway Endpoint도 함께
+필요하다.
+
+Interface Endpoint는 시간당 비용이 발생하므로 실제 사용하는 AWS 서비스만
+단계적으로 추가한다.
 
 ## 서브넷 태그
 
-```
+```text
 private app  kubernetes.io/role/internal-elb = 1
 ```
 
-**여기서 붙인다.** `eksctl` 은 기존 서브넷에 태그를 추가하지 않는다. 없으면 LB
-컨트롤러가 서브넷을 못 찾고, 클러스터를 다 만든 뒤 Gateway 가 안 뜨는 형태로
-드러난다.
+`eksctl`은 기존 Subnet에 이 태그를 추가하지 않는다. 태그가 없으면 AWS Load
+Balancer Controller가 Private ALB를 생성할 Subnet을 찾지 못할 수 있으므로
+Terraform에서 미리 설정한다.
