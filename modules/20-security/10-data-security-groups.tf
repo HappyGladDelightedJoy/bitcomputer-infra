@@ -36,9 +36,8 @@ resource "aws_security_group" "data" {
   description = "${each.value.description} Security Group"
   vpc_id      = var.vpc_id
 
-  # 데이터 서비스가 새로운 연결을 시작하지 못하도록 별도 Egress Rule을 만들지 않는다.
-  # 허용된 요청의 응답 트래픽은 Security Group의 Stateful 동작으로 통과
-  egress = []
+  # 데이터 SG에는 별도의 Egress Rule을 생성하지 않는다.
+  # AWS Provider는 VPC Security Group 생성 시 AWS 기본 Allow-All Egress를 제거한다.
 
   tags = merge(var.common_tags, {
     Name = "${var.name_prefix}-${each.key}-sg"

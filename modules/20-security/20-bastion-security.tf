@@ -27,9 +27,8 @@ resource "aws_security_group" "bastion" {
   description = "Security Group for the private SSM Bastion"
   vpc_id      = var.vpc_id
 
-  # SSM Session Manager만 사용하므로 Ingress Rule은 만들지 않는다.
-  # 필요한 목적지별 Egress Rule은 아래에서 별도로 생성
-  egress = []
+  # Ingress Rule은 생성하지 않는다.
+  # Egress는 아래의 aws_vpc_security_group_egress_rule 리소스로 관리한다.
 
   tags = merge(var.common_tags, {
     Name = "${var.name_prefix}-bastion-sg"
