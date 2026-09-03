@@ -19,3 +19,11 @@ output "github_actions_terraform_role_arn" {
   description = "ARN of the Terraform execution role for GitHub Actions"
   value       = aws_iam_role.github_actions_terraform.arn
 }
+
+output "ecr_repository_urls" {
+  description = "ECR Repository 이름별 URL"
+  value = {
+    for name, repository in aws_ecr_repository.this :
+    name => repository.repository_url
+  }
+}

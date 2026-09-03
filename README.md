@@ -53,7 +53,8 @@ environments/
   prod/                루트 모듈. 여기서 apply 한다
   dev/
 modules/
-  10-network/          VPC · 서브넷 · 라우팅 · IGW · VPC 엔드포인트
+  10-network/          VPC · 서브넷 · 라우팅 · IGW
+  15-vpc-endpoints/    S3 Gateway · Interface Endpoint · Endpoint SG
   20-security/         SG · IAM · KMS · ACM · WAF
   30-data/             RDS · EFS · S3 x2 · ElastiCache · AmazonMQ · AWS Backup
   40-platform/         Bastion · CloudFront · WAF Association
@@ -78,6 +79,7 @@ s3://emr-platform-tfstate-<account-id>/dev/main/terraform.tfstate
 ```
 00-bootstrap
 → 10-network 최소 기반
+→ 15-vpc-endpoints Private AWS 서비스 연결
 → 20-security 최소 SG/IAM
 → 40-platform Bastion 우선
 → 30-data
