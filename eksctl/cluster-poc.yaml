@@ -86,6 +86,38 @@ iam:
       wellKnownPolicies:
         efsCSIController: true
 
+    # LLM 게이트웨이가 Bedrock 을 부른다.
+    #
+    # **정적 키를 두지 않기 위해서다.** Converse 표면은 SigV4 로 인증하므로
+    # 자격증명이 기본 체인에서 오면 되고, IRSA 가 그것을 파드에 준다.
+    # OpenAI 호환 경로(Bedrock API 키)를 썼다면 시크릿이 하나 더 필요했고
+    # 장기 키는 만료가 스케일업 중에 터진다.
+    #
+    # eksctl 이 만들게 두는 이유: 신뢰 정책에 클러스터의 OIDC 공급자 URL 이
+    # 들어가는데 그 값은 클러스터가 생긴 뒤에야 안다. 손으로 하면 매니페스트에
+    # 자리표시자를 두고 나중에 채우게 되는데, 그 자리표시자가 채워지지 않은 채
+    # 배포된 적이 이미 있다(XRAY_API_PUBLIC_BASE_URL, 2026-09-02).
+    - metadata:
+        name: llm-gateway
+        namespace: bitcomputer
+      # 네임스페이스는 eksctl 이 없으면 만든다. 그래서 이 SA 는 poc 매니페스트를
+      # 적용하기 전에 존재한다 - 30-apps.yaml 은 이름만 참조한다.
+      attachPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action:
+              - bedrock:InvokeModel
+              - bedrock:InvokeModelWithResponseStream
+            # 교차 리전 추론 프로파일을 쓰면 **프로파일 ARN 과 그것이 대행하는
+            # 모델 ARN 이 둘 다** 필요하다. 하나만 넣으면 403 이 난다.
+            #
+            # 리전 부분을 * 로 두는 것은 global./apac. 프로파일이 요청을 다른
+            # 리전으로 넘기기 때문이다. 계정은 고정돼 있다.
+            Resource:
+              - "arn:aws:bedrock:*::foundation-model/*"
+              - "arn:aws:bedrock:*:987622176301:inference-profile/*"
+
 addons:
   - name: vpc-cni
     # prefix delegation 을 켜지 않는다. 켜면 ENI 마다 /28(16개)을 통째로 잡아
