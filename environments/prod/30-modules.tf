@@ -31,3 +31,19 @@ module "vpc_endpoints" {
   private_app_route_table_id  = module.network.private_app_route_table_id
   private_data_route_table_id = module.network.private_data_route_table_id
 }
+
+# Data 및 Platform 모듈이 사용할 최소 Security 기반 구성
+module "security" {
+  source = "../../modules/20-security"
+
+  name_prefix = local.name_prefix
+  common_tags = local.common_tags
+
+  vpc_id   = module.network.vpc_id
+  vpc_cidr = module.network.vpc_cidr_block
+
+  private_app_subnet_cidrs = module.network.private_app_subnet_cidrs
+
+  vpc_endpoint_security_group_id = module.vpc_endpoints.security_group_id
+  eks_cluster_name               = var.eks_cluster_name
+}
