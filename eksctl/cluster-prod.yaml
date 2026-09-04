@@ -13,7 +13,10 @@ kind: ClusterConfig
 #   2  이 파일의 vpc.id · vpc.subnets.private.*.id 를 아래 명령 출력으로 채운다
 #   3  eksctl create cluster -f eksctl/cluster-prod.yaml   (20분쯤 걸린다)
 #   4  terraform apply (45 계층, enable_karpenter=true)
-#   5  bitcomputer-gitops: ArgoCD 부트스트랩 → Karpenter · 앱 배포
+#   5  terraform apply (enable_bastion_cluster_access=true) - Bastion 이 kubectl 을 쓸 수 있게
+#   6  eksctl create capability -f eksctl/argocd-capability.yaml (관리형 Argo CD)
+#   7  terraform apply (enable_argocd_cluster_access=true)
+#   8  bitcomputer-gitops: bootstrap/ 셋 apply → Karpenter · 앱 배포
 #
 # 서브넷 id 를 채우는 명령:
 #
@@ -40,11 +43,21 @@ vpc:
         id: subnet-REPLACE-b
       ap-northeast-2c:
         id: subnet-REPLACE-c
-  clusterEndpoints:
-    # **완전 private.** Bastion 을 거치지 않으면 컨트롤 플레인에 닿지 않는다.
-    # PoC 처럼 공인 IP 로 열어 두지 않는다.
-    privateAccess: true
-    publicAccess: false
+
+# **완전 private 클러스터.** 다 만들어지면 컨트롤 플레인 엔드포인트는 VPC 안에서만
+# 열린다 - Bastion 을 거치지 않으면 kubectl 이 닿지 않는다.
+#
+# clusterEndpoints.publicAccess=false 를 직접 주지 않고 privateCluster 모드를
+# 쓰는 이유: eksctl 은 컨트롤 플레인을 만든 뒤 **Kubernetes API 로** IRSA
+# ServiceAccount 와 애드온을 만든다. 처음부터 public 을 닫으면 노트북(또는
+# GitHub Actions 러너)에서 그 단계에 닿지 못해 실패한다. privateCluster 모드는
+# 생성 동안만 public 엔드포인트를 열었다가 작업이 끝나면 닫는다.
+#
+# skipEndpointCreation: VPC 엔드포인트는 테라폼 15-vpc-endpoints 가 이미
+# 만들었다. eksctl 이 또 만들면 중복이라 실패한다.
+privateCluster:
+  enabled: true
+  skipEndpointCreation: true
 
 # Access Entry API 로 Karpenter 노드 역할을 등록한다(45-karpenter 모듈의
 # aws_eks_access_entry). aws-auth ConfigMap 을 손으로 건드리지 않기 위해
@@ -115,6 +128,11 @@ addons:
   - name: kube-proxy
   - name: aws-ebs-csi-driver
   - name: aws-efs-csi-driver
+  # CloudWatch Container Insights(메트릭 + 컨테이너 로그). 지금은 끈다 -
+  # 로그·모니터링은 범위 밖. 켤 때는 아래 주석을 풀고, 테라폼
+  # enable_cloudwatch_observability=true 로 monitoring 엔드포인트와 노드 역할의
+  # CloudWatchAgentServerPolicy 를 먼저 만든 뒤 `eksctl create addon` 한다.
+  # - name: amazon-cloudwatch-observability
 
 # **system 하나뿐이다.** general·ai 워크로드는 여기서 만들지 않는다 -
 # 45-karpenter 의 IAM 을 쓰는 Karpenter NodePool(bitcomputer-gitops)이
@@ -131,6 +149,10 @@ managedNodeGroups:
     availabilityZones: ["ap-northeast-2a", "ap-northeast-2b", "ap-northeast-2c"]
     labels:
       workload: system
+    # Container Insights 를 켤 때 함께 푼다(에이전트가 메트릭·로그를 쓸 권한).
+    # iam:
+    #   withAddonPolicies:
+    #     cloudWatch: true
 
 cloudWatch:
   clusterLogging:

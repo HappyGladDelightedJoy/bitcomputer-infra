@@ -28,7 +28,11 @@ bitcomputer-gitops   feat/helm-chart     Helm umbrella 차트 + ArgoCD Applicati
 | kustomize 뼈대 | 지운다. `poc/` 는 남긴다 |
 | ArgoCD | **EKS Capability(AWS 관리형).** GitHub = CodeConnections, ECR = Capability Role IAM. 토큰 갱신 CronJob 없음. Identity Center 필수 (2026-09-04 변경, 1.13·2.7절) |
 | CloudFront | 코드는 넣되 `enable_cloudfront=false`. ALB 생긴 뒤 켠다 |
-| 테라폼 CI · 클러스터 생성 자동화 | **이번에 안 한다** |
+| 테라폼 CI · 클러스터 생성 자동화 | **이번에 안 한다.** 다만 CI 가 eksctl 을 돌릴 수 있게 terraform 역할 권한은 넣어 둔다(09-04) |
+| 적재 Job | PostSync 훅 **아님**(09-04 변경). 관리형 Argo CD 의 sync timeout 120초와 충돌. 이름에 이미지 태그를 넣은 일반 Job + sync-wave |
+| 미러 갱신 | gitops 소유. 월 1회 + 보안 공지 시 즉시. 버전은 `mirror-images.sh` 상단 변수, CI 가 `argocd/platform-*.yaml` 과 대조. 낡음 감지 = ECR Inspector 지속 스캔 (09-04 확정) |
+| 로그·모니터링 | 범위 밖. 다만 `enable_cloudwatch_observability` 토글(monitoring 엔드포인트 · 노드 역할 정책)과 애드온 주석은 둔다 |
+| VPC 엔드포인트 비용 | 14종 x 3 AZ ≈ $414/월. 알고도 NAT 없이 간다(보안 우선, 09-04) |
 
 ---
 
@@ -190,6 +194,18 @@ RDS 값: `engine mysql`, `engine_version = var.rds_engine_version`(default "8.4"
   `configuration.argocd.namespace: argocd`, `awsIdc.idcInstanceArn`·`idcRegion`, `rbacRoleMappings` ADMIN.
   Identity Center 인스턴스·사용자 id 는 자리표시자.
 - 안 하는 것: UI 용 `eks-capabilities` VPC 엔드포인트(공개 URL + IdC 인증으로 시작), 최소 권한 RBAC.
+
+### 1.14 09-04 점검에서 고친 것
+
+- `eksctl/cluster-prod.yaml`: `clusterEndpoints.publicAccess=false` 대신 **`privateCluster: {enabled, skipEndpointCreation}`**.
+  eksctl 이 IRSA·애드온을 K8s API 로 만들어야 해서 생성 중엔 public 이 열렸다 닫힌다. 노트북·CI 러너에서 만들 수 있다.
+- `modules/40-platform/40-bastion-eks-access.tf`: Bastion 역할 access entry + ClusterAdmin (`enable_bastion_cluster_access`).
+  20-security 출력 `bastion_role_arn` 추가.
+- `modules/15-vpc-endpoints` · `45-karpenter`: `enable_cloudwatch_observability` → `monitoring` 엔드포인트, 노드 역할 `CloudWatchAgentServerPolicy`.
+  eksctl 에 `amazon-cloudwatch-observability` 애드온 주석.
+- `00-bootstrap/60-ecr-scanning.tf`: registry ENHANCED · CONTINUOUS_SCAN.
+- `00-bootstrap/40-github-actions-permissions.tf`: 인라인 정책 verbs, `eksctl-emr-platform-*` 역할/정책/프로파일, EKS OIDC 공급자,
+  서비스 연결 역할, PassRole `eks`·`capabilities.eks`, 승인 관리형 정책 확장.
 
 ### 1.11 문서
 

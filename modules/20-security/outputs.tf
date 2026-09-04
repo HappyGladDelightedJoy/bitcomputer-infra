@@ -8,6 +8,11 @@ output "bastion_sg_id" {
   value       = aws_security_group.bastion.id
 }
 
+output "bastion_role_arn" {
+  description = "Bastion IAM 역할 ARN. 40-platform 이 EKS access entry 를 붙이는 데 쓴다"
+  value       = aws_iam_role.bastion.arn
+}
+
 output "bastion_instance_profile_name" {
   description = "Bastion EC2에 연결할 Instance Profile 이름"
   value       = aws_iam_instance_profile.bastion.name

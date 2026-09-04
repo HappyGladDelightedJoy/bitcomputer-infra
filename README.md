@@ -90,10 +90,12 @@ README 를 본다 - 여기서는 이 레포가 관여하는 지점만 번호를 
 ```
 1  00-bootstrap apply                                 ECR 미러 저장소 · gitops OIDC 역할
 2  (gitops) scripts/mirror-images.sh                  인터넷 있는 곳에서 이미지·차트를 ECR 로 미러
-3  environments/prod apply                            10 · 15 · 20 · 30 · 40(Bastion)
+3  environments/prod apply                            10 · 15 · 20 · 30 · 40(Bastion) · 47(역할·connection)
                                                         enable_karpenter=false enable_cloudfront=false
 4  eksctl create cluster -f eksctl/cluster-prod.yaml   서브넷 id 를 output 값으로 채운 뒤 (20분쯤)
-5  environments/prod apply                            enable_karpenter=true → 45 계층 추가
+                                                        privateCluster 모드: 생성 중엔 public 을 열었다 닫는다
+5  environments/prod apply                            enable_karpenter=true enable_bastion_cluster_access=true
+                                                        → 45 계층 + Bastion access entry
 6  (gitops) envs/prod/values.yaml 에 output 값 반영     시크릿 emr-platform/prod/app 은 Secrets Manager 에 손으로
 7  Argo CD capability                                 CodeConnections 콘솔 승인 → Identity Center 확인
                                                         → eksctl create capability -f eksctl/argocd-capability.yaml
@@ -136,6 +138,19 @@ Gateway · HTTPRoute · Service 삭제  (컨트롤러가 ALB 를 회수한다)
 → eksctl delete cluster -f eksctl/cluster-prod.yaml
 → terraform destroy
 ```
+
+**VPC 엔드포인트 비용.** Interface 14종 x 3 AZ x 약 $0.0135/h ≈ **월 $414**
+(ap-northeast-2). NAT 게이트웨이 1대(≈ $32/월 + 데이터)보다 훨씬 비싸다.
+2026-09-04 에 알고도 NAT 없는 쪽을 택했다 - 인터넷 라우트 0 이라는 보안성이
+근거다. 줄이려면 엔드포인트를 1 AZ 에만 두거나(≈ $138) 쓰지 않는 서비스를
+뺀다. 결정 기록 `Projects/EMR/decision.md`.
+
+**클러스터 생성을 CI 에서.** `eksctl create cluster` 는 AWS API 와(생성 중 잠깐
+열리는) public 엔드포인트만 쓰므로 GitHub Actions 러너에서 돌 수 있다.
+`00-bootstrap` 의 terraform 역할에 eksctl 이 만드는 역할·OIDC 공급자 권한을
+넣어 두었다. 다만 그 뒤의 `kubectl apply bootstrap/*` 은 private 엔드포인트라
+러너에서 못 한다 - Bastion 에서 손으로 하거나, CI 가 `aws ssm send-command` 로
+Bastion 에 시키는 방식이 남는다(이번 범위 밖).
 
 ALB 가 살아 있는 채로 서브넷을 지우면 ENI 의존 때문에 **오래 매달린 뒤
 실패한다.** Karpenter 가 띄운 노드도 마찬가지다 - eksctl 이 만든 노드그룹이
@@ -192,6 +207,11 @@ Terraform 이 모른다. StorageClass 의 `tagSpecification` 과 AWS Backup sele
                                 40-outputs.tf 신설, variables.tf 에 cluster_name·enable_karpenter·
                                 enable_cloudfront·alb_arn·domain_name·enable_argocd_cluster_access 추가
 수정   00-bootstrap/50-ecr.tf  argocd·redis·aws-cli 미러 제거 (관리형 Argo CD, 09-04). ECR 16개
+신설   00-bootstrap/60-ecr-scanning.tf  Inspector 지속 스캔 (미러 낡음 감지, 09-04)
+수정   00-bootstrap/40-github-actions-permissions.tf  인라인 정책·eksctl 역할·OIDC 공급자·PassRole(eks/capabilities) (09-04)
+수정   eksctl/cluster-prod.yaml  privateCluster 모드 (생성 중 public 열었다 닫음), Container Insights 애드온 주석 (09-04)
+신설   modules/40-platform/40-bastion-eks-access.tf  Bastion access entry (enable_bastion_cluster_access, 09-04)
+수정   modules/15-vpc-endpoints · 45-karpenter  enable_cloudwatch_observability (monitoring 엔드포인트 · 노드 역할 정책, 09-04)
 ```
 
 `environments/dev` 는 뼈대(providers·locals·variables)만 있고 모듈 배선이 없다.

@@ -83,3 +83,22 @@ variable "domain_name" {
   default     = ""
   nullable    = false
 }
+
+variable "bastion_role_arn" {
+  description = "20-security 가 만든 Bastion IAM 역할 ARN. EKS access entry 의 principal"
+  type        = string
+  nullable    = false
+}
+
+variable "enable_bastion_cluster_access" {
+  description = <<-EOT
+    Bastion 역할에 EKS access entry(ClusterAdmin)를 붙일지 여부. 기본 false.
+
+    클러스터가 있어야 만들 수 있으므로 eksctl create cluster 뒤 2차 apply 에서
+    enable_karpenter 와 함께 true 로 바꾼다. 이게 없으면 Bastion 의 kubectl 이
+    Unauthorized 다.
+  EOT
+  type        = bool
+  default     = false
+  nullable    = false
+}

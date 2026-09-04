@@ -29,6 +29,8 @@ module "vpc_endpoints" {
   private_app_subnet_ids   = module.network.private_app_subnet_ids
   private_app_subnet_cidrs = module.network.private_app_subnet_cidrs
 
+  enable_cloudwatch_observability = var.enable_cloudwatch_observability
+
   private_app_route_table_id  = module.network.private_app_route_table_id
   private_data_route_table_id = module.network.private_data_route_table_id
 }
@@ -82,7 +84,9 @@ module "platform" {
   private_app_subnet_id         = module.network.private_app_subnet_ids[0]
   bastion_sg_id                 = module.security.bastion_sg_id
   bastion_instance_profile_name = module.security.bastion_instance_profile_name
+  bastion_role_arn              = module.security.bastion_role_arn
   cluster_name                  = var.cluster_name
+  enable_bastion_cluster_access = var.enable_bastion_cluster_access
 
   enable_cloudfront   = var.enable_cloudfront
   alb_arn             = var.alb_arn
@@ -103,6 +107,8 @@ module "karpenter" {
 
   cluster_name     = var.cluster_name
   enable_karpenter = var.enable_karpenter
+
+  enable_cloudwatch_observability = var.enable_cloudwatch_observability
 }
 
 # EKS Capability for Argo CD 가 쓰는 AWS 자원 - Capability Role · GitHub

@@ -126,3 +126,24 @@ variable "enable_argocd_cluster_access" {
   type        = bool
   default     = false
 }
+
+variable "enable_bastion_cluster_access" {
+  description = <<-EOT
+    Bastion 역할에 EKS access entry(ClusterAdmin)를 붙일지 여부. 기본 false.
+    클러스터 생성 뒤 2차 apply 에서 enable_karpenter 와 함께 true. 없으면 Bastion
+    의 kubectl 이 Unauthorized 다.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "enable_cloudwatch_observability" {
+  description = <<-EOT
+    CloudWatch Container Insights 준비. true 면 15-vpc-endpoints 가 `monitoring`
+    엔드포인트를, 45-karpenter 가 노드 역할에 CloudWatchAgentServerPolicy 를 더한다.
+    애드온 자체(amazon-cloudwatch-observability)는 eksctl/cluster-prod.yaml 의
+    주석을 풀어 켠다. 기본 false - 로그·모니터링은 이번 범위 밖.
+  EOT
+  type        = bool
+  default     = false
+}

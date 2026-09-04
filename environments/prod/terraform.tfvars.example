@@ -26,6 +26,8 @@ private_data_subnet_cidrs = ["10.0.20.0/24", "10.0.21.0/24", "10.0.22.0/24"]
 
 enable_karpenter  = false # 1단계 false → 클러스터 생성 후 2단계에서 true
 enable_cloudfront = false # 1·2단계 false → ALB 생성 후 3단계에서 true
+enable_bastion_cluster_access = false # 클러스터 생성 후 2단계에서 enable_karpenter 와 함께 true
 enable_argocd_cluster_access = false # Argo CD capability 가 ACTIVE 가 된 뒤 true (47-argocd README)
+enable_cloudwatch_observability = false # Container Insights 를 켤 때 true (monitoring 엔드포인트 + 노드 역할 정책)
 alb_arn           = ""    # 3단계에서 Gateway API 컨트롤러가 만든 ALB ARN
 domain_name       = ""    # 커스텀 도메인을 쓸 때만. 비우면 ACM 인증서를 만들지 않는다
