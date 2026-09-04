@@ -1,10 +1,7 @@
-# ═══════════════════════════════════════════════════════════════════
-# Endpoint
-# ═══════════════════════════════════════════════════════════════════
 
-# 이유: 애플리케이션 접속 대상. address 는 host 만, endpoint 는 host:port.
-#       External Secrets Operator 로 시크릿을 받더라도 host 는 별도로 앱
-#       설정에 주입되어야 한다 (시크릿 안에는 host 가 없음).
+# 애플리케이션 접속 대상. address 는 host 만, endpoint 는 host:port.
+# External Secrets Operator 로 시크릿을 받더라도 host 는 별도로 앱
+# 설정에 주입되어야 한다 (시크릿 안에는 host 가 없음).
 output "rds_endpoint" {
   description = "RDS 엔드포인트 (host:port)"
   value       = aws_db_instance.main.endpoint
@@ -25,28 +22,11 @@ output "rds_db_name" {
   value       = aws_db_instance.main.db_name
 }
 
-
-# ═══════════════════════════════════════════════════════════════════
-# Secret — External Secrets Operator 참조 대상
-# ═══════════════════════════════════════════════════════════════════
-
-# 이유: manage_master_user_password = true 로 AWS 가 자동 생성한 시크릿의
-#       ARN. External Secrets Operator 의 ExternalSecret 리소스에서 이
-#       ARN 을 remoteRef.key 로 참조해 K8s Secret 으로 동기화한다.
-#       시크릿 JSON 구조: { "username": "...", "password": "..." }
-#       (host/port/dbname 은 이 시크릿에 포함되지 않으므로 별도 주입)
 output "rds_master_user_secret_arn" {
   description = "AWS 가 관리하는 마스터 사용자 시크릿 ARN (ESO 참조 대상)"
   value       = aws_db_instance.main.master_user_secret[0].secret_arn
 }
 
-
-# ═══════════════════════════════════════════════════════════════════
-# KMS
-# ═══════════════════════════════════════════════════════════════════
-
-# 이유: ESO 가 시크릿을 복호화하려면 이 키에 대한 kms:Decrypt 권한이
-#       필요하다. IRSA 정책 작성 시 이 ARN 을 Resource 로 지정.
 output "rds_kms_key_arn" {
   description = "RDS 및 마스터 시크릿 암호화용 KMS 키 ARN"
   value       = aws_kms_key.rds.arn

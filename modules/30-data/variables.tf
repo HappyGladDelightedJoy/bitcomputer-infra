@@ -81,14 +81,11 @@ variable "data_sg_id" {
   type        = string
 }
 
-# 이유: 로컬 compose 의 MySQL 버전과 반드시 일치시킬 것.
 variable "rds_engine_version" {
   description = "MySQL 엔진 버전 (로컬 compose 와 일치)"
   type        = string
 }
 
-# 이유: engine_version 의 메이저.마이너 조합과 일치해야 한다.
-#       예: engine_version = "8.0.35" → family = "mysql8.0"
 variable "rds_parameter_group_family" {
   description = "파라미터 그룹 family (예: mysql8.0)"
   type        = string
@@ -99,7 +96,6 @@ variable "rds_instance_class" {
   type        = string
   default     = "db.t3.medium"
 }
-
 
 variable "rds_allocated_storage" {
   description = "초기 할당 스토리지 (GiB)"
@@ -113,8 +109,7 @@ variable "rds_max_allocated_storage" {
   default     = 100
 }
 
-
-# 이유: 적재 스크립트가 이 이름을 본다. 변경 시 스크립트 동시 수정.
+# 적재 스크립트가 이 이름을 본다. 변경 시 스크립트 동시 수정.
 variable "rds_db_name" {
   description = "초기 데이터베이스 이름"
   type        = string
@@ -127,28 +122,23 @@ variable "rds_master_username" {
   default     = "admin"
 }
 
-
 variable "rds_backup_retention_days" {
   description = "자동 백업 보관 일수"
   type        = number
   default     = 7
 }
 
-# 이유: UTC 기준. backup_window 와 maintenance_window 는 서로 겹치지 않게.
-#       "18:00-19:00" 은 KST 03:00-04:00 (트래픽 저점).
 variable "rds_backup_window" {
   description = "자동 백업 시간대 (UTC, hh24:mi-hh24:mi)"
   type        = string
   default     = "18:00-19:00"
 }
 
-# 이유: UTC 기준. "Mon:19:30-Mon:20:30" 은 KST 월요일 04:30-05:30.
 variable "rds_maintenance_window" {
   description = "유지보수 시간대 (UTC, ddd:hh24:mi-ddd:hh24:mi)"
   type        = string
   default     = "Mon:19:30-Mon:20:30"
 }
-
 
 variable "rds_log_retention_days" {
   description = "CloudWatch 로그 보관 일수 (error/slowquery 공통 적용)"
@@ -156,8 +146,6 @@ variable "rds_log_retention_days" {
   default     = 30
 }
 
-# 이유: 이 시간(초) 이상 걸린 쿼리만 슬로우 쿼리로 기록. 너무 작게 두면
-#       로그가 폭증한다.
 variable "rds_slow_query_threshold_seconds" {
   description = "슬로우 쿼리 판정 임계 (초, long_query_time 파라미터)"
   type        = string
