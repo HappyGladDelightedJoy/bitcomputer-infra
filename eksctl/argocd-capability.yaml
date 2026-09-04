@@ -43,9 +43,12 @@ capabilities:
         # gitops 의 argocd/*.yaml 이 전부 namespace: argocd 다.
         namespace: argocd
         awsIdc:
-          idcInstanceArn: arn:aws:sso:::instance/ssoins-REPLACE
+          idcInstanceArn: arn:aws:sso:::instance/ssoins-7230e547044c1a12
           idcRegion: ap-northeast-2
         rbacRoleMappings:
+          # 사용자 id 는 UUID 다(사용자 이름 아님). 조회:
+          #   aws identitystore list-users --identity-store-id d-9b675dd658 --region ap-northeast-2           #     --query 'Users[].[UserName,UserId]' --output table
+          # 인스턴스 ssoins-7230e547044c1a12 (조직 인스턴스, 2026-09-04 생성). 사용자는 아직 0명.
           - role: ADMIN
             identities:
               - id: REPLACE-identity-center-user-id
