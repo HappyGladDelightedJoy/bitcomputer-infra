@@ -1,0 +1,68 @@
+# Karpenter가 생성하는 EC2 Node가 Assume할 IAM Role
+data "aws_iam_policy_document" "karpenter_node_assume" {
+  count = var.enable_karpenter ? 1 : 0
+
+  statement {
+    sid     = "EC2AssumeRole"
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["ec2.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "karpenter_node" {
+  count = var.enable_karpenter ? 1 : 0
+
+  name               = "${var.name_prefix}-karpenter-node"
+  description        = "IAM role for EC2 nodes created by Karpenter"
+  assume_role_policy = data.aws_iam_policy_document.karpenter_node_assume[0].json
+
+  tags = merge(var.common_tags, {
+    Name = "${var.name_prefix}-karpenter-node"
+  })
+}
+
+locals {
+  karpenter_node_managed_policy_names = var.enable_karpenter ? toset([
+    "AmazonEKSWorkerNodePolicy",
+    "AmazonEKS_CNI_Policy",
+    "AmazonEC2ContainerRegistryPullOnly",
+    "AmazonSSMManagedInstanceCore",
+  ]) : toset([])
+}
+
+resource "aws_iam_role_policy_attachment" "karpenter_node" {
+  for_each = local.karpenter_node_managed_policy_names
+
+  role       = aws_iam_role.karpenter_node[0].name
+  policy_arn = "arn:${data.aws_partition.current[0].partition}:iam::aws:policy/${each.value}"
+}
+
+# IAM Interface Endpoint가 없으므로 Karpenter가 런타임에 생성하지 않도록 Terraform에서 Instance Profile을 미리 생성
+resource "aws_iam_instance_profile" "karpenter_node" {
+  count = var.enable_karpenter ? 1 : 0
+
+  name = "${var.name_prefix}-karpenter-node"
+  role = aws_iam_role.karpenter_node[0].name
+
+  tags = merge(var.common_tags, {
+    Name = "${var.name_prefix}-karpenter-node"
+  })
+}
+
+# EC2NodeClass가 위 Instance Profile을 사용해 만든 Node가 EKS Cluster에 인증될 수 있도록 Access Entry를 등록
+resource "aws_eks_access_entry" "karpenter_node" {
+  count = var.enable_karpenter ? 1 : 0
+
+  cluster_name  = var.cluster_name
+  principal_arn = aws_iam_role.karpenter_node[0].arn
+  type          = "EC2_LINUX"
+
+  tags = merge(var.common_tags, {
+    Name = "${var.name_prefix}-karpenter-node"
+  })
+}
