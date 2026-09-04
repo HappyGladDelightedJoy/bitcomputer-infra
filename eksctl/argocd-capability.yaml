@@ -51,5 +51,5 @@ capabilities:
           # 인스턴스 ssoins-7230e547044c1a12 (조직 인스턴스, 2026-09-04 생성). 사용자는 아직 0명.
           - role: ADMIN
             identities:
-              - id: REPLACE-identity-center-user-id
+              - id: 0488cdbc-60f1-70b2-fab9-81405b359c72
                 type: SSO_USER
