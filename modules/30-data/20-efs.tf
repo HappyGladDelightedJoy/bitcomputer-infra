@@ -45,8 +45,8 @@ resource "aws_efs_mount_target" "main" {
 # - 여러 워크로드가 같은 EFS 를 공유할 때 격리 수단
 # 참조용
 /*
-resource "aws_efs_access_point" "images" {
-  file_system_id = aws_efs_file_system.images.id
+resource "aws_efs_access_point" "main" {
+  file_system_id = aws_efs_file_system.main.id
 
   posix_user {
     uid = var.efs_access_point_uid
