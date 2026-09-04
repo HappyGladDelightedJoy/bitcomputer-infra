@@ -109,20 +109,6 @@ iam:
               - "arn:aws:secretsmanager:ap-northeast-2:987622176301:secret:rds!*"
               - "arn:aws:secretsmanager:ap-northeast-2:987622176301:secret:emr-platform-prod/*"
 
-    # ArgoCD 가 ECR OCI 레지스트리(미러 이미지 · 차트)를 당길 때 쓰는 토큰
-    # 갱신용 CronJob 의 IRSA. 토큰 자체는 계정 전체에 하나이므로 리소스를
-    # 좁힐 수 없다(ECR API 의 제약 - GetAuthorizationToken 은 Resource="*"만 허용).
-    - metadata:
-        name: argocd-ecr-credentials
-        namespace: argocd
-      attachPolicy:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Action:
-              - ecr:GetAuthorizationToken
-            Resource: "*"
-
 addons:
   - name: vpc-cni
   - name: coredns

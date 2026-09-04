@@ -104,3 +104,19 @@ module "karpenter" {
   cluster_name     = var.cluster_name
   enable_karpenter = var.enable_karpenter
 }
+
+# EKS Capability for Argo CD 가 쓰는 AWS 자원 - Capability Role · GitHub
+# CodeConnections · access entry 정책.
+#
+# 역할과 connection 은 클러스터 없이도 만들 수 있어 게이팅하지 않는다.
+# access entry 정책(enable_argocd_cluster_access)만 capability 가 ACTIVE 가 된
+# 뒤에 켠다 - access entry 는 eksctl create capability 가 만들기 때문이다.
+module "argocd" {
+  source = "../../modules/47-argocd"
+
+  name_prefix = local.name_prefix
+  common_tags = local.common_tags
+
+  cluster_name          = var.cluster_name
+  enable_cluster_access = var.enable_argocd_cluster_access
+}

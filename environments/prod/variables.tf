@@ -113,3 +113,16 @@ variable "domain_name" {
   type        = string
   default     = ""
 }
+
+variable "enable_argocd_cluster_access" {
+  description = <<-EOT
+    47-argocd 의 access entry 정책 부착을 켤지 여부. 기본 false.
+
+    Argo CD capability 의 access entry 는 `eksctl create capability` 가 만든다.
+    capability 가 ACTIVE 가 된 뒤 true 로 바꿔 apply 한다 - 그 전엔 붙일
+    access entry 가 없어 실패한다. 3 단계 apply 의 2차(enable_karpenter) 와
+    같은 apply 에 넣어도 되지만 capability 생성이 그 사이에 끝나 있어야 한다.
+  EOT
+  type        = bool
+  default     = false
+}

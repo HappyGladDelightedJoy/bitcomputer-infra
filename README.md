@@ -60,9 +60,11 @@ modules/
   30-data/             RDS · EFS · S3 x2 · ElastiCache · AmazonMQ · AWS Backup
   40-platform/         Bastion · CloudFront · WAF Association
   45-karpenter/        Karpenter 컨트롤러/노드 IAM · 인터럽션 큐 (count 로 게이팅)
+  47-argocd/           관리형 Argo CD 용 Capability Role · GitHub CodeConnections · access entry 정책
   50-app/              Terraform 자원 없음 (gitops 레포 담당)
 eksctl/
   cluster-prod.yaml    prod 클러스터. Terraform 이 만든 기존 서브넷을 받는다
+  argocd-capability.yaml  EKS Capability for Argo CD. 클러스터 생성 뒤 적용
 ```
 
 **숫자 접두사는 실행 순서가 아니다.** Terraform 은 의존성 그래프를 계산한다.
@@ -93,10 +95,16 @@ README 를 본다 - 여기서는 이 레포가 관여하는 지점만 번호를 
 4  eksctl create cluster -f eksctl/cluster-prod.yaml   서브넷 id 를 output 값으로 채운 뒤 (20분쯤)
 5  environments/prod apply                            enable_karpenter=true → 45 계층 추가
 6  (gitops) envs/prod/values.yaml 에 output 값 반영     시크릿 emr-platform/prod/app 은 Secrets Manager 에 손으로
-7  Bastion 에서 ArgoCD 부트스트랩                        helm install argocd → ecr-secret 스크립트 → root-app.yaml
+7  Argo CD capability                                 CodeConnections 콘솔 승인 → Identity Center 확인
+                                                        → eksctl create capability -f eksctl/argocd-capability.yaml
+                                                        → environments/prod apply enable_argocd_cluster_access=true
+                                                        → (gitops) bootstrap/{cluster-in-cluster,appproject-default,root-app}.yaml
 8  (gitops) chart-v0.1.0 태그 push                     Helm 차트를 ECR 에 업로드
 9  ALB 생긴 뒤 environments/prod apply                  enable_cloudfront=true alb_arn=<Gateway 가 만든 ALB ARN>
 ```
+
+**Argo CD 는 클러스터에 설치하지 않는다.** EKS Capability(AWS 관리형)다 — 클러스터
+안에서는 NAT 없이 GitHub 에 닿을 수 없어서다. `modules/47-argocd/README.md`.
 
 **9단계가 7~8단계(Gateway)에 의존한다.** CloudFront Origin 에 ALB 가 필요한데
 그것은 Gateway API 컨트롤러가 클러스터 안에서 만든다.
@@ -177,10 +185,13 @@ Terraform 이 모른다. StorageClass 의 `tagSpecification` 과 AWS Backup sele
 신설   modules/30-data         RDS · EFS · S3 x2 · ElastiCache · AmazonMQ · AWS Backup
 신설   modules/40-platform     Bastion(SSM 전용) · CloudFront VPC Origin · WAF 연결 설명
 신설   modules/45-karpenter    Karpenter 컨트롤러/노드 IAM · SQS 인터럽션 큐 (count 로 게이팅)
+신설   modules/47-argocd       관리형 Argo CD: Capability Role · CodeConnections · access entry 정책 (09-04)
+신설   eksctl/argocd-capability.yaml  Argo CD capability 정의 (09-04)
 신설   eksctl/cluster-prod.yaml   기존 서브넷을 받는 prod 클러스터 정의. PoC 정의(cluster-poc.yaml)는 지웠다
 수정   environments/prod       30-modules.tf 에 security·data·platform·karpenter 배선,
                                 40-outputs.tf 신설, variables.tf 에 cluster_name·enable_karpenter·
-                                enable_cloudfront·alb_arn·domain_name 추가
+                                enable_cloudfront·alb_arn·domain_name·enable_argocd_cluster_access 추가
+수정   00-bootstrap/50-ecr.tf  argocd·redis·aws-cli 미러 제거 (관리형 Argo CD, 09-04). ECR 16개
 ```
 
 `environments/dev` 는 뼈대(providers·locals·variables)만 있고 모듈 배선이 없다.

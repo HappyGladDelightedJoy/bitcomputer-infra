@@ -79,3 +79,23 @@ output "cloudfront_domain_name" {
   description = "CloudFront 배포 도메인. enable_cloudfront=false면 null"
   value       = module.platform.cloudfront_domain_name
 }
+
+output "argocd_capability_role_arn" {
+  description = "eksctl/argocd-capability.yaml 의 roleArn"
+  value       = module.argocd.capability_role_arn
+}
+
+output "argocd_codeconnections_status" {
+  description = "PENDING 이면 콘솔에서 GitHub 승인이 아직이다. AVAILABLE 이어야 Argo CD 가 레포를 읽는다"
+  value       = module.argocd.codeconnections_connection_status
+}
+
+output "argocd_gitops_repo_url" {
+  description = "gitops argocd/*.yaml 의 git repoURL (CodeConnections 형식)"
+  value       = module.argocd.gitops_repo_url
+}
+
+output "argocd_cluster_arn" {
+  description = "gitops bootstrap/cluster-in-cluster.yaml · appproject-default.yaml 의 server"
+  value       = module.argocd.cluster_arn
+}

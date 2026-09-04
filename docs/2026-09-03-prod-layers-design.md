@@ -26,7 +26,7 @@ bitcomputer-gitops   feat/helm-chart     Helm umbrella 차트 + ArgoCD Applicati
 | 적재 | Job(PostSync 훅) 유지. initContainer 아님 |
 | 시크릿 | prod = ESO ExternalSecret. poc values 는 수동 Secret |
 | kustomize 뼈대 | 지운다. `poc/` 는 남긴다 |
-| ArgoCD↔ECR | IRSA CronJob 이 6시간마다 ECR 토큰을 repo secret 에 갱신 |
+| ArgoCD | **EKS Capability(AWS 관리형).** GitHub = CodeConnections, ECR = Capability Role IAM. 토큰 갱신 CronJob 없음. Identity Center 필수 (2026-09-04 변경, 1.13·2.7절) |
 | CloudFront | 코드는 넣되 `enable_cloudfront=false`. ALB 생긴 뒤 켠다 |
 | 테라폼 CI · 클러스터 생성 자동화 | **이번에 안 한다** |
 
@@ -63,7 +63,7 @@ bitcomputer-gitops   feat/helm-chart     Helm umbrella 차트 + ArgoCD Applicati
 
 - `50-ecr.tf` 저장소 추가 (전부 IMMUTABLE):
   `emr/mirror/karpenter/controller`, `emr/mirror/karpenter/karpenter`(차트), `emr/mirror/metrics-server`,
-  `emr/mirror/external-secrets`, `emr/mirror/argocd`, `emr/mirror/redis`, `emr/mirror/aws-cli`.
+  `emr/mirror/external-secrets`. (~~argocd · redis · aws-cli~~ — 관리형 Argo CD 전환으로 제거, 09-04.)
   이미 있는 `emr/mirror/arangodb`, `emr/mirror/aws-load-balancer-controller` 도 코드에 넣는다(콘솔로 만든 것 — import 안내를 README 에).
   `emr/seed-data` 는 실제 ECR 에 없고 `emr/seeder` 가 있다. **`emr/seeder` 로 고친다** (import 안내).
 - `35-github-oidc-gitops.tf` 신설: 역할 `${project_name}-github-actions-gitops`.
@@ -167,11 +167,29 @@ RDS 값: `engine mysql`, `engine_version = var.rds_engine_version`(default "8.4"
 - `iam.withOIDC: true`, serviceAccounts: `aws-load-balancer-controller`(kube-system, wellKnown), `ebs-csi-controller-sa`, `efs-csi-controller-sa`,
   `llm-gateway`(bitcomputer, Bedrock attachPolicy — PoC 것 그대로, 계정 ID 는 `ACCOUNT_ID` 자리표시자 아님 — 987622176301 고정),
   `external-secrets`(external-secrets ns: `secretsmanager:GetSecretValue`, `DescribeSecret`, `ListSecrets` on `arn:aws:secretsmanager:ap-northeast-2:987622176301:secret:emr-platform/prod/*` + RDS 관리 시크릿 `rds!*`),
-  `argocd-ecr-credentials`(argocd ns: `ecr:GetAuthorizationToken`).
+  (~~`argocd-ecr-credentials`~~ — 관리형 전환으로 제거, 09-04.)
 - `addons`: vpc-cni, coredns, kube-proxy, aws-ebs-csi-driver, aws-efs-csi-driver.
 - `managedNodeGroups`: `system` t3.medium desired 1 min 1 max 2, volume 30, privateNetworking, AZ 3, label `workload: system`. **general·ai 없음** — Karpenter.
 - `cloudWatch.clusterLogging.enableTypes: ["api","audit"]`.
 - 주석에 순서: 테라폼 1차 → 이 파일 → 테라폼 2차(enable_karpenter) → gitops.
+
+### 1.13 신설: `modules/47-argocd` · `eksctl/argocd-capability.yaml` (2026-09-04)
+
+- `10-capability-role.tf`: 역할 `${name_prefix}-argocd-capability`. 신뢰 `capabilities.eks.amazonaws.com`
+  (`sts:AssumeRole` + `sts:TagSession`). 정책: `AmazonEC2ContainerRegistryPullOnly` +
+  인라인 `codeconnections:UseConnection`·`GetConnection`(이 connection ARN 만).
+- `20-codeconnections.tf`: `aws_codeconnections_connection` `${name_prefix}-github`, provider GitHub.
+  PENDING 으로 생성, 콘솔 승인 뒤 AVAILABLE.
+- `30-cluster-access.tf`: `aws_eks_access_policy_association`(AmazonEKSClusterAdminPolicy, cluster 스코프),
+  `enable_cluster_access` 로 게이팅 — access entry 는 capability 가 만든다.
+- 출력: `capability_role_arn` `codeconnections_connection_arn` `codeconnections_connection_status`
+  `gitops_repo_url`(CodeConnections repoURL 완성형) `cluster_arn`.
+- `environments/prod`: `module.argocd` 배선, 변수 `enable_argocd_cluster_access`(기본 false),
+  출력 `argocd_capability_role_arn` `argocd_codeconnections_status` `argocd_gitops_repo_url` `argocd_cluster_arn`.
+- `eksctl/argocd-capability.yaml`: `capabilities[0]` type ARGOCD, roleArn, `deletePropagationPolicy: RETAIN`,
+  `configuration.argocd.namespace: argocd`, `awsIdc.idcInstanceArn`·`idcRegion`, `rbacRoleMappings` ADMIN.
+  Identity Center 인스턴스·사용자 id 는 자리표시자.
+- 안 하는 것: UI 용 `eks-capabilities` VPC 엔드포인트(공개 URL + IdC 인증으로 시작), 최소 권한 RBAC.
 
 ### 1.11 문서
 
@@ -220,12 +238,12 @@ platform/
   external-secrets/          application.yaml + clustersecretstore.yaml
   metrics-server/            application.yaml
   karpenter/                 application.yaml + resources/ec2nodeclass.yaml + nodepool-general.yaml + nodepool-ai.yaml (두 번째 Application)
-  argocd-ecr-credentials/    cronjob.yaml · serviceaccount.yaml · rbac.yaml
 argocd/
   root-app.yaml              app-of-apps: path argocd/
   platform-*.yaml            platform 각 컴포넌트 Application (sync-wave 순)
   bitcomputer.yaml           multi-source Application
-bootstrap/argocd-values.yaml  이미지 → emr/mirror/argocd · emr/mirror/redis. 나머지 기존 주석 유지
+bootstrap/                   cluster-in-cluster.yaml(클러스터 ARN 등록) · appproject-default.yaml(sourceNamespaces) · root-app.yaml
+                             (argocd-values.yaml 은 관리형 전환으로 삭제, 09-04)
 scripts/mirror-images.sh     public → ECR 미러 (이미지·차트)
 .github/workflows/chart.yml  lint · template ×3 · kubeconform / 태그 chart-v* 에 package+push
 README.md                    구조·순서 갱신. "지금은 PoC 다" 절은 poc/ 로 옮김
@@ -301,7 +319,6 @@ apps:
 | metrics-server | 미러 chart(v0.9.0) | image 미러, nodeSelector system | -2 |
 | karpenter | 미러 chart 1.14.1 | `settings.clusterName`, `settings.interruptionQueue`, `serviceAccount.annotations.eks.amazonaws.com/role-arn`, `controller.image.repository` 미러, `replicas: 1`, nodeSelector system, `dnsPolicy: Default` | -2 |
 | karpenter-resources | 이 레포 `platform/karpenter/resources/` | EC2NodeClass `default`: `amiSelectorTerms alias al2023@latest`, `instanceProfile`(테라폼 output), subnetSelector·securityGroupSelector 태그 `karpenter.sh/discovery`, `metadataOptions httpTokens required`. NodePool `general`(t3.small/medium/large, on-demand, label workload=general, limits cpu 8 memory 16Gi, consolidation WhenEmptyOrUnderutilized 1m, expireAfter 720h). NodePool `ai`(c6i.xlarge, taint workload=ai NoSchedule, label workload=ai, limits cpu 8) | -1 |
-| argocd-ecr-credentials | 이 레포 | CronJob `0 */6 * * *`, SA `argocd-ecr-credentials`(IRSA), 이미지 `emr/mirror/aws-cli`, 스크립트: `aws ecr get-login-password` → K8s API 에 curl PATCH 로 secret `argocd/ecr-mirror-repo`·`argocd/ecr-charts-repo`(label `argocd.argoproj.io/secret-type: repository`, type helm, `enableOCI: "true"`, username AWS) 갱신. Role: secrets get/patch in argocd ns. 최초 secret 은 스크립트 `scripts/bootstrap-argocd-ecr-secret.sh` 로 | -2 |
 | bitcomputer | multi-source: chart `oci://<ecr>/emr/charts` `bitcomputer` `targetRevision 0.1.0` + ref `values` = 이 레포 `envs/prod/values.yaml` | `syncPolicy automated prune selfHeal`, `CreateNamespace=true`, namespace bitcomputer | 0 |
 
 ECR 미러 SG·VPC: 노드는 ECR 엔드포인트로 미러를 당긴다. 노드 역할에 PullOnly 가 있다.
@@ -317,8 +334,6 @@ ECR 미러 SG·VPC: 노드는 ECR 엔드포인트로 미러를 당긴다. 노드
 | `registry.k8s.io/metrics-server/metrics-server:v0.9.0` + chart | `emr/mirror/metrics-server` |
 | `oci://ghcr.io/external-secrets/charts/external-secrets:2.10.0` + image | `emr/mirror/external-secrets` |
 | `public.ecr.aws/eks/aws-load-balancer-controller:v3.5.0` + chart | `emr/mirror/aws-load-balancer-controller` |
-| argocd 이미지(chart 10.7.0 의 appVersion) · redis | `emr/mirror/argocd`, `emr/mirror/redis` |
-| `public.ecr.aws/aws-cli/aws-cli:latest` → 날짜 태그 | `emr/mirror/aws-cli` |
 | `arangodb:3.12` | 이미 있음 |
 
 이미지·차트 태그는 **업스트림 버전 그대로**(IMMUTABLE). 스크립트는 이미 있으면 건너뛴다.
@@ -329,6 +344,25 @@ ECR 미러 SG·VPC: 노드는 ECR 엔드포인트로 미러를 당긴다. 노드
 - `pull_request`·`push main`: `helm lint`, `helm template` ×(values, values-poc, values-gcp-dr), `kubeconform -strict -ignore-missing-schemas -kubernetes-version 1.34.0`(CRD 는 skip), `kubectl kustomize` 없음.
 - `push tags chart-v*`: `helm package --version ${tag#chart-v}` → `helm push oci://<ecr>/emr/charts` (OIDC `vars.AWS_GITOPS_ROLE_ARN`). 태그와 `Chart.yaml version` 이 다르면 실패.
 - `envs/prod/values.yaml` 의 이미지 태그를 올리는 것은 **앱 레포 CI 의 몫**(나중). 지금은 손으로.
+
+### 2.7 Argo CD 는 EKS Capability(관리형) — 2026-09-04
+
+**자체 호스팅 설계에 구멍이 있었다.** `argocd/*.yaml` 의 git 소스가 `https://github.com/...` 인데
+NAT 없는 VPC 에 GitHub 엔드포인트는 없다. PoC 가 ArgoCD 없이 `kubectl apply` 로 검증돼 안 드러났다.
+관리형은 AWS 컨트롤 플레인에서 돌며 GitHub 는 CodeConnections, ECR 은 Capability Role IAM 으로
+읽고 private 엔드포인트만 있는 클러스터에 access entry 로 들어온다.
+
+gitops 쪽 계약:
+- git `repoURL` = `https://codeconnections.<리전>.amazonaws.com/git-http/<계정>/<리전>/<connection-id>/HappyGladDelightedJoy/bitcomputer-gitops.git`
+  (테라폼 output `argocd_gitops_repo_url`). ECR 은 스킴 없이 `chart:`.
+- `destination.name: in-cluster` — `bootstrap/cluster-in-cluster.yaml` 이 클러스터 ARN 을 그 이름으로 등록.
+  `kubernetes.default.svc` 금지.
+- `bootstrap/appproject-default.yaml`: `sourceNamespaces: [argocd]`, destinations 는 클러스터 ARN.
+- 삭제: `platform/argocd-ecr-credentials/`, `argocd/platform-argocd-ecr-credentials.yaml`,
+  `bootstrap/argocd-values.yaml`, `scripts/bootstrap-argocd-ecr-secret.sh`, 미러 argocd·redis·aws-cli.
+- 제약: Application·AppProject 는 `argocd` ns, sync timeout 120초 고정(PostSync 적재 Job 4.5분과 충돌 여부 실측),
+  Notifications·CMP 없음, `argocd-cm` 일부만, multi-source `$values` 를 CodeConnections 소스에서 받는 것 실측 전.
+- 비용 $0.03/h + $0.0015/Application-h ≈ $34/월(Application 9개).
 
 ### 2.6 검증 (구현자가 돌린다)
 
@@ -355,7 +389,8 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/w" ghcr.io/yannh/kubeconform:latest
 4  eksctl create cluster -f eksctl/cluster-prod.yaml   (서브넷 id 채운 뒤)
 5  infra environments/prod apply       enable_karpenter=true         45
 6  envs/prod/values.yaml 에 output 값 · 시크릿 emr-platform/prod/app 을 Secrets Manager 에 손으로
-7  bastion 에서: helm install argocd(bootstrap/argocd-values.yaml) → bootstrap-argocd-ecr-secret.sh → kubectl apply argocd/root-app.yaml
+7  CodeConnections 콘솔 승인 · Identity Center → eksctl create capability(argocd-capability.yaml)
+   → infra apply enable_argocd_cluster_access=true → (gitops) bootstrap/{cluster-in-cluster,appproject-default,root-app}.yaml
 8  chart-v0.1.0 태그 push → ECR 에 차트
 9  ALB 생김 → infra apply enable_cloudfront=true alb_arn=…
 ```

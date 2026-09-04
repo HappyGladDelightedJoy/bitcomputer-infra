@@ -17,15 +17,14 @@ locals {
     "emr/mirror/arangodb"                     = "IMMUTABLE"
     "emr/mirror/aws-load-balancer-controller" = "IMMUTABLE"
 
+    # Karpenter·ESO·metrics-server 미러. ArgoCD 는 EKS Capability(관리형)라
+    # 이미지가 클러스터에 없다 - argocd·redis·aws-cli 미러는 만들지 않는다.
     # Karpenter·미러링 대상. 이미지·차트 태그는 업스트림 버전 그대로 쓰므로
     # 같은 태그를 다시 push할 일이 없다 — 전부 IMMUTABLE로 잠근다.
     "emr/mirror/karpenter/controller" = "IMMUTABLE"
     "emr/mirror/karpenter/karpenter"  = "IMMUTABLE"
     "emr/mirror/metrics-server"       = "IMMUTABLE"
     "emr/mirror/external-secrets"     = "IMMUTABLE"
-    "emr/mirror/argocd"               = "IMMUTABLE"
-    "emr/mirror/redis"                = "IMMUTABLE"
-    "emr/mirror/aws-cli"              = "IMMUTABLE"
   }
 }
 
