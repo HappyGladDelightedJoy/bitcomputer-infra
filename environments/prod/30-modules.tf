@@ -47,3 +47,15 @@ module "security" {
   vpc_endpoint_security_group_id = module.vpc_endpoints.security_group_id
   eks_cluster_name               = var.eks_cluster_name
 }
+
+# Private App Subnet에 SSM 전용 Bastion을 생성
+module "platform" {
+  source = "../../modules/40-platform"
+
+  name_prefix = local.name_prefix
+  common_tags = local.common_tags
+
+  bastion_subnet_id             = module.network.private_app_subnet_ids[0]
+  bastion_security_group_id     = module.security.bastion_security_group_id
+  bastion_instance_profile_name = module.security.bastion_instance_profile_name
+}
