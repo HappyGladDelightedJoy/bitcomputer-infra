@@ -1,0 +1,213 @@
+name: Terraform deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Plan, explicitly apply a saved plan, or export current state
+        required: true
+        type: choice
+        options: [plan, apply, export]
+        default: plan
+      environment:
+        description: Isolated Terraform environment
+        required: true
+        type: choice
+        options: [dev, prod]
+        default: dev
+      stage:
+        description: 'Plan only: foundation, cluster, delivery, edge; blank for apply/export'
+        required: false
+        type: string
+        default: ''
+      alb_arn:
+        description: Edge plan only; blank retains the existing edge ALB
+        type: string
+        default: ''
+      plan_run_id:
+        description: Apply only; successful plan workflow run ID
+        type: string
+        default: ''
+      plan_run_attempt:
+        description: Apply only; exact successful plan run attempt
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: terraform-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Keep main-only OIDC trust; no GitHub Environment changes the subject claim.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_STATE_REGION: ${{ vars.TF_STATE_REGION }}
+      GH_TOKEN: ${{ github.token }}
+      DEPLOY_ACTION: ${{ inputs.action }}
+      DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+      DEPLOY_STAGE: ${{ inputs.stage }}
+      DEPLOY_ALB_ARN: ${{ inputs.alb_arn }}
+      PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+      PLAN_RUN_ATTEMPT: ${{ inputs.plan_run_attempt }}
+      GITOPS_APP_CONFIGURED: ${{ vars.GITOPS_APP_ID != '' && secrets.GITOPS_APP_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate main, configuration and dispatch inputs before AWS credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$AWS_ROLE_ARN" == "arn:aws:iam::$AWS_ACCOUNT_ID:role/"* ]]
+          case "$DEPLOY_ACTION" in
+            plan)
+              python3 scripts/deploy.py plan --check-only --environment "$DEPLOY_ENVIRONMENT" \
+                --stage "$DEPLOY_STAGE" --alb-arn "$DEPLOY_ALB_ARN" \
+                --plan-run-id "$PLAN_RUN_ID" --plan-run-attempt "$PLAN_RUN_ATTEMPT"
+              ;;
+            apply)
+              [[ -z "$DEPLOY_STAGE" ]]
+              python3 scripts/deploy.py apply --check-only --environment "$DEPLOY_ENVIRONMENT" \
+                --alb-arn "$DEPLOY_ALB_ARN" --plan-run-id "$PLAN_RUN_ID" --plan-run-attempt "$PLAN_RUN_ATTEMPT"
+              ;;
+            export)
+              [[ -z "$DEPLOY_STAGE" ]]
+              python3 scripts/deploy.py export --check-only --environment "$DEPLOY_ENVIRONMENT" \
+                --alb-arn "$DEPLOY_ALB_ARN" --plan-run-id "$PLAN_RUN_ID" --plan-run-attempt "$PLAN_RUN_ATTEMPT"
+              ;;
+            *) exit 1 ;;
+          esac
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.16.0
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.TF_STATE_REGION }}
+          role-session-name: terraform-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Create private saved plan
+        if: inputs.action == 'plan'
+        run: |
+          python3 scripts/deploy.py plan --environment "$DEPLOY_ENVIRONMENT" \
+            --stage "$DEPLOY_STAGE" --alb-arn "$DEPLOY_ALB_ARN"
+      - name: Verify and apply the selected saved plan
+        if: inputs.action == 'apply'
+        run: |
+          python3 scripts/deploy.py apply --environment "$DEPLOY_ENVIRONMENT" \
+            --plan-run-id "$PLAN_RUN_ID" --plan-run-attempt "$PLAN_RUN_ATTEMPT"
+      - name: Export current state without plan or apply
+        if: inputs.action == 'export'
+        run: python3 scripts/deploy.py export --environment "$DEPLOY_ENVIRONMENT"
+      - name: Install pinned handoff dependency
+        if: inputs.action != 'plan'
+        run: python3 -m pip install -r requirements-ci.txt
+      - name: Resolve optional eksctl role using CloudFormation only
+        if: inputs.action != 'plan'
+        run: |
+          python3 scripts/handoff_gitops.py resolve-role --context build/deploy/context.json \
+            --settings "deployment/handoff-${DEPLOY_ENVIRONMENT}.json" --out build/deploy/handoff-settings.json
+      - name: Render whitelisted handoff before optional GitOps access
+        id: handoff
+        if: inputs.action != 'plan'
+        run: |
+          python3 scripts/handoff.py --outputs build/deploy/outputs.json --context build/deploy/context.json \
+            --settings build/deploy/handoff-settings.json --out build/handoff
+          python3 - <<'PY'
+          import json, os
+          context = json.load(open('build/deploy/context.json'))
+          settings = json.load(open('build/deploy/handoff-settings.json'))
+          candidate = context['stage'] != 'foundation' and bool(settings.get('llm_gateway_role_arn'))
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+              stream.write(f'candidate={str(candidate).lower()}\n')
+          PY
+      # The App token is minted after Terraform, scoped only to the target repo.
+      - uses: actions/create-github-app-token@v2
+        id: gitops-token
+        if: steps.handoff.outputs.candidate == 'true' && env.GITOPS_APP_CONFIGURED == 'true'
+        with:
+          app-id: ${{ vars.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+          owner: HappyGladDelightedJoy
+          repositories: bitcomputer-gitops
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Check latest main in disposable GitOps checkout
+        if: steps.gitops-token.outcome == 'success'
+        uses: actions/checkout@v4
+        with:
+          repository: HappyGladDelightedJoy/bitcomputer-gitops
+          ref: main
+          path: build/gitops
+          token: ${{ steps.gitops-token.outputs.token }}
+          persist-credentials: false
+      - name: Prepare isolated GitOps patch and check pending PR ordering
+        id: gitops-patch
+        if: steps.gitops-token.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ steps.gitops-token.outputs.token }}
+        run: |
+          python3 scripts/handoff.py --outputs build/deploy/outputs.json --context build/deploy/context.json \
+            --settings build/deploy/handoff-settings.json --out build/handoff --gitops-dir build/gitops
+          python3 scripts/handoff_gitops.py check-pr-order --environment "$DEPLOY_ENVIRONMENT" \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          provenance = json.loads(Path('build/handoff/provenance.json').read_text())
+          requirements = json.loads(Path('build/handoff/requirements.json').read_text())
+          body = 'Populate isolated infrastructure values while preserving existing image tags and chart versions.\n\n'
+          body += f"Provenance: {provenance['mode']}; generator commit {os.environ['GITHUB_SHA']}.\n"
+          body += f"Run: https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}\n\n"
+          body += provenance['note'] + '\n\n'
+          body += '\n'.join(f'- {key}: {value}' for key, value in requirements['required_actions'].items())
+          body += '\n\nReview chart publication, bootstrap readiness and app image promotion before merge. No auto-merge.\n'
+          Path('build/handoff-pr.md').write_text(body, encoding='utf-8')
+          PY
+      - name: Open reviewable GitOps PR
+        if: steps.gitops-patch.outcome == 'success'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ steps.gitops-token.outputs.token }}
+          path: build/gitops
+          base: main
+          branch: infra-handoff/${{ inputs.environment }}/${{ github.run_id }}-${{ github.run_attempt }}
+          title: 'infra: handoff ${{ inputs.environment }} from run ${{ github.run_id }}'
+          commit-message: 'infra: populate ${{ inputs.environment }} handoff'
+          body-path: ${{ github.workspace }}/build/handoff-pr.md
+          add-paths: |
+            clusters/${{ inputs.environment }}/**
+            envs/${{ inputs.environment }}/values.yaml
+            charts/bitcomputer/templates/gateway.yaml
+            charts/bitcomputer/templates/storage.yaml
+      - name: Upload only whitelisted nonsecret handoff files
+        if: always() && steps.handoff.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: handoff-${{ inputs.environment }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            build/handoff/outputs.json
+            build/handoff/provenance.json
+            build/handoff/requirements.json
+            build/handoff/values-infra.yaml
+            build/handoff/cluster-${{ inputs.environment }}.yaml
+            build/handoff/argocd-capability.yaml
+      # Never upload build/deploy, state, plans, raw output, or the GitOps checkout.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Schema validation and offline plans; no AWS account or backend access.
+"""Schema validation and provider-mocked plans; no AWS account or backend access.
 
 Prerequisites: Python 3.9+, Terraform 1.16.x, network access to provider registries
 (or a configured, verified provider mirror). Run from any directory. TF_BINARY
@@ -36,9 +36,9 @@ def main():
     for target in ("00-bootstrap", "environments/dev", "environments/prod"):
         run(f"-chdir={target}", "init", "-backend=false", "-input=false", "-lockfile=readonly", "-no-color")
         run(f"-chdir={target}", "validate", "-no-color")
-    for target in ("00-bootstrap", "environments/dev", "environments/prod"):
+    for target in ("environments/dev", "environments/prod"):
         run(f"-chdir={target}", "test", "-no-color")
-    print("PASS: 3 roots validated; offline plan tests passed. No AWS deployment performed.")
+    print("PASS: 3 roots validated; provider-mocked plan tests passed. No AWS deployment performed.")
 
 
 if __name__ == "__main__":

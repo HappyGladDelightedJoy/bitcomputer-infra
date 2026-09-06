@@ -2,7 +2,7 @@ name: Infra dev CI and operations
 
 on:
   pull_request:
-    branches: [feat/dev-layers]
+    branches: [main, feat/dev-layers]
   push:
     branches:
       - feat/dev-layers
@@ -43,6 +43,7 @@ env:
 
 jobs:
   validate:
+    name: Terraform schema and mock plans
     if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'validate')
     runs-on: ubuntu-latest
     steps:
@@ -60,8 +61,18 @@ jobs:
       - name: Validate existing roots and offline stage contracts
         run: python3 scripts/validate.py
 
+      - name: Install pinned YAML dependency for offline handoff rendering
+        run: python3 -m pip install -r requirements-ci.txt
+
+      - uses: azure/setup-helm@v4.3.1
+        with:
+          version: v3.19.0
+
+      - name: Test deployment and handoff orchestration offline
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+
       - name: Record execution scope
-        run: echo 'Terraform fmt/schema/mock tests executed. AWS plan/apply/cluster creation NOT RUN.' >> "$GITHUB_STEP_SUMMARY"
+        run: echo 'Terraform fmt/schema/mock tests and offline deployment/handoff tests executed. AWS plan/apply/cluster creation NOT RUN.' >> "$GITHUB_STEP_SUMMARY"
 
   manual-guard:
     if: github.event_name == 'workflow_dispatch' && inputs.operation != 'validate'

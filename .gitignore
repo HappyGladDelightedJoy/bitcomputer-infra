@@ -16,6 +16,9 @@ terraform.tfvars
 
 # plan 산출물
 *.tfplan
+build/
+*.tfvars.json
+__pycache__/
 
 # 편집기
 .DS_Store
