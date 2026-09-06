@@ -29,3 +29,5 @@ jobs:
           terraform_wrapper: false
       - name: Validate all roots and test stage contracts without AWS credentials
         run: python3 scripts/validate.py
+      - name: Test deployment guards and saved-plan orchestration offline
+        run: python3 -m unittest discover -s tests -p 'test_deploy*.py' -v

@@ -1,0 +1,374 @@
+#!/usr/bin/env python3
+"""Main-only Terraform saved-plan deployment. Never print raw process output.
+
+AWS credentials are acquired by the workflow after guard(). Only the external
+command boundary is injectable, so offline tests execute the real orchestration.
+"""
+import argparse
+import hashlib
+import html
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+if __package__:
+    from .deploy_contract import STAGES, STAGE_FLAGS, infer_stage, review_actions, stage_variables
+else:
+    from deploy_contract import STAGES, STAGE_FLAGS, infer_stage, review_actions, stage_variables
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = '.github/workflows/terraform-deploy.yml'
+PLAN_FILES = ('plan.tfplan', 'review.txt')
+TTL_SECONDS = 24 * 60 * 60
+
+
+class DeploymentError(ValueError):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise DeploymentError(message)
+
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def run_command(argv, cwd=None):
+    env = os.environ.copy()
+    # No ambient flags, variable overrides, debug logs, or alternative AWS files.
+    for key in list(env):
+        if key.startswith(('TF_VAR_', 'TF_CLI_ARGS', 'TF_LOG')):
+            env.pop(key)
+    env.update(TF_IN_AUTOMATION='1', TF_INPUT='0', AWS_PAGER='',
+               CHECKPOINT_DISABLE='1', AWS_EC2_METADATA_DISABLED='true')
+    try:
+        result = subprocess.run(argv, cwd=cwd, env=env, text=True, encoding='utf-8',
+                                capture_output=True, check=True)
+    except (subprocess.CalledProcessError, OSError) as exc:
+        # Terraform errors can include credentials and sensitive planned values.
+        name = Path(argv[0]).name
+        raise DeploymentError(f'{name} command failed; raw output withheld') from exc
+    return result.stdout
+
+
+class Deployment:
+    def __init__(self, root=ROOT, env=None, command=run_command, now=time.time):
+        self.root = Path(root).resolve()
+        self.env = dict(os.environ if env is None else env)
+        self.command = command
+        self.now = now
+        self.build = self.root / 'build/deploy'
+
+    def guard(self, environment):
+        require(self.env.get('GITHUB_REF') == 'refs/heads/main', 'Deployment requires main')
+        require(environment in ('dev', 'prod'), 'Unknown environment')
+        for key in ('AWS_ACCOUNT_ID', 'TF_STATE_BUCKET', 'TF_STATE_REGION', 'GITHUB_REPOSITORY',
+                    'GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GH_TOKEN'):
+            require(bool(self.env.get(key)), f'Missing configuration: {key}')
+        patterns = {
+            'AWS_ACCOUNT_ID': r'\d{12}', 'TF_STATE_BUCKET': r'[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]',
+            'TF_STATE_REGION': r'[a-z]{2}(?:-[a-z]+)+-\d',
+            'GITHUB_REPOSITORY': r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',
+            'GITHUB_SHA': r'[a-f0-9]{40}', 'GITHUB_RUN_ID': r'[1-9]\d*',
+            'GITHUB_RUN_ATTEMPT': r'[1-9]\d*',
+        }
+        for key, pattern in patterns.items():
+            require(re.fullmatch(pattern, self.env[key]) is not None, f'Invalid configuration: {key}')
+        self.environment = environment
+        self.tfroot = self.root / 'environments' / environment
+        require(self.tfroot.is_dir(), 'Environment root is missing')
+        path = self.root / 'deployment' / f'{environment}.json'
+        require(path.is_file(), 'Environment configuration is missing')
+        try:
+            self.config = json.loads(path.read_text(encoding='utf-8'))
+        except (ValueError, OSError) as exc:
+            raise DeploymentError('Invalid environment configuration') from exc
+        require(isinstance(self.config, dict), 'Environment configuration must be an object')
+        require(not set(self.config).intersection((*STAGE_FLAGS, 'alb_arn')),
+                'Stage-controlled variables cannot be overridden in environment configuration')
+        require(self.config.get('environment') == environment, 'Configuration environment does not match root')
+        for key in ('region', 'cluster_name', 'vpc_cidr', 'private_app_subnet_cidrs', 'private_data_subnet_cidrs'):
+            require(bool(self.config.get(key)), f'Missing environment input: {key}')
+        self.config.setdefault('project_name', 'emr-platform')
+        declarations = self.tfroot / 'variables.tf'
+        if declarations.is_file():
+            names = set(re.findall(r'^variable\s+"([a-zA-Z0-9_]+)"',
+                                   declarations.read_text(encoding='utf-8'), re.MULTILINE))
+            require(set(self.config).issubset(names), 'Unknown environment input')
+        for key in ('project_name', 'cluster_name'):
+            require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', self.config[key]) is not None,
+                    f'Invalid environment input: {key}')
+        require(re.fullmatch(r'[a-z]{2}(?:-[a-z]+)+-\d', self.config['region']) is not None,
+                'Invalid environment region')
+        self.backend = dict(bucket=self.env['TF_STATE_BUCKET'], key=f'{environment}/main/terraform.tfstate',
+                            region=self.env['TF_STATE_REGION'], encrypt=True, use_lockfile=True)
+        # CI creates this backend only in a fresh checkout. Never migrate state.
+        forbidden = ['.terraform', 'terraform.tfstate*', '*.tfvars', '*.tfvars.json']
+        require(not any(list(self.tfroot.glob(pattern)) for pattern in forbidden),
+                'Existing local state, backend data, or variable files require a fresh checkout')
+        for tf in self.tfroot.glob('*.tf'):
+            require(not re.search(r'\bbackend\s+"', tf.read_text(encoding='utf-8')),
+                    'Existing backend configuration requires a fresh checkout')
+        require(not (self.tfroot / '00-backend.tf').exists(), 'Existing backend configuration')
+        self.build.mkdir(parents=True, exist_ok=True)
+
+    def aws(self, service, operation, *args, state_region=False, outfile=None):
+        argv = ['aws', service, operation, '--region',
+                self.backend['region'] if state_region else self.config['region'], '--output', 'json', *args]
+        if outfile is not None:
+            argv.append(str(outfile))
+        try:
+            result = self.command(argv, cwd=self.root)
+            return json.loads(result or '{}')
+        except (KeyError, ValueError) as exc:
+            raise DeploymentError(f'AWS {service} {operation} failed or returned invalid data') from exc
+
+    def tf(self, *args):
+        return self.command(['terraform', f'-chdir={self.tfroot}', *args], cwd=self.root)
+
+    def get_object(self, key, path):
+        return self.aws('s3api', 'get-object', '--bucket', self.backend['bucket'], '--key', key,
+                        '--expected-bucket-owner', self.env['AWS_ACCOUNT_ID'], state_region=True, outfile=path)
+
+    def check_account(self):
+        caller = self.aws('sts', 'get-caller-identity')
+        require(caller.get('Account') == self.env['AWS_ACCOUNT_ID'], 'AWS account mismatch')
+        self.aws('s3api', 'head-bucket', '--bucket', self.backend['bucket'],
+                 '--expected-bucket-owner', self.env['AWS_ACCOUNT_ID'], state_region=True)
+
+    def read_state(self):
+        # A successful listing with no exact key is empty state. Access/transport
+        # failures propagate; they must never start a new foundation deployment.
+        listing = self.aws('s3api', 'list-objects-v2', '--bucket', self.backend['bucket'],
+                           '--prefix', self.backend['key'], '--max-keys', '1',
+                           '--expected-bucket-owner', self.env['AWS_ACCOUNT_ID'], state_region=True)
+        if not any(item['Key'] == self.backend['key'] for item in listing.get('Contents', [])):
+            return {}
+        path = self.build / 'prior.tfstate'
+        self.get_object(self.backend['key'], path)
+        state = json.loads(path.read_text(encoding='utf-8'))
+        require(state.get('version') == 4 and isinstance(state.get('outputs'), dict), 'Invalid remote state')
+        return {key: item['value'] for key, item in state['outputs'].items()}
+
+    def identity(self):
+        return {key: self.config[key] for key in ('environment', 'project_name', 'region', 'cluster_name')}
+
+    def readiness(self, stage, prior, alb_arn=''):
+        contract = prior.get('deployment_contract')
+        if contract is not None:
+            require(isinstance(contract, dict), 'Invalid deployment contract')
+            require(all(contract.get(key) == value for key, value in self.identity().items()),
+                    'Remote state deployment identity mismatch')
+            require(all(type(contract.get(flag)) is bool for flag in STAGE_FLAGS), 'Invalid phase flags in state')
+        if stage == 'edge' and not alb_arn and contract:
+            alb_arn = contract.get('alb_arn', '')
+        values = stage_variables(stage, infer_stage(contract), alb_arn)
+        expected_cluster = f"arn:aws:eks:{self.config['region']}:{self.env['AWS_ACCOUNT_ID']}:cluster/{self.config['cluster_name']}"
+        if prior:
+            require(prior.get('argocd_cluster_arn') == expected_cluster and bool(prior.get('vpc_id')),
+                    'Remote state cluster/account/VPC identity is missing or mismatched')
+        if stage == 'foundation':
+            require(not self.config.get('enable_app_s3_access', False), 'App S3 access requires the cluster phase')
+            return values
+        require(bool(prior.get('vpc_id')), 'Later phases require successfully applied foundation state')
+        cluster = self.aws('eks', 'describe-cluster', '--name', self.config['cluster_name']).get('cluster', {})
+        require(cluster.get('status') == 'ACTIVE' and cluster.get('name') == self.config['cluster_name']
+                and cluster.get('arn') == expected_cluster
+                and cluster.get('resourcesVpcConfig', {}).get('vpcId') == prior['vpc_id'],
+                'EKS must be ACTIVE with the expected cluster identity and VPC')
+        issuer = cluster.get('identity', {}).get('oidc', {}).get('issuer', '')
+        require(re.fullmatch(r'https://oidc\.eks\.' + re.escape(self.config['region']) +
+                             r'\.amazonaws\.com/id/[A-Za-z0-9]+', issuer) is not None, 'EKS OIDC issuer is missing or invalid')
+        oidc_arn = f"arn:aws:iam::{self.env['AWS_ACCOUNT_ID']}:oidc-provider/{issuer[8:]}"
+        oidc = self.aws('iam', 'get-open-id-connect-provider', '--open-id-connect-provider-arn', oidc_arn)
+        require(oidc.get('Url', '').removeprefix('https://') == issuer[8:]
+                and 'sts.amazonaws.com' in oidc.get('ClientIDList', []), 'OIDC provider does not match EKS/STS')
+        if stage in ('delivery', 'edge'):
+            role = prior.get('argocd_capability_role_arn', '')
+            require(role.startswith(f"arn:aws:iam::{self.env['AWS_ACCOUNT_ID']}:role/"), 'Capability role is missing or mismatched')
+            capability = self.aws('eks', 'describe-capability', '--cluster-name', self.config['cluster_name'],
+                                  '--capability-name', 'argocd').get('capability', {})
+            require(capability.get('type') == 'ARGOCD' and capability.get('status') == 'ACTIVE'
+                    and capability.get('roleArn') == role, 'Argo CD capability is not ready or its role mismatches')
+            access = self.aws('eks', 'describe-access-entry', '--cluster-name', self.config['cluster_name'],
+                              '--principal-arn', role).get('accessEntry', {})
+            require(access.get('clusterName') == self.config['cluster_name'] and access.get('principalArn') == role,
+                    'Argo CD access entry is missing or mismatched')
+            connection_arn = prior.get('argocd_connection_arn', '')
+            require(connection_arn.startswith(f"arn:aws:codeconnections:{self.config['region']}:{self.env['AWS_ACCOUNT_ID']}:connection/"),
+                    'CodeConnections ARN is missing or mismatched')
+            connection = self.aws('codeconnections', 'get-connection', '--connection-arn', connection_arn).get('Connection', {})
+            require(connection.get('ConnectionArn') == connection_arn and connection.get('ConnectionStatus') == 'AVAILABLE',
+                    'CodeConnections must currently be AVAILABLE')
+        if stage == 'edge':
+            prefix = f"arn:aws:elasticloadbalancing:{self.config['region']}:{self.env['AWS_ACCOUNT_ID']}:loadbalancer/app/"
+            require(alb_arn.startswith(prefix), 'ALB account, region or type mismatch')
+            lbs = self.aws('elbv2', 'describe-load-balancers', '--load-balancer-arns', alb_arn).get('LoadBalancers', [])
+            require(len(lbs) == 1, 'Expected one ALB')
+            lb = lbs[0]
+            require(lb.get('LoadBalancerArn') == alb_arn and lb.get('Type') == 'application'
+                    and lb.get('Scheme') == 'internal' and lb.get('State', {}).get('Code') == 'active'
+                    and lb.get('VpcId') == prior['vpc_id'], 'ALB must be active, internal, and in the expected VPC')
+        return values
+
+    def init_backend(self):
+        fields = '\n'.join(f'    {key} = {json.dumps(value)}' for key, value in self.backend.items())
+        (self.tfroot / '00-backend.tf').write_text('terraform {\n  backend "s3" {\n' + fields + '\n  }\n}\n', encoding='utf-8')
+        self.tf('init', '-input=false', '-reconfigure', '-lockfile=readonly', '-no-color')
+
+    def prefix(self, run_id, attempt):
+        for value in (run_id, attempt):
+            require(re.fullmatch(r'[1-9]\d*', str(value)) is not None, 'Invalid saved plan selector')
+        return f'pipeline/{self.environment}/{run_id}/{attempt}/'
+
+    def inspect_plan(self, path, variables):
+        decoded = json.loads(self.tf('show', '-json', str(path)))
+        actual = decoded.get('variables', {})
+        require(all(key in actual and actual[key].get('value') == value
+                    for key, value in {**self.config, **variables}.items()),
+                'Saved binary variables do not match the deployment configuration and stage')
+        return review_actions(decoded)
+
+    def plan(self, environment, stage, alb_arn=''):
+        self.guard(environment)
+        require(stage in STAGES, 'Invalid stage')
+        require(stage == 'edge' or not alb_arn, 'ALB ARN is only accepted for edge')
+        self.check_account()
+        prior = self.read_state()
+        variables = self.readiness(stage, prior, alb_arn)
+        write_json(self.build / 'variables.tfvars.json', {**self.config, **variables})
+        self.init_backend()
+        plan_path = self.build / 'plan.tfplan'
+        self.tf('plan', '-input=false', '-lock-timeout=5m', '-no-color',
+                f'-var-file={self.build / "variables.tfvars.json"}', f'-out={plan_path}')
+        actions = self.inspect_plan(plan_path, variables)
+        (self.build / 'review.txt').write_text(self.tf('show', '-no-color', str(plan_path)), encoding='utf-8')
+        created = int(self.now())
+        manifest = dict(schema_version=1, mode='plan', repository=self.env['GITHUB_REPOSITORY'],
+                        workflow=WORKFLOW, source_sha=self.env['GITHUB_SHA'],
+                        plan_run_id=self.env['GITHUB_RUN_ID'], plan_run_attempt=self.env['GITHUB_RUN_ATTEMPT'],
+                        environment=environment, stage=stage, backend=self.backend, account_id=self.env['AWS_ACCOUNT_ID'],
+                        identity=self.identity(), variables=variables, created_at=created, expires_at=created + TTL_SECONDS,
+                        hashes={name: digest(self.build / name) for name in PLAN_FILES})
+        write_json(self.build / 'manifest.json', manifest)
+        prefix = self.prefix(manifest['plan_run_id'], manifest['plan_run_attempt'])
+        # Manifest is written last; incomplete upload cannot become an applicable plan.
+        for name in (*PLAN_FILES, 'manifest.json'):
+            self.aws('s3api', 'put-object', '--bucket', self.backend['bucket'], '--key', prefix + name,
+                     '--body', str(self.build / name), '--server-side-encryption', 'AES256',
+                     '--expected-bucket-owner', self.env['AWS_ACCOUNT_ID'], state_region=True)
+        location = f"s3://{self.backend['bucket']}/{prefix}review.txt"
+        summary = 'Terraform plan (resource addresses/actions only)\n\n'
+        summary += '\n'.join(f"- {html.escape(row['address'])}: {', '.join(row['actions'])}" for row in actions)
+        summary += f'\n\nFull private review: `{location}`\nExpires in 24 hours.\n'
+        print(summary)
+        if self.env.get('GITHUB_STEP_SUMMARY'):
+            with open(self.env['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as stream:
+                stream.write(summary)
+        return manifest
+
+    def verify_origin(self, run_id, attempt):
+        prefix = self.prefix(run_id, attempt)
+        endpoint = f'/repos/{self.env["GITHUB_REPOSITORY"]}/actions/runs/{run_id}/attempts/{attempt}'
+        run = json.loads(self.command(['gh', 'api', endpoint], cwd=self.root))
+        expected = dict(id=int(run_id), run_attempt=int(attempt), path=WORKFLOW, event='workflow_dispatch',
+                        head_branch='main', head_sha=self.env['GITHUB_SHA'], status='completed', conclusion='success')
+        require(all(run.get(key) == value for key, value in expected.items())
+                and run.get('repository', {}).get('full_name') == self.env['GITHUB_REPOSITORY'],
+                'Saved plan must originate from a successful matching main workflow run and attempt')
+        return prefix
+
+    def verify_manifest(self, manifest, run_id, attempt):
+        expected = dict(schema_version=1, mode='plan', repository=self.env['GITHUB_REPOSITORY'], workflow=WORKFLOW,
+                        source_sha=self.env['GITHUB_SHA'], plan_run_id=str(run_id), plan_run_attempt=str(attempt),
+                        environment=self.environment, backend=self.backend, account_id=self.env['AWS_ACCOUNT_ID'],
+                        identity=self.identity())
+        require(all(manifest.get(key) == value for key, value in expected.items()), 'Saved plan manifest binding mismatch')
+        created, expires = manifest.get('created_at'), manifest.get('expires_at')
+        require(type(created) is int and type(expires) is int and expires - created == TTL_SECONDS
+                and created <= self.now() < expires, 'Saved plan expired or has invalid timestamps')
+        require(manifest.get('stage') in STAGES, 'Invalid saved stage')
+        values = manifest.get('variables', {})
+        require(values == stage_variables(manifest['stage'], None, values.get('alb_arn', '')), 'Invalid saved stage variables')
+        require(set(manifest.get('hashes', {})) == set(PLAN_FILES), 'Missing saved plan file hashes')
+        for name, checksum in manifest['hashes'].items():
+            require(isinstance(checksum, str) and re.fullmatch('[a-f0-9]{64}', checksum) is not None,
+                    'Invalid saved plan hash')
+
+    def apply(self, environment, run_id, attempt):
+        self.guard(environment)
+        prefix = self.verify_origin(run_id, attempt)
+        self.check_account()
+        self.get_object(prefix + 'manifest.json', self.build / 'manifest.json')
+        manifest = json.loads((self.build / 'manifest.json').read_text(encoding='utf-8'))
+        self.verify_manifest(manifest, run_id, attempt)
+        for name in PLAN_FILES:
+            self.get_object(prefix + name, self.build / name)
+            require(digest(self.build / name) == manifest['hashes'][name], 'Saved plan file hash mismatch')
+        prior = self.read_state()
+        self.readiness(manifest['stage'], prior, manifest['variables']['alb_arn'])
+        self.init_backend()
+        # Recheck the decoded binary's action policy; never create a fresh plan.
+        self.inspect_plan(self.build / 'plan.tfplan', manifest['variables'])
+        self.verify_manifest(manifest, run_id, attempt)
+        self.tf('apply', '-input=false', '-lock-timeout=5m', '-no-color', str(self.build / 'plan.tfplan'))
+        raw_outputs = json.loads(self.tf('output', '-json'))
+        write_json(self.build / 'outputs.json', raw_outputs)
+        context = dict(**self.identity(), stage=manifest['stage'], account_id=self.env['AWS_ACCOUNT_ID'],
+                       source_sha=manifest['source_sha'], plan_run_id=str(run_id))
+        write_json(self.build / 'context.json', context)
+        print('Saved plan applied. Local output/context files are ready for handoff rendering.')
+        return context
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=('guard', 'plan', 'apply'))
+    parser.add_argument('--environment', required=True, choices=('dev', 'prod'))
+    parser.add_argument('--stage', choices=STAGES)
+    parser.add_argument('--alb-arn', default='')
+    parser.add_argument('--plan-run-id', default='')
+    parser.add_argument('--plan-run-attempt', default='')
+    parser.add_argument('--check-only', action='store_true', help='Validate inputs before acquiring AWS credentials')
+    args = parser.parse_args(argv)
+    deploy = Deployment()
+    if args.action == 'guard':
+        deploy.guard(args.environment)
+    elif args.action == 'plan':
+        require(bool(args.stage), 'Plan requires a stage')
+        require(not args.plan_run_id and not args.plan_run_attempt, 'Plan cannot select another run')
+        require(args.stage == 'edge' or not args.alb_arn, 'ALB ARN is only accepted for edge')
+        if args.check_only:
+            deploy.guard(args.environment)
+        else:
+            deploy.plan(args.environment, args.stage, args.alb_arn)
+    else:
+        require(not args.stage and not args.alb_arn, 'Apply uses the stage and ALB from the saved plan')
+        for selector in (args.plan_run_id, args.plan_run_attempt):
+            require(re.fullmatch(r'[1-9]\d*', selector) is not None, 'Apply requires a valid run ID and attempt')
+        if args.check_only:
+            deploy.guard(args.environment)
+        else:
+            deploy.apply(args.environment, args.plan_run_id, args.plan_run_attempt)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except DeploymentError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
+    except (ValueError, KeyError, TypeError, OSError):
+        # Avoid leaking raw remote state, raw plan values or untrusted JSON.
+        print('Deployment failed closed. Check inputs, run binding, private plan files and prerequisites.', file=sys.stderr)
+        sys.exit(1)

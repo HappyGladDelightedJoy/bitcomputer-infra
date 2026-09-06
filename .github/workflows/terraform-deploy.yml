@@ -1,0 +1,110 @@
+name: Terraform deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Plan or explicitly apply a saved plan
+        required: true
+        type: choice
+        options: [plan, apply]
+        default: plan
+      environment:
+        description: Isolated Terraform environment
+        required: true
+        type: choice
+        options: [dev, prod]
+        default: dev
+      stage:
+        description: Plan stage (apply uses the saved stage)
+        required: true
+        type: choice
+        options: [foundation, cluster, delivery, edge]
+        default: foundation
+      alb_arn:
+        description: Edge plan only; blank retains the existing edge ALB
+        type: string
+        default: ''
+      plan_run_id:
+        description: Apply only; successful plan workflow run ID
+        type: string
+        default: ''
+      plan_run_attempt:
+        description: Apply only; exact successful plan run attempt
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: terraform-deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Keep main-only OIDC trust; no GitHub Environment changes the subject claim.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_STATE_REGION: ${{ vars.TF_STATE_REGION }}
+      GH_TOKEN: ${{ github.token }}
+      DEPLOY_ACTION: ${{ inputs.action }}
+      DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+      DEPLOY_STAGE: ${{ inputs.stage }}
+      DEPLOY_ALB_ARN: ${{ inputs.alb_arn }}
+      PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+      PLAN_RUN_ATTEMPT: ${{ inputs.plan_run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate main, configuration and dispatch inputs before AWS credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$AWS_ROLE_ARN" == "arn:aws:iam::$AWS_ACCOUNT_ID:role/"* ]]
+          case "$DEPLOY_ACTION" in
+            plan)
+              python3 scripts/deploy.py plan --check-only --environment "$DEPLOY_ENVIRONMENT" \
+                --stage "$DEPLOY_STAGE" --alb-arn "$DEPLOY_ALB_ARN" \
+                --plan-run-id "$PLAN_RUN_ID" --plan-run-attempt "$PLAN_RUN_ATTEMPT"
+              ;;
+            apply)
+              python3 scripts/deploy.py apply --check-only --environment "$DEPLOY_ENVIRONMENT" \
+                --alb-arn "$DEPLOY_ALB_ARN" --plan-run-id "$PLAN_RUN_ID" --plan-run-attempt "$PLAN_RUN_ATTEMPT"
+              ;;
+            *) exit 1 ;;
+          esac
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.16.0
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.TF_STATE_REGION }}
+          role-session-name: terraform-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Create private saved plan
+        if: inputs.action == 'plan'
+        run: |
+          python3 scripts/deploy.py plan --environment "$DEPLOY_ENVIRONMENT" \
+            --stage "$DEPLOY_STAGE" --alb-arn "$DEPLOY_ALB_ARN"
+      - name: Verify and apply the selected saved plan
+        if: inputs.action == 'apply'
+        run: |
+          python3 scripts/deploy.py apply --environment "$DEPLOY_ENVIRONMENT" \
+            --plan-run-id "$PLAN_RUN_ID" --plan-run-attempt "$PLAN_RUN_ATTEMPT"
+      # Task 2 renders an explicit whitelist from local outputs.json/context.json.
+      # Never upload build/deploy, state, saved plans, or raw Terraform outputs.

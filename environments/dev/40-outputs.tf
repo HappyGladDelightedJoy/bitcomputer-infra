@@ -163,3 +163,24 @@ output "alb_access_log_attributes" {
     "access_logs.s3.prefix"  = "alb"
   }
 }
+
+output "deployment_contract" {
+  description = "Nonsecret deployment identity and cumulative phase flags for CI and handoff."
+  value = {
+    environment                     = var.environment
+    project_name                    = var.project_name
+    region                          = var.region
+    cluster_name                    = var.cluster_name
+    enable_karpenter                = var.enable_karpenter
+    enable_bastion_cluster_access   = var.enable_bastion_cluster_access
+    enable_argocd_cluster_access    = var.enable_argocd_cluster_access
+    enable_cloudfront               = var.enable_cloudfront
+    enable_cloudwatch_observability = var.enable_cloudwatch_observability
+    alb_arn                         = var.alb_arn
+  }
+}
+
+output "argocd_connection_arn" {
+  description = "CodeConnections ARN used to verify current authorization status before delivery."
+  value       = module.argocd.codeconnections_connection_arn
+}
