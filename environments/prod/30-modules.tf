@@ -1,7 +1,7 @@
 # prod 환경의 VPC와 Private App/Data Subnet을 생성
 
 # Network 모듈은 public Subnet과 NAT Gateway를 만들지 않는다.
-# AAWS 서비스 연결은 별도의 15-vpc-endpoints 모듈에서 구성
+# AWS 서비스 연결은 별도의 15-vpc-endpoints 모듈에서 구성
 module "network" {
   source = "../../modules/10-network"
 
@@ -13,6 +13,8 @@ module "network" {
 
   private_app_subnet_cidrs  = var.private_app_subnet_cidrs
   private_data_subnet_cidrs = var.private_data_subnet_cidrs
+
+  eks_cluster_name = var.eks_cluster_name
 }
 
 # NAT 없이 AWS 서비스에 접근하기 위한 VPC Endpoint 구성

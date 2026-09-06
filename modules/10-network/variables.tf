@@ -75,3 +75,18 @@ variable "common_tags" {
   type        = map(string)
   nullable    = false
 }
+
+variable "eks_cluster_name" {
+  description = "Private App Subnet의 Karpenter Discovery Tag에 사용할 EKS Cluster 이름"
+  type        = string
+  nullable    = false
+
+  validation {
+    condition = (
+      length(var.eks_cluster_name) >= 1 &&
+      length(var.eks_cluster_name) <= 100 &&
+      can(regex("^[0-9A-Za-z][0-9A-Za-z_-]*$", var.eks_cluster_name))
+    )
+    error_message = "eks_cluster_name은 유효한 EKS Cluster 이름이어야 한다."
+  }
+}
