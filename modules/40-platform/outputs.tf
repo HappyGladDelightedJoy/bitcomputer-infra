@@ -12,3 +12,18 @@ output "bastion_availability_zone" {
   description = "Private SSM Bastion이 배치된 Availability Zone"
   value       = aws_instance.bastion.availability_zone
 }
+
+output "cloudfront_domain_name" {
+  description = "CloudFront 배포 도메인. 비활성 상태에서는 null"
+  value       = one(aws_cloudfront_distribution.this[*].domain_name)
+}
+
+output "cloudfront_distribution_id" {
+  description = "CloudFront 배포 ID. 비활성 상태에서는 null"
+  value       = one(aws_cloudfront_distribution.this[*].id)
+}
+
+output "cloudfront_vpc_origin_id" {
+  description = "ALB용 CloudFront VPC Origin ID. 비활성 상태에서는 null"
+  value       = one(aws_cloudfront_vpc_origin.alb[*].id)
+}

@@ -87,3 +87,10 @@ variable "enable_bastion_cluster_access" {
   default     = false
   nullable    = false
 }
+
+variable "enable_cloudfront_waf" {
+  description = "CloudFront용 WAF Web ACL을 생성할지 여부"
+  type        = bool
+  default     = false
+  nullable    = false
+}

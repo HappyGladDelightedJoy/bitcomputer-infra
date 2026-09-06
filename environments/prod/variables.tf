@@ -107,3 +107,44 @@ variable "enable_argocd_cluster_access" {
   default     = false
   nullable    = false
 }
+
+variable "enable_cloudfront" {
+  description = "Private ALB 생성 후 CloudFront와 WAF를 생성할지 여부"
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "alb_arn" {
+  description = "CloudFront VPC Origin으로 사용할 Internal ALB ARN"
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "manage_alb_ingress" {
+  description = "CloudFront에서 ALB로 접근하는 규칙을 Terraform에서 관리할지 여부"
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "alb_security_group_id" {
+  description = "Terraform이 CloudFront 접근 규칙을 추가할 ALB Security Group ID"
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "acm_certificate_arn" {
+  description = "CloudFront Viewer용 us-east-1 ACM 인증서 ARN"
+  type        = string
+  default     = null
+}
+
+variable "domain_name" {
+  description = "CloudFront 커스텀 도메인. 기본 도메인을 사용하면 빈 문자열"
+  type        = string
+  default     = ""
+  nullable    = false
+}

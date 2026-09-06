@@ -5,6 +5,7 @@
 ```
 10-bastion.tf           Bastion EC2, 인스턴스 프로파일 연결
 20-cloudfront.tf        CloudFront 배포와 VPC Origin (enable_cloudfront로 조건부 생성)
+21-cloudfront-alb-access.tf   선택적 CloudFront → ALB 접근 규칙s
 30-waf-association.tf   자원 없음. WAF 연결 방식 설명
 ```
 
@@ -58,3 +59,7 @@ WAF      us-east-1 스코프 CLOUDFRONT.  ALB 에는 붙이지 않는다
 
 CloudFront는 기본적으로 비활성화한다. Private ALB가 생성된 뒤
 `enable_cloudfront = true`와 `alb_arn`을 전달해 생성한다.
+
+enable_cloudfront=true이면 CloudFront와 WAF를 생성한다.
+manage_alb_ingress=true이면 지정한 ALB Security Group에 HTTP 80 접근 규칙을 추가한다.
+false이면 ALB 접근 규칙을 외부에서 준비해야 한다.

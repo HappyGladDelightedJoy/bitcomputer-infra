@@ -50,6 +50,13 @@ module "security" {
   eks_cluster_name               = var.eks_cluster_name
 
   enable_bastion_cluster_access = var.enable_bastion_cluster_access
+
+  enable_cloudfront_waf = var.enable_cloudfront
+
+  providers = {
+    aws           = aws
+    aws.us_east_1 = aws.us_east_1
+  }
 }
 
 # Private App Subnet에 SSM 전용 Bastion을 생성
@@ -62,6 +69,16 @@ module "platform" {
   bastion_subnet_id             = module.network.private_app_subnet_ids[0]
   bastion_security_group_id     = module.security.bastion_security_group_id
   bastion_instance_profile_name = module.security.bastion_instance_profile_name
+
+  enable_cloudfront = var.enable_cloudfront
+  alb_arn           = var.alb_arn
+  waf_web_acl_arn   = module.security.waf_web_acl_arn
+
+  manage_alb_ingress    = var.manage_alb_ingress
+  alb_security_group_id = var.alb_security_group_id
+
+  acm_certificate_arn = var.acm_certificate_arn
+  domain_name         = var.domain_name
 }
 
 # 기존 Network와 Security 기반에 데이터 서비스를 생성
