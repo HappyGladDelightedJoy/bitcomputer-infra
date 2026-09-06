@@ -29,5 +29,10 @@ jobs:
           terraform_wrapper: false
       - name: Validate all roots and test stage contracts without AWS credentials
         run: python3 scripts/validate.py
-      - name: Test deployment guards and saved-plan orchestration offline
-        run: python3 -m unittest discover -s tests -p 'test_deploy*.py' -v
+      - name: Install pinned YAML dependency and Helm for offline handoff rendering
+        run: python3 -m pip install -r requirements-ci.txt
+      - uses: azure/setup-helm@v4.3.1
+        with:
+          version: v3.19.0
+      - name: Test deployment and handoff orchestration offline
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v

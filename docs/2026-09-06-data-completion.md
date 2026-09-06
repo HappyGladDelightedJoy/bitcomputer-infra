@@ -170,8 +170,9 @@ Kubernetes SA와 실제 S3 SDK 호출은 GitOps/앱에서 별도 구현해야 �
 
 현재 GitOps `charts/bitcomputer/templates/gateway.yaml`의 `alb-config`
 LoadBalancerConfiguration에 아래 속성을 추가한다. 버킷 값은
-`alb_access_log_attributes` output으로 채운다. 이는 인계 예시이며 GitOps는 이 PR에서
-변경하지 않는다. ALB를 Terraform 리소스로 가져오면 LBC와 관리가 충돌한다.
+`alb_access_log_attributes` output으로 채운다. `scripts/handoff.py`가 명시적으로 지정한
+GitOps checkout에 이 값을 채우고 실제 차트 소비 입력까지 패치한다. 이 코딩 작업에서는
+GitOps 원본 저장소를 변경하지 않았다. ALB를 Terraform으로 가져오면 LBC와 관리가 충돌한다.
 
 ```yaml
 spec:
@@ -198,15 +199,22 @@ AWS Backup 복원에 사용하며 실행자에게는 해당 역할의 iam:PassRo
 
 | 항목 | 남은 작업과 위치 |
 |---|---|
-| EKS와 managed Argo CD | 기존 eksctl 정의의 환경 값·Identity Center·CodeConnections 승인. dev 전용 cluster/capability 설정도 해당 도구에서 준비 |
-| GitOps | 출력값 반영, ALB 로그 속성, dev 백업 태그, S3 사용 시 SA/Job 연결 |
+| EKS와 managed Argo CD | handoff가 dev/prod eksctl 값을 생성. 명시적 Identity Center 설정, CodeConnections 승인과 실제 eksctl 실행은 운영자 작업 |
+| GitOps | handoff가 환경별 values/roots, ALB 로그·백업 태그 소비 템플릿을 패치. 차트 게시/선택, PR 검토·bootstrap·S3 사용 시 SA/Job은 별도 |
 | 앱 S3 전환 | EFS/이미지 경로를 S3 SDK 경로로 바꾸는 앱/Job 작업. IAM 생성만으로 전환되지 않음 |
-| 관측 | RDS 경보는 enable_data_alarms=true와 SNS ARN으로 활성화. Container Insights 애드온·컨테이너 로그 수집기는 eksctl/GitOps 연결이 남음 |
+| 관측 | RDS 경보는 enable_data_alarms=true와 SNS ARN으로 활성화. observability output=true면 handoff가 eksctl addon과 system node CloudWatch policy를 함께 생성; 실제 적용·수집 확인 필요 |
 | 기존 자원 | RDS/MQ 로그 import 입력, 실제 state 기반 교체/권한 검토, 데이터 백업·복원 검증 |
-| 배포 자동화 | 이번 workflow는 PR fmt/validate/mock test. 실제 AWS plan/apply, eksctl, outputs→GitOps의 단계별 자동 실행은 별도 파이프라인 작업 |
+| 배포 자동화 | main-only plan/선택 saved-plan apply/current-state export와 whitelist handoff·선택 GitOps App PR 구현. feat/dev-layers 통합만으로 활성화되지 않으며 별도 main 승격·bootstrap Variables·선택 App 설정 필요. eksctl/kubectl은 수동 |
 
 따라서 데이터와 환경 연결에 필요한 Terraform은 이 PR에 작성했지만, 이를 실제 AWS에
 적용하고 외부 소유 설정까지 연결한 운영 완료 상태는 아니다.
+
+배포 활성화와 `foundation → cluster → delivery → edge`, output 산출물, 재시도 명령은
+[배포 runbook](terraform-deployment.md)을 따른다. apply 후 PR 전달만 실패했다면
+`action=export`로 현재 state를 읽는다. 같은 binary plan을 재apply하지 않는다.
+GitOps chart 0.1.0이 아직 게시되지 않았다면 패치된 첫 버전을 게시하고, 이미 게시됐다면
+새 chart version/tag 게시 후 대상 Application revision을 명시적으로 갱신한다.
+이미지 태그와 chart version은 handoff가 자동으로 바꾸지 않는다.
 
 ## 검증과 근거
 

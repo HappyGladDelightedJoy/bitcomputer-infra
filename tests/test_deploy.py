@@ -150,6 +150,38 @@ class DeployTests(unittest.TestCase):
                     self.deploy().plan('prod', 'foundation')
                 self.assertEqual(self.fake.calls, [])
 
+    def test_export_reads_current_state_without_plan_apply_or_run_lookup(self):
+        self.existing('delivery')
+        context = self.deploy().export('prod')
+        self.assertIsNone(context['plan_run_id'])
+        self.assertEqual(context['source_sha'], 'a' * 40)
+        self.assertEqual(context['stage'], 'delivery')
+        self.assertEqual([c[2] for c in self.fake.calls if c[0] == 'terraform'], ['init', 'output'])
+        self.assertFalse(any(c[0] == 'gh' for c in self.fake.calls))
+        self.assertTrue((self.root / 'build/deploy/outputs.json').exists())
+
+    def test_export_rejects_missing_foreign_or_inconsistent_state(self):
+        cases = [None, {'version': 4, 'outputs': {}}, {'version': 4, 'outputs': outputs()}]
+        cases[2]['outputs']['deployment_contract']['value']['environment'] = 'dev'
+        for state in cases:
+            self.fake.state = state
+            with self.assertRaises(ValueError):
+                self.deploy().export('prod')
+        self.existing('cluster')
+        self.fake.state['outputs']['deployment_contract']['value']['enable_bastion_cluster_access'] = False
+        with self.assertRaises(ValueError):
+            self.deploy().export('prod')
+        self.assertFalse(any('init' in c or 'output' in c for c in self.fake.calls))
+
+    def test_export_cli_rejects_selectors_before_credentials(self):
+        with patch('scripts.deploy.Deployment', return_value=self.deploy()):
+            main(['export', '--environment', 'prod', '--check-only'])
+            for option, value in [('--stage', 'foundation'), ('--alb-arn', ALB),
+                                  ('--plan-run-id', '123'), ('--plan-run-attempt', '1')]:
+                with self.assertRaises(ValueError):
+                    main(['export', '--environment', 'prod', option, value, '--check-only'])
+        self.assertEqual(self.fake.calls, [])
+
     def test_check_only_validates_plan_and_apply_inputs_without_external_calls(self):
         with patch('scripts.deploy.Deployment', return_value=self.deploy()):
             main(['plan', '--environment', 'prod', '--stage', 'foundation', '--check-only'])

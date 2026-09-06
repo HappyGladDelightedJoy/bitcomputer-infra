@@ -1,0 +1,9 @@
+{
+  "llm_gateway_role_arn": "arn:aws:iam::REPLACE-account:role/REPLACE-eksctl-llm-gateway-role",
+  "identity_center": {
+    "instance_arn": "arn:aws:sso:::instance/REPLACE-instance",
+    "region": "ap-northeast-2",
+    "admin_id": "REPLACE-identity-store-user-or-group-id",
+    "admin_type": "SSO_USER"
+  }
+}

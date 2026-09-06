@@ -352,6 +352,30 @@ class Deployment:
             require(isinstance(checksum, str) and re.fullmatch('[a-f0-9]{64}', checksum) is not None,
                     'Invalid saved plan hash')
 
+    def export(self, environment):
+        """Read current state for handoff recovery, never plan or apply it."""
+        self.guard(environment)
+        self.check_account()
+        prior = self.read_state()
+        contract = prior.get('deployment_contract')
+        require(isinstance(contract, dict), 'Export requires existing state with a deployment_contract')
+        stage = infer_stage(contract)
+        variables = self.readiness(stage, prior)
+        require(all(contract.get(key) == value for key, value in variables.items()),
+                'Export requires consistent cumulative deployment flags')
+        self.init_backend()
+        raw_outputs = json.loads(self.tf('output', '-json'))
+        actual = {key: item['value'] for key, item in raw_outputs.items()}
+        require(actual.get('deployment_contract') == contract,
+                'State changed while exporting; retry from a fresh checkout')
+        self.readiness(stage, actual)
+        context = dict(**self.identity(), stage=stage, account_id=self.env['AWS_ACCOUNT_ID'],
+                       source_sha=self.env['GITHUB_SHA'], plan_run_id=None)
+        write_json(self.build / 'outputs.json', raw_outputs)
+        write_json(self.build / 'context.json', context)
+        print('Current-state export ready. Generator commit is not proof this commit applied the state.')
+        return context
+
     def apply(self, environment, run_id, attempt):
         self.guard(environment)
         prefix = self.verify_origin(run_id, attempt)
@@ -380,7 +404,7 @@ class Deployment:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('guard', 'plan', 'apply'))
+    parser.add_argument('action', choices=('guard', 'plan', 'apply', 'export'))
     parser.add_argument('--environment', required=True, choices=('dev', 'prod'))
     parser.add_argument('--stage', choices=STAGES)
     parser.add_argument('--alb-arn', default='')
@@ -399,6 +423,13 @@ def main(argv=None):
             deploy.guard(args.environment)
         else:
             deploy.plan(args.environment, args.stage, args.alb_arn)
+    elif args.action == 'export':
+        require(not args.stage and not args.alb_arn and not args.plan_run_id and not args.plan_run_attempt,
+                'Export infers current state; stage, ALB and run selectors are forbidden')
+        if args.check_only:
+            deploy.guard(args.environment)
+        else:
+            deploy.export(args.environment)
     else:
         require(not args.stage and not args.alb_arn, 'Apply uses the stage and ALB from the saved plan')
         for selector in (args.plan_run_id, args.plan_run_attempt):
