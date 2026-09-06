@@ -94,3 +94,17 @@ module "karpenter" {
   cluster_name     = var.eks_cluster_name
   enable_karpenter = var.enable_karpenter
 }
+
+# AWS 관리형 Argo CD가 사용할 IAM 역할과 GitHub 연결
+module "argocd" {
+  source = "../../modules/47-argocd"
+
+  name_prefix = local.name_prefix
+  common_tags = local.common_tags
+
+  cluster_name      = var.eks_cluster_name
+  github_owner      = "HappyGladDelightedJoy"
+  gitops_repository = "bitcomputer-gitops"
+
+  enable_cluster_access = var.enable_argocd_cluster_access
+}
