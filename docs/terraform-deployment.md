@@ -1,28 +1,16 @@
 # Terraform 배포와 출력 전달 운영 절차
 
-이 문서의 `Terraform deployment` 코드는 `feat/dev-layers`에 통합하는 단계다.
-**이 저장 plan 배포 경로의 활성화에는 별도 main 승격과
-운영자 설정이 필요하다.** 2026-09-06 확인 당시 infra 저장소의 repository Variables와
-Actions Secrets는 모두 0개였다. 이번 구현에서 AWS 배포, main 승격, GitOps/app 저장소
-변경, 변수·secret 등록은 수행하지 않았다. 기존 main-only OIDC trust와 repository-ID
-subject customization을 유지하며 deployment job에는 GitHub Environment를 붙이지 않는다.
+배포 엔진은 PR #13에서 추가한 saved-plan 구현을 `infra.yml`로 통합했다.
+main 대상 PR, main/선택 feature push, 기본 `operation=validate`는 AWS 없이 검사한다.
+실제 plan/apply/export는 main의 명시적 수동 실행, `AWS_OPERATIONS_ENABLED=true`,
+운영자 설정이 모두 필요하다. 이 변경에서는 AWS 실행이나 변수/secret 등록을 하지 않았다.
+기존 main-only OIDC trust와 repository-ID subject customization을 유지하며 GitHub
+Environment를 붙이지 않는다. 전체 네 workflow의 계약은 [CI 안내](ci-branch-validation.md)에 있다.
 
-저장소에는 별도로 보존한 `Infra dev CI and operations` (`infra.yml`) 경로가 있다.
-해당 workflow의 `Terraform schema and mock plans` job은 `main`/`feat/dev-layers` PR과
-`feat/dev-layers` push에서 Terraform 및 Python 배포·handoff 테스트를 오프라인으로
-실행한다. 기존 `terraform-validate.yml`의 검증은 이 job으로 통합했다.
-
-`infra.yml`의 실험용 dev plan/apply/create-cluster/create-capability 수동 job과 dev
-eksctl 템플릿은 기존 구현을 유지한다. 이 경로는 별도 `AWS_DEV_INFRA_ROLE_ARN`과
-변경 job의 `development-infra` Environment를 사용하며 필요한 dev trust·정책·자격증명은
-이번 작업에서 provision하지 않는다. 이번 통합으로 수동 job이 자동 실행되거나,
-이 문서의 저장 plan 검증·비공개 진단·output renderer 보장이 그 경로에 적용되는 것은
-아니다. dev apply는 자체 실행에서 plan을 다시 생성한다. 별도 경로의 설정과 제한은
-[브랜치 workflow 검증](ci-branch-validation.md)을 따른다.
-
-이하 단계·보장·운영 절차는 main 전용 `Terraform deployment`
-(`terraform-deploy.yml`)의 dev/prod 저장 plan 경로를 설명한다. 이 경로에서는
-bootstrap, eksctl, kubectl 작업이 계속 수동으로 남는다.
+중복 ad-hoc dev plan/apply는 제거했고 아래 saved-plan 경로만 사용한다.
+`create-cluster`/`create-capability`는 enabled manual main의 명시적 dev 환경에 한해
+기존 dev eksctl config로 실행할 수 있으며 전체 `confirm_commit` SHA가 필요하다.
+prod는 아래 handoff 생성 config의 수동 절차를 유지한다.
 
 ## 최초 활성화
 
@@ -36,6 +24,7 @@ bootstrap, eksctl, kubectl 작업이 계속 수동으로 남는다.
    | `AWS_ACCOUNT_ID` | 검증할 12자리 계정 ID |
    | `TF_STATE_BUCKET` | 기존 private bootstrap state/plan bucket |
    | `TF_STATE_REGION` | bucket 리전, 현재 `ap-northeast-2` |
+   | `AWS_OPERATIONS_ENABLED` | 실제 실행을 별도 승인할 때만 문자열 `true` |
 
 3. 기존 state가 있으면 운영자가 백업·lineage·계정·VPC·자원 주소를 검토하고 필요한
    migration/import를 명시적으로 수행한다. CI는 자동 migration을 하지 않는다.
@@ -51,7 +40,7 @@ bootstrap, eksctl, kubectl 작업이 계속 수동으로 남는다.
 ## 단계와 사람의 작업
 
 모든 단계는 `plan → 비공개 전체 plan 검토 → run/attempt를 지정한 apply → handoff`로 진행한다.
-GitOps App 설정이 있으면 같은 환경 concurrency 구간에서 선택적 PR 준비까지 이어진다.
+handoff artifact를 검토한 사람이 GitOps PR을 작성·검토·병합한다.
 
 | 단계 | Terraform이 누적 활성화하는 항목 | 사람이 준비할 것 / 다음 동작 |
 | --- | --- | --- |
@@ -67,14 +56,14 @@ EKS/OIDC 생성 이후에만 켠다. Secrets Manager의 실제 값과 MQ 로그 
 
 ## plan과 저장된 plan의 apply
 
-GitHub의 **Terraform deployment → Run workflow → main**에서 실행한다. plan은 stage를
+GitHub의 **Infra CI and operations → Run workflow → main**에서 실행한다. plan은 stage를
 `foundation`, `cluster`, `delivery`, `edge` 중 하나로 입력한다. apply/export는 stage를 비운다.
 plan의 saved run selectors도 비운다. ALB는 edge plan에서만 입력하며 기존 edge state의
 ALB를 유지할 때는 비워둘 수 있다.
 
 ```sh
-gh workflow run terraform-deploy.yml --ref main \
-  -f action=plan -f environment=prod -f stage=foundation
+gh workflow run infra.yml --ref main \
+  -f operation=plan -f environment=prod -f stage=foundation
 ```
 
 성공한 plan summary에는 자원 주소/action과 private S3 전체 review 경로만 나온다.
@@ -82,11 +71,13 @@ gh workflow run terraform-deploy.yml --ref main \
 
 ```sh
 aws s3 cp "s3://STATE_BUCKET/pipeline/prod/123/1/review.txt" ./review.txt
-gh workflow run terraform-deploy.yml --ref main \
-  -f action=apply -f environment=prod -f plan_run_id=123 -f plan_run_attempt=1
+gh workflow run infra.yml --ref main \
+  -f operation=apply -f environment=prod -f plan_run_id=123 -f plan_run_attempt=1 \
+  -f confirm_commit=FULL_40_CHARACTER_MAIN_SHA
 ```
 
-이 apply dispatch가 승인이다. stage와 ALB는 저장된 binary plan이 결정한다. 원본 plan은
+전체 현재 main SHA를 confirm_commit에 입력한 apply dispatch가 승인이다.
+이전 terraform-deploy.yml plan은 workflow provenance가 다르므로 새 infra.yml plan을 만든다. stage와 ALB는 저장된 binary plan이 결정한다. 원본 plan은
 동일 저장소/workflow의 성공한 main workflow_dispatch여야 하고 apply와 **source SHA가
 같아야** 한다. main이 이동했으면 새 plan을 만든다. apply 경로에는 re-plan이 없다.
 
@@ -184,30 +175,21 @@ subnet·SG selector, ESO region과 앱 secret prefix를 채운다. SG discovery 
 migration/recreation 계획이 필요하다. 현재 prod 기본 `Backup=true`는 유지하며 새 dev
 클러스터의 gp3에는 `Backup=dev`를 사용한다. 기존 EBS 볼륨 태그는 따로 검토한다.
 
-## 선택적 GitOps PR과 재시도
+## 사람의 GitOps PR과 재시도
 
-`HappyGladDelightedJoy/bitcomputer-gitops`에만 설치한 GitHub App에 Contents/Pull requests
-write를 부여하고 infra의 repository variable `GITOPS_APP_ID`, Actions secret
-`GITOPS_APP_PRIVATE_KEY`를 등록하면 opt-in 된다. [App token action v2](https://github.com/actions/create-github-app-token/tree/v2)의
-`app-id` 입력을 사용하며 apply/export 이후 1시간짜리 설치 token을 발급한다.
-infra `GITHUB_TOKEN`은 cross-repository 쓰기 token으로 사용하지 않는다.
-App 설정이 없더라도 위 whitelist artifact와 명시적 요구사항은 생성한다.
+workflow의 GitHub App token 발급과 자동 PR 생성 step을 제거했다. GitOps App 변수를
+등록해도 workflow가 자동으로 저장소를 수정하지 않는다. `handoff.py`의 disposable
+checkout 렌더와 `handoff_gitops.py`의 역할 조회/PR ordering helper 및 테스트는 유지한다.
+사람이 allowlist artifact와 요구사항을 확인하고 필요하면 disposable checkout에
+패치를 생성해 별도 PR을 작성한다. 태그와 chart version은 명시적으로 검토한다.
 
-App token으로 최신 main을 checkout하고 그 저장소의 코드를 실행하지 않은 채 패치한다.
-[peter-evans/create-pull-request v8](https://github.com/peter-evans/create-pull-request)은
-`infra-handoff/{env}/{run_id}-{attempt}`의 고유 branch와 main 대상 PR을 만든다.
-PR 본문은 파일로 전달하고 자동 merge는 하지 않는다. 같은 환경의 열린 handoff PR이
-있거나 더 최신 run/attempt의 PR 기록이 있으면 거부한다. 기존 source branch를 덮어쓰지 않는다.
-운영자가 기존 PR을 merge/close로 정리한 후 **export**를 새로 dispatch한다.
-이 실패는 이미 성공한 Terraform 배포를 rollback하지 않으며 기본 handoff artifact도 보존한다.
-
-apply 성공 후 GitOps 인증·layout·PR 전송이 실패했다고 같은 plan을 다시 apply하지 않는다.
+apply 성공 후 handoff 전달이나 사람의 PR 준비가 실패했다고 같은 plan을 다시 apply하지 않는다.
 Terraform은 이미 적용된 plan을 stale로 거부한다. 다음 명령은 같은 main/account/backend
 guard를 거쳐 존재하는 state의 deployment_contract로 실제 단계를 추론하고 해당 단계의
 readiness를 확인한 다음 init/output만 실행한다. plan/apply 명령은 실행하지 않는다.
 
 ```sh
-gh workflow run terraform-deploy.yml --ref main -f action=export -f environment=prod
+gh workflow run infra.yml --ref main -f operation=export -f environment=prod
 # CI 내부 명령
 python scripts/deploy.py export --environment prod
 ```
@@ -215,7 +197,7 @@ python scripts/deploy.py export --environment prod
 export에는 stage/ALB/plan run/attempt를 지정할 수 없다. context의 `plan_run_id=null`이며
 `source_sha`는 **현재 generator commit**이다. 이 SHA가 state를 apply했다는 증거가 아니다.
 export에도 state가 없거나 contract·계정·클러스터·단계가 맞지 않으면 실패한다.
-plan/apply/export와 handoff/PR은 동일 환경 concurrency를 공유하고 진행 중 실행을 취소하지 않는다.
+plan/apply/export와 handoff는 동일 환경 concurrency를 공유하고 진행 중 실행을 취소하지 않는다.
 
 ## 수동 bootstrap과 NAT 없는 연결
 

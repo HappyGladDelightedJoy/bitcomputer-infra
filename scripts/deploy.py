@@ -22,7 +22,7 @@ else:
     from deploy_contract import STAGES, STAGE_FLAGS, infer_stage, review_actions, stage_variables
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = '.github/workflows/terraform-deploy.yml'
+WORKFLOW = '.github/workflows/infra.yml'
 PLAN_FILES = ('plan.tfplan', 'review.txt')
 TTL_SECONDS = 24 * 60 * 60
 

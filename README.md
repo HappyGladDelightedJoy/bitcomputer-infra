@@ -77,7 +77,7 @@ python scripts/validate.py
 
 PATH 대신 `TF_BINARY`에 Terraform 실행 파일 경로를 지정할 수도 있다. provider 다운로드에는 registry 접근이나 검증된 mirror가 필요하다. 스크립트는 fmt, 세 root의 backend 없는 init/validate, dev/prod의 provider 모의 plan 테스트를 실행한다. 실제 AWS 자원 생성과 account plan/apply는 수행하지 않는다.
 
-`.github/workflows/terraform-validate.yml`은 PR/main·feat/dev-layers 대상 검증과 feat/dev-layers push 검증을 실행한다. 실제 AWS plan/apply 배포 자동화는 별도 구현 대상이다. 로컬 검증 통과를 실제 AWS 운영 완료로 해석하지 않는다. 엔진 지원·권한·네트워크·데이터 적재·rollout·백업 복원은 실제 환경에서 확인해야 한다.
+`.github/workflows/infra.yml`은 main 대상 PR 및 main·feat/dev-layers push 검증을 실행한다. 기본 수동 실행도 검증만 수행한다. saved-plan 배포는 main 수동 실행, 명시적 operation과 `AWS_OPERATIONS_ENABLED=true`가 필요하며 [배포 운영 절차](docs/terraform-deployment.md)를 따른다. 로컬 검증 통과를 실제 AWS 운영 완료로 해석하지 않는다. 엔진 지원·권한·네트워크·데이터 적재·rollout·백업 복원은 실제 환경에서 확인해야 한다.
 
 ## 기존 환경 적용과 철거
 
