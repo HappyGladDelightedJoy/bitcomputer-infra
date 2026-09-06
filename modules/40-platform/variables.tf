@@ -47,3 +47,87 @@ variable "common_tags" {
   type        = map(string)
   nullable    = false
 }
+
+variable "enable_cloudfront" {
+  description = "Private ALB 생성 후 CloudFront 배포와 VPC Origin을 생성할지 여부"
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "alb_arn" {
+  description = "CloudFront VPC Origin으로 사용할 Internal ALB ARN"
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition = !var.enable_cloudfront || can(regex(
+      "^arn:aws:elasticloadbalancing:ap-northeast-2:[0-9]{12}:loadbalancer/app/.+$",
+      var.alb_arn
+    ))
+    error_message = "CloudFront 활성화 시 서울 리전의 유효한 ALB ARN이 필요하다."
+  }
+}
+
+variable "waf_web_acl_arn" {
+  description = "CloudFront에 연결할 us-east-1 CLOUDFRONT 스코프 WAF ARN"
+  type        = string
+  default     = null
+
+  validation {
+    condition = !var.enable_cloudfront || can(regex(
+      "^arn:aws:wafv2:us-east-1:[0-9]{12}:global/webacl/.+$",
+      var.waf_web_acl_arn
+    ))
+    error_message = "CloudFront 활성화 시 CLOUDFRONT 스코프 WAF ARN이 필요하다."
+  }
+}
+
+variable "acm_certificate_arn" {
+  description = "CloudFront Viewer용 us-east-1 ACM 인증서 ARN. null이면 기본 인증서 사용"
+  type        = string
+  default     = null
+
+  validation {
+    condition = var.acm_certificate_arn == null || can(regex(
+      "^arn:aws:acm:us-east-1:[0-9]{12}:certificate/.+$",
+      var.acm_certificate_arn
+    ))
+    error_message = "Viewer 인증서는 us-east-1 ACM 인증서여야 한다."
+  }
+}
+
+variable "domain_name" {
+  description = "CloudFront 커스텀 도메인. 기본 CloudFront 도메인을 사용하면 빈 문자열"
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.domain_name == "" || var.acm_certificate_arn != null
+    error_message = "커스텀 도메인을 설정하려면 ACM 인증서 ARN도 필요하다."
+  }
+}
+
+variable "alb_security_group_id" {
+  description = "ALB에 연결된 Security Group ID. CloudFront 인바운드 규칙은 Terraform에서 관리"
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition = !(var.enable_cloudfront && var.manage_alb_ingress) || can(regex(
+      "^sg-[0-9a-f]+$",
+      var.alb_security_group_id
+    ))
+    error_message = "CloudFront ALB 인바운드 규칙을 Terraform에서 관리할 때는 ALB Security Group ID가 필요하다."
+  }
+}
+
+variable "manage_alb_ingress" {
+  description = "CloudFront에서 ALB로 접근하는 인바운드 규칙을 Terraform에서 관리할지 여부"
+  type        = bool
+  default     = false
+  nullable    = false
+}

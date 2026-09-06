@@ -5,6 +5,8 @@ terraform {
     aws = {
       source  = "hashicorp/aws"
       version = ">= 6.24.0, < 7.0.0"
+
+      configuration_aliases = [aws.us_east_1]
     }
   }
 }

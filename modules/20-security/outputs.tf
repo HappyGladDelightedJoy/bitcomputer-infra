@@ -47,3 +47,8 @@ output "rds_kms_alias_name" {
   description = "RDS 전용 KMS Alias 이름"
   value       = aws_kms_alias.rds.name
 }
+
+output "waf_web_acl_arn" {
+  description = "CloudFront용 WAF Web ACL ARN. 비활성 상태에서는 null"
+  value       = one(aws_wafv2_web_acl.cloudfront[*].arn)
+}

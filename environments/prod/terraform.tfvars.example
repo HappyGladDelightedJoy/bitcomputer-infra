@@ -28,3 +28,14 @@ enable_karpenter = false
 
 # Argo CD Capability 생성 후 true로 변경
 enable_argocd_cluster_access = false
+
+# Private ALB와 접근 규칙을 준비한 뒤 활성화한다.
+enable_cloudfront = false
+alb_arn           = ""
+
+manage_alb_ingress     = false
+alb_security_group_id = ""
+
+# 커스텀 도메인을 사용하는 경우 설정한다.
+acm_certificate_arn = null
+domain_name         = ""
