@@ -126,8 +126,11 @@ output "mq_broker_arn" {
 }
 
 output "mq_amqp_endpoints" {
-  description = "AMQPS 엔드포인트 목록 (5671). 클러스터 3 노드"
-  value       = aws_mq_broker.main.instances[*].endpoints
+  description = "AMQPS 접속 엔드포인트 목록"
+  value = distinct([
+    for endpoint in flatten(aws_mq_broker.main.instances[*].endpoints) :
+    endpoint if startswith(endpoint, "amqps://")
+  ])
 }
 
 output "mq_console_urls" {

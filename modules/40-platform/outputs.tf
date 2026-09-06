@@ -4,8 +4,8 @@ output "bastion_instance_id" {
 }
 
 output "bastion_private_ip" {
-  description = "Private SSM Bastion의 Private Ipv4 주소"
-  value       = aws_instance.bastion.id
+  description = "Private SSM Bastion의 Private IPv4 주소"
+  value       = aws_instance.bastion.private_ip
 }
 
 output "bastion_availability_zone" {
