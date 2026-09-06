@@ -22,3 +22,6 @@ rds_parameter_group_family = "mysql8.4"
 
 # eksctl로 EKS를 생성한 뒤 true로 변경
 enable_bastion_cluster_access = false
+
+# eksctl로 EKS와 IAM OIDC Provider를 생성한 뒤 true로 변경한다.
+enable_karpenter = false

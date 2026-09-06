@@ -93,3 +93,10 @@ variable "enable_bastion_cluster_access" {
   default     = false
   nullable    = false
 }
+
+variable "enable_karpenter" {
+  description = "EKS 생성 후 Karpenter 지원 AWS 리소스를 생성할지 여부"
+  type        = bool
+  default     = false
+  nullable    = false
+}

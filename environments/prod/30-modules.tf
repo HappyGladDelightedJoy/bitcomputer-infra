@@ -83,3 +83,14 @@ module "data" {
   rds_engine_version         = var.rds_engine_version
   rds_parameter_group_family = var.rds_parameter_group_family
 }
+
+# eksctl로 생성한 EKS에서 사용할 Karpenter 지원 AWS 리소스
+module "karpenter" {
+  source = "../../modules/45-karpenter"
+
+  name_prefix = local.name_prefix
+  common_tags = local.common_tags
+
+  cluster_name     = var.eks_cluster_name
+  enable_karpenter = var.enable_karpenter
+}
