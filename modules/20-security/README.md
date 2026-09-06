@@ -15,7 +15,12 @@ WAF              조건부 CloudFront용 Web ACL
 VPC Endpoint Security Group은 `15-vpc-endpoints`에서 관리한다.
 Terraform 실행 권한 기반은 `00-bootstrap`에서 관리한다.
 
-ACM 인증서는 이 모듈에서 생성하지 않는다.
+ACM 인증서는 전달받은 domain_name이 비어 있지 않을 때 us-east-1에서 요청한다.
+prod에 기존 acm_certificate_arn이 지정돼 있으면 새 인증서를 요청하지 않는다.
+
+DNS 검증 레코드는 자동 등록하지 않는다. acm_validation_records 출력을 이용해
+DNS에 등록하고, 인증서가 ISSUED 상태인지 확인한 뒤 CloudFront를 활성화한다.
+
 CloudFront 사용자 지정 도메인을 사용할 경우 준비된 인증서 ARN을
 prod의 `acm_certificate_arn`으로 전달한다.
 
@@ -28,6 +33,7 @@ prod의 `acm_certificate_arn`으로 전달한다.
 30-bastion-iam.tf            Bastion Role · Instance Profile
 40-rds-kms.tf                RDS KMS Key · Alias
 40-waf.tf                    조건부 CloudFront WAF
+50-acm.tf                   조건부 CloudFront 인증서 요청
 variables.tf                모듈 입력
 outputs.tf                  모듈 출력
 versions.tf                 Terraform 및 Provider 요구사항
@@ -155,6 +161,7 @@ vpc_endpoint_security_group_id
 eks_cluster_name
 enable_bastion_cluster_access
 enable_cloudfront_waf
+domain_name
 ```
 
 prod의 기본 EKS Cluster 이름은 `emr-platform-prod-eks`다.
@@ -175,6 +182,8 @@ rds_kms_key_id
 rds_kms_key_arn
 rds_kms_alias_name
 waf_web_acl_arn
+acm_certificate_arn
+acm_validation_records
 ```
 
 WAF가 비활성화돼 있으면 `waf_web_acl_arn`은 null이다.

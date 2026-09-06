@@ -52,3 +52,22 @@ output "waf_web_acl_arn" {
   description = "CloudFront용 WAF Web ACL ARN. 비활성 상태에서는 null"
   value       = one(aws_wafv2_web_acl.cloudfront[*].arn)
 }
+
+output "acm_certificate_arn" {
+  description = "이 모듈에서 요청한 인증서 ARN. 미생성 시 null이며 발급 완료를 의미하지 않는다."
+  value       = one(aws_acm_certificate.cloudfront[*].arn)
+}
+
+output "acm_validation_records" {
+  description = "도메인의 DNS에 등록해야 하는 인증서 검증 레코드"
+  value = flatten([
+    for certificate in aws_acm_certificate.cloudfront : [
+      for option in certificate.domain_validation_options : {
+        domain_name = option.domain_name
+        name        = option.resource_record_name
+        type        = option.resource_record_type
+        value       = option.resource_record_value
+      }
+    ]
+  ])
+}

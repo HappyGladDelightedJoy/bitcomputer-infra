@@ -94,3 +94,15 @@ variable "enable_cloudfront_waf" {
   default     = false
   nullable    = false
 }
+
+variable "domain_name" {
+  description = "직접 요청할 CloudFront 인증서 도메인. 빈 문자열이면 생성하지 않는다."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.domain_name == trimspace(var.domain_name)
+    error_message = "domain_name 앞뒤에 공백을 포함할 수 없다."
+  }
+}
