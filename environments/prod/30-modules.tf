@@ -61,3 +61,23 @@ module "platform" {
   bastion_security_group_id     = module.security.bastion_security_group_id
   bastion_instance_profile_name = module.security.bastion_instance_profile_name
 }
+
+# 기존 Network와 Security 기반에 데이터 서비스를 생성
+module "data" {
+  source = "../../modules/30-data"
+
+  name_prefix = local.name_prefix
+  common_tags = local.common_tags
+
+  private_data_subnet_ids = module.network.private_data_subnet_ids
+
+  rds_security_group_id         = module.security.rds_security_group_id
+  elasticache_security_group_id = module.security.elasticache_security_group_id
+  amazonmq_security_group_id    = module.security.amazonmq_security_group_id
+  efs_security_group_id         = module.security.efs_security_group_id
+
+  rds_kms_key_arn = module.security.rds_kms_key_arn
+
+  rds_engine_version         = var.rds_engine_version
+  rds_parameter_group_family = var.rds_parameter_group_family
+}

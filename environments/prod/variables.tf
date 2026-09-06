@@ -74,3 +74,15 @@ variable "eks_cluster_name" {
     error_message = "eks_cluster_name은 유효한 EKS Cluster 이름이어야 한다."
   }
 }
+
+variable "rds_engine_version" {
+  description = "RDS MySQL 엔진 버전"
+  type        = string
+  nullable    = false
+}
+
+variable "rds_parameter_group_family" {
+  description = "RDS MySQL 파라미터 그룹 계열"
+  type        = string
+  nullable    = false
+}
