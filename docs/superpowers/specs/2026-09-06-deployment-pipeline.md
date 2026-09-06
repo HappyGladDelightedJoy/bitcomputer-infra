@@ -5,9 +5,9 @@ The user authorized reverting PR #11 and implementing the remaining infra deploy
 ## Binding constraints
 
 - AWS first; no GCP or NAT changes.
-- AWS OIDC trust remains main-only. Feature branches run offline checks only.
+- The saved-plan workflow's bootstrap AWS OIDC trust remains main-only. Push/PR checks are offline. The separately preserved experimental dev manual workflow requires its own role/trust and Environment, which this task does not provision.
 - A human runs 00-bootstrap with local state, mirrors external images/charts, creates EKS with eksctl, authorizes CodeConnections, creates the Argo CD capability, and applies the three GitOps bootstrap manifests.
-- CI performs real Terraform plan and explicitly selected saved-plan apply only when the workflows are eventually promoted to main. Main promotion is outside this change.
+- The new Terraform deployment workflow performs real Terraform plan and explicitly selected saved-plan apply only when promoted to main. Main promotion is outside this change; the independently added dev manual operations workflow is preserved unchanged.
 - Stable S3 backend keys: dev/main/terraform.tfstate and prod/main/terraform.tfstate; use_lockfile=true and encrypt=true. No automatic state migration.
 - Phases are foundation, cluster, delivery, edge. They cumulatively enable Karpenter/Bastion access, then Argo CD access, then CloudFront. A lower phase must never silently remove earlier resources.
 - State, binary plans, raw output JSON and secret values must not be uploaded to GitHub artifacts or committed. Saved plans may use the existing private bootstrap S3 bucket under pipeline/. GitHub receives only a resource/action review summary and explicitly whitelisted nonsecret handoff files.
@@ -17,7 +17,9 @@ The user authorized reverting PR #11 and implementing the remaining infra deploy
 
 ## Behavior
 
-One deployment workflow accepts plan/apply, environment, phase and the saved plan run selector. Repository variables supply the Terraform role, expected account, state bucket and state bucket region. Tracked environment JSON contains nonsecret ordinary Terraform inputs; phase flags are generated cumulatively. Missing/mismatched settings fail before Terraform modifies resources. Plan/apply share a per-environment concurrency group and do not cancel active operations.
+Terraform deployment (`terraform-deploy.yml`) accepts plan/apply, environment, phase and the saved plan run selector. Repository variables supply the Terraform role, expected account, state bucket and state bucket region. Tracked environment JSON contains nonsecret ordinary Terraform inputs; phase flags are generated cumulatively. Missing/mismatched settings fail before Terraform modifies resources. Plan/apply share a per-environment concurrency group and do not cancel active operations.
+
+Concurrent target-branch integration preserves `infra.yml` and its experimental dev manual plan/apply/cluster/capability jobs and dev templates. The former `terraform-validate.yml` is removed; its offline Terraform/Python/Helm checks run in `infra.yml`'s `Terraform schema and mock plans` job for main and feat/dev-layers PRs and feat/dev-layers pushes. The saved-plan/handoff guarantees below belong to Terraform deployment; the separate dev path does not acquire them by this merge. No manual AWS job is dispatched during integration.
 
 Plan checks caller account and existing state, EKS ACTIVE plus matching VPC/OIDC after foundation, Argo CD capability ACTIVE plus matching role/access entry and AVAILABLE CodeConnections for delivery, and an ACTIVE internal application load balancer in the correct VPC for edge. A plan containing any deletion/replacement is rejected by this normal deployment path and left for an explicitly reviewed maintenance procedure. This also protects imported/older state without the new phase output.
 

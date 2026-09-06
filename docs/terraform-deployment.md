@@ -1,10 +1,28 @@
 # Terraform 배포와 출력 전달 운영 절차
 
-이 코드는 `feat/dev-layers`에 통합하는 단계다. **실제 배포 활성화에는 별도 main 승격과
+이 문서의 `Terraform deployment` 코드는 `feat/dev-layers`에 통합하는 단계다.
+**이 저장 plan 배포 경로의 활성화에는 별도 main 승격과
 운영자 설정이 필요하다.** 2026-09-06 확인 당시 infra 저장소의 repository Variables와
 Actions Secrets는 모두 0개였다. 이번 구현에서 AWS 배포, main 승격, GitOps/app 저장소
 변경, 변수·secret 등록은 수행하지 않았다. 기존 main-only OIDC trust와 repository-ID
 subject customization을 유지하며 deployment job에는 GitHub Environment를 붙이지 않는다.
+
+저장소에는 별도로 보존한 `Infra dev CI and operations` (`infra.yml`) 경로가 있다.
+해당 workflow의 `Terraform schema and mock plans` job은 `main`/`feat/dev-layers` PR과
+`feat/dev-layers` push에서 Terraform 및 Python 배포·handoff 테스트를 오프라인으로
+실행한다. 기존 `terraform-validate.yml`의 검증은 이 job으로 통합했다.
+
+`infra.yml`의 실험용 dev plan/apply/create-cluster/create-capability 수동 job과 dev
+eksctl 템플릿은 기존 구현을 유지한다. 이 경로는 별도 `AWS_DEV_INFRA_ROLE_ARN`과
+변경 job의 `development-infra` Environment를 사용하며 필요한 dev trust·정책·자격증명은
+이번 작업에서 provision하지 않는다. 이번 통합으로 수동 job이 자동 실행되거나,
+이 문서의 저장 plan 검증·비공개 진단·output renderer 보장이 그 경로에 적용되는 것은
+아니다. dev apply는 자체 실행에서 plan을 다시 생성한다. 별도 경로의 설정과 제한은
+[브랜치 workflow 검증](ci-branch-validation.md)을 따른다.
+
+이하 단계·보장·운영 절차는 main 전용 `Terraform deployment`
+(`terraform-deploy.yml`)의 dev/prod 저장 plan 경로를 설명한다. 이 경로에서는
+bootstrap, eksctl, kubectl 작업이 계속 수동으로 남는다.
 
 ## 최초 활성화
 

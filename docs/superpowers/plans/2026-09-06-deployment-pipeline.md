@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - AWS first; no GCP or NAT changes.
-- AWS OIDC trust remains main-only. Feature branches run offline checks only.
+- The saved-plan workflow's bootstrap AWS OIDC trust remains main-only. Push/PR checks are offline; the preserved experimental dev manual workflow requires separately provisioned dev role/trust and Environment settings.
 - A human runs 00-bootstrap with local state, mirrors external images/charts, creates EKS with eksctl, authorizes CodeConnections, creates the Argo CD capability, and applies the three GitOps bootstrap manifests.
 - Stable S3 backend keys: dev/main/terraform.tfstate and prod/main/terraform.tfstate; use_lockfile=true and encrypt=true. No automatic state migration.
 - Only bitcomputer-infra is changed by this task. The code may prepare a GitOps PR when explicitly run with a scoped token, but this coding session will not change another repository. App image promotion remains app-repository work.
@@ -27,7 +27,7 @@
 
 ### Task 1: Main-only staged saved-plan deployment
 
-**Files:** Create .github/workflows/terraform-deploy.yml, scripts/deploy.py, scripts/deploy_contract.py, deployment/dev.json, deployment/prod.json, tests/test_deploy.py, tests/test_deploy_contract.py, docs/terraform-deployment.md. Modify .github/workflows/terraform-validate.yml, .gitignore, environments/{dev,prod}/40-outputs.tf. Use additional focused scripts/deploy_*.py only if needed to separate AWS/plan transport concerns; list them in report.
+**Files:** Create .github/workflows/terraform-deploy.yml, scripts/deploy.py, scripts/deploy_contract.py, deployment/dev.json, deployment/prod.json, tests/test_deploy.py, tests/test_deploy_contract.py, docs/terraform-deployment.md. Modify .github/workflows/infra.yml (validate job after concurrent target-branch integration), .gitignore, environments/{dev,prod}/40-outputs.tf. Use additional focused scripts/deploy_*.py only if needed to separate AWS/plan transport concerns; list them in report.
 
 **Interfaces:**
 - Consumes ordinary environment inputs from deployment/{environment}.json with the same names/default values as the existing terraform.tfvars.example; stage-controlled flags are not operator overrides in this file.
@@ -85,7 +85,7 @@ git commit -m "feat: add staged Terraform saved-plan deployment"
 
 ### Task 2: Verified output handoff and GitOps PR preparation
 
-**Files:** Create scripts/handoff.py, scripts/handoff_gitops.py, tests/test_handoff.py, deployment/handoff.json.example, requirements-ci.txt. Modify scripts/deploy.py (read-only export mode), tests/test_deploy.py (export coverage), .github/workflows/terraform-deploy.yml to render after successful apply and optionally prepare a GitOps PR, .github/workflows/terraform-validate.yml to install pinned YAML dependency and run tests, docs/terraform-deployment.md, docs/2026-09-06-data-completion.md. Do not modify app/GitOps repositories during implementation.
+**Files:** Create scripts/handoff.py, scripts/handoff_gitops.py, tests/test_handoff.py, deployment/handoff.json.example, requirements-ci.txt. Modify scripts/deploy.py (read-only export mode), tests/test_deploy.py (export coverage), .github/workflows/terraform-deploy.yml to render after successful apply and optionally prepare a GitOps PR, .github/workflows/infra.yml validate job to install pinned YAML dependency and Helm and run tests, docs/terraform-deployment.md, docs/2026-09-06-data-completion.md. Do not modify app/GitOps repositories during implementation.
 
 **Interfaces:**
 - Consumes build/deploy/outputs.json and build/deploy/context.json from Task 1. CLI `python scripts/handoff.py --outputs build/deploy/outputs.json --context build/deploy/context.json --out build/handoff` creates only whitelisted output files.
