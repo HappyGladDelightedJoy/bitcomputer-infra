@@ -58,7 +58,7 @@ environments/
 modules/
   10-network/          VPC · Subnet · Route Table · IGW
   15-vpc-endpoints/    S3 Gateway · Interface Endpoint · Endpoint SG
-  20-security/         Data/Bastion SG · Bastion IAM/EKS 접근 · RDS KMS · WAF
+  20-security/         Data/Bastion SG · Bastion IAM/EKS 접근 · RDS KMS · WAF · 조건부 ACM
   30-data/             RDS · EFS · S3 · ElastiCache · Amazon MQ · AWS Backup
   40-platform/         Bastion · CloudFront/VPC Origin · 선택적 ALB 접근 규칙
   45-karpenter/        Karpenter 지원 AWS 리소스
@@ -89,7 +89,7 @@ prod의 `.terraform.lock.hcl`은 버전 관리한다.
 | Argo CD Capability | 별도 eksctl 실행 단계 |
 | Argo CD Application·AppProject | GitOps |
 | GitHub Connection 승인 | 운영자 |
-| 사용자 지정 도메인 인증서 발급·DNS 검증 | 별도 인증서 관리 절차 |
+| 인증서 DNS 검증 레코드 등록·사용자 지정 도메인 DNS 연결 | 별도 DNS 관리 절차 |
 
 이 저장소는 `kubernetes`와 `helm` provider를 사용하지 않는다.
 AWS 기반 구성과 Kubernetes 배포 단계의 수명주기를 분리한다.

@@ -53,6 +53,9 @@ module "security" {
 
   enable_cloudfront_waf = var.enable_cloudfront
 
+  # 기존 인증서 ARN을 전달한 경우 새 인증서를 요청하지 않는다.
+  domain_name = var.acm_certificate_arn == null ? var.domain_name : ""
+
   providers = {
     aws           = aws
     aws.us_east_1 = aws.us_east_1
@@ -77,8 +80,12 @@ module "platform" {
   manage_alb_ingress    = var.manage_alb_ingress
   alb_security_group_id = var.alb_security_group_id
 
-  acm_certificate_arn = var.acm_certificate_arn
-  domain_name         = var.domain_name
+  acm_certificate_arn = (
+    var.acm_certificate_arn != null
+    ? var.acm_certificate_arn
+    : module.security.acm_certificate_arn
+  )
+  domain_name = var.domain_name
 }
 
 # 기존 Network와 Security 기반에 데이터 서비스를 생성

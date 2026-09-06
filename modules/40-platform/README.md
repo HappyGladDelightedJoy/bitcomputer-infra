@@ -129,8 +129,13 @@ acm_certificate_arn = null
 사용자 지정 도메인을 사용하는 경우에는 해당 도메인을 포함하는
 발급 완료된 us-east-1 ACM 인증서 ARN을 전달한다.
 
-이 모듈은 인증서 발급이나 DNS 검증 레코드를 생성하지 않는다.
-사용자 지정 도메인의 DNS 연결도 별도 관리한다.
+이 모듈은 전달받은 인증서 ARN을 사용한다.
+prod는 기존 acm_certificate_arn을 우선 사용하며, 지정하지 않은 경우
+20-security에서 요청한 인증서 ARN을 전달한다.
+
+Terraform으로 인증서를 요청할 때는 enable_cloudfront=false를 유지한다.
+DNS 검증을 완료하고 인증서가 ISSUED 상태인지 확인한 뒤 CloudFront를 활성화한다.
+DNS 검증 레코드와 사용자 지정 도메인 DNS 연결은 별도로 관리한다.
 
 ## 주요 CloudFront 입력
 

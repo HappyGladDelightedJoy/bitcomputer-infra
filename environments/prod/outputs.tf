@@ -135,3 +135,17 @@ output "cloudfront_vpc_origin_id" {
 output "waf_web_acl_arn" {
   value = module.security.waf_web_acl_arn
 }
+
+output "acm_certificate_arn" {
+  description = "CloudFront에 전달할 인증서 ARN. 발급 상태는 별도 확인한다."
+  value = (
+    var.acm_certificate_arn != null
+    ? var.acm_certificate_arn
+    : module.security.acm_certificate_arn
+  )
+}
+
+output "acm_validation_records" {
+  description = "Terraform으로 요청한 인증서의 DNS 검증 레코드"
+  value       = module.security.acm_validation_records
+}
