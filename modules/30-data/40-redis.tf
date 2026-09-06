@@ -32,9 +32,11 @@ resource "aws_elasticache_replication_group" "main" {
   # 라이브러리 설정을 함께 바꿔야 해서 이번 범위에 넣지 않았다 (design doc 4절).
   transit_encryption_enabled = false
 
-  snapshot_retention_limit = var.redis_snapshot_retention_days
-  snapshot_window          = var.redis_snapshot_window
-  maintenance_window       = var.redis_maintenance_window
+  snapshot_retention_limit   = var.redis_snapshot_retention_days
+  snapshot_window            = var.redis_snapshot_window
+  maintenance_window         = var.redis_maintenance_window
+  auto_minor_version_upgrade = true
+  apply_immediately          = false
 
   tags = merge(var.common_tags, {
     Name = "${var.name_prefix}-redis"

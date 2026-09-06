@@ -16,9 +16,9 @@ variable "common_tags" {
 }
 
 variable "vpc_id" {
-  description = "ElastiCache/AmazonMQ Subnet Group 등에 필요한 VPC ID"
+  description = "Legacy VPC input retained for existing callers; subnet and service SG IDs define placement."
   type        = string
-  nullable    = false
+  default     = null
 }
 
 variable "private_data_subnet_ids" {
@@ -29,7 +29,8 @@ variable "private_data_subnet_ids" {
   validation {
     condition = (
       length(var.private_data_subnet_ids) == 3 &&
-      length(distinct(var.private_data_subnet_ids)) == 3
+      length(distinct(var.private_data_subnet_ids)) == 3 &&
+      alltrue([for id in var.private_data_subnet_ids : can(regex("^subnet-[0-9a-f]+$", id))])
     )
     error_message = "private_data_subnet_ids는 서로 다른 Subnet ID 3개여야 한다."
   }
@@ -123,6 +124,11 @@ variable "mq_instance_type" {
   EOT
   type        = string
   default     = "mq.m7g.medium"
+
+  validation {
+    condition     = !startswith(var.mq_engine_version, "4.2") || startswith(var.mq_instance_type, "mq.m7g.")
+    error_message = "RabbitMQ 4.2 requires an mq.m7g instance type."
+  }
 }
 
 variable "mq_engine_version" {
@@ -367,4 +373,61 @@ variable "data_alarm_actions" {
   description = "RDS 경보 알림 대상 SNS ARN 목록. 빈 목록이면 콘솔 경보만 생성한다."
   type        = list(string)
   default     = []
+}
+
+# Main data-integration interfaces with established branch defaults.
+variable "rds_parameter_group_family" {
+  description = "RDS MySQL parameter family; must match the engine major/minor version."
+  type        = string
+  default     = "mysql8.4"
+  nullable    = false
+
+  validation {
+    condition     = try(var.rds_parameter_group_family == "mysql${join(".", slice(split(".", var.rds_engine_version), 0, 2))}", false)
+    error_message = "The RDS parameter family must match the MySQL engine major/minor version."
+  }
+}
+
+variable "rds_db_name" {
+  description = "Initial database name. Changes require a state/replacement and application contract review."
+  type        = string
+  default     = "bitcomputer"
+  nullable    = false
+}
+
+variable "rds_master_username" {
+  description = "RDS master username. Preserve the deployed value to avoid replacement."
+  type        = string
+  default     = "emr_admin"
+  nullable    = false
+}
+
+variable "rds_master_user_secret_kms_key_id" {
+  description = "Optional CMK ARN for the RDS-managed password secret. null preserves the AWS-managed key. Existing secrets require separate migration review."
+  type        = string
+  default     = null
+}
+
+variable "efs_performance_mode" {
+  description = "EFS performance mode; maxIO requires bursting throughput."
+  type        = string
+  default     = "generalPurpose"
+  nullable    = false
+
+  validation {
+    condition     = contains(["generalPurpose", "maxIO"], var.efs_performance_mode) && (var.efs_performance_mode != "maxIO" || var.efs_throughput_mode == "bursting")
+    error_message = "Use generalPurpose, or maxIO with bursting throughput."
+  }
+}
+
+variable "efs_throughput_mode" {
+  description = "EFS elastic or bursting throughput. Provisioned throughput is not configured by this module."
+  type        = string
+  default     = "elastic"
+  nullable    = false
+
+  validation {
+    condition     = contains(["elastic", "bursting"], var.efs_throughput_mode)
+    error_message = "efs_throughput_mode must be elastic or bursting."
+  }
 }

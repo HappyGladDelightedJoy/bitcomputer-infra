@@ -31,3 +31,16 @@ run "dev_foundation_has_independent_data_and_no_cluster_dependencies" {
     error_message = "Dev must have its own complete data stack, a distinct backup tag and a cluster-independent first plan."
   }
 }
+
+run "dev_forwards_reconciled_database_inputs" {
+  command = plan
+  variables {
+    rds_engine_version         = "8.0.43"
+    rds_parameter_group_family = "mysql8.0"
+    rds_db_name                = "devintegration"
+  }
+  assert {
+    condition     = module.data.rds_db_name == "devintegration" && !output.data_topology.rds_multi_az
+    error_message = "Dev must forward explicit family and database inputs while preserving its Single-AZ topology."
+  }
+}

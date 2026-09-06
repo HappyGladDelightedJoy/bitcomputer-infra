@@ -526,3 +526,60 @@ variable "existing_rds_log_types" {
     error_message = "기존 RDS 로그 유형은 error 또는 slowquery다."
   }
 }
+
+# Main data-integration interfaces with established branch defaults.
+variable "rds_parameter_group_family" {
+  description = "RDS MySQL parameter family; must match the engine major/minor version."
+  type        = string
+  default     = "mysql8.4"
+  nullable    = false
+
+  validation {
+    condition     = try(var.rds_parameter_group_family == "mysql${join(".", slice(split(".", var.rds_engine_version), 0, 2))}", false)
+    error_message = "The RDS parameter family must match the MySQL engine major/minor version."
+  }
+}
+
+variable "rds_db_name" {
+  description = "Initial database name. Changes require a state/replacement and application contract review."
+  type        = string
+  default     = "bitcomputer"
+  nullable    = false
+}
+
+variable "rds_master_username" {
+  description = "RDS master username. Preserve the deployed value to avoid replacement."
+  type        = string
+  default     = "emr_admin"
+  nullable    = false
+}
+
+variable "rds_master_user_secret_kms_key_id" {
+  description = "Optional CMK ARN for the RDS-managed password secret. null preserves the AWS-managed key. Existing secrets require separate migration review."
+  type        = string
+  default     = null
+}
+
+variable "efs_performance_mode" {
+  description = "EFS performance mode; maxIO requires bursting throughput."
+  type        = string
+  default     = "generalPurpose"
+  nullable    = false
+
+  validation {
+    condition     = contains(["generalPurpose", "maxIO"], var.efs_performance_mode) && (var.efs_performance_mode != "maxIO" || var.efs_throughput_mode == "bursting")
+    error_message = "Use generalPurpose, or maxIO with bursting throughput."
+  }
+}
+
+variable "efs_throughput_mode" {
+  description = "EFS elastic or bursting throughput. Provisioned throughput is not configured by this module."
+  type        = string
+  default     = "elastic"
+  nullable    = false
+
+  validation {
+    condition     = contains(["elastic", "bursting"], var.efs_throughput_mode)
+    error_message = "efs_throughput_mode must be elastic or bursting."
+  }
+}

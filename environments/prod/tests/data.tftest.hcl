@@ -140,3 +140,158 @@ run "log_retention_cannot_expire_before_glacier_minimum_storage" {
   }
   expect_failures = [var.logs_expiration_days]
 }
+
+run "main_reconciliation_preserves_deployed_identity_and_defaults" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  assert {
+    condition = (
+      aws_db_subnet_group.main.name == "emr-test-rds" &&
+      aws_db_parameter_group.main.name == "emr-test-rds-mysql84" &&
+      aws_db_parameter_group.main.family == "mysql8.4" &&
+      aws_db_instance.main.engine_version == "8.4" &&
+      aws_db_instance.main.username == "emr_admin" &&
+      aws_db_instance.main.db_name == "bitcomputer" &&
+      var.rds_master_user_secret_kms_key_id == null &&
+      aws_elasticache_subnet_group.main.name == "emr-test-redis" &&
+      aws_elasticache_replication_group.main.num_cache_clusters == 2 &&
+      !aws_elasticache_replication_group.main.transit_encryption_enabled &&
+      aws_mq_broker.main.broker_name == "emr-test-mq" &&
+      aws_backup_vault.main.name == "emr-test" &&
+      aws_backup_plan.main.name == "emr-test-backup-plan" &&
+      aws_iam_role.backup.name == "emr-test-backup" &&
+      one(aws_backup_plan.main.rule).lifecycle[0].delete_after == 7 &&
+      one(aws_s3_bucket_lifecycle_configuration.logs.rule).expiration[0].days == 90 &&
+      one(aws_s3_bucket_lifecycle_configuration.xray.rule).noncurrent_version_expiration[0].noncurrent_days == 30
+    )
+    error_message = "Merging main must preserve the selected branch's names, encryption, topology and retention defaults."
+  }
+}
+
+run "main_explicit_database_and_efs_interfaces_are_connected" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    vpc_id                            = null
+    rds_engine_version                = "8.4.11"
+    rds_parameter_group_family        = "mysql8.4"
+    rds_db_name                       = "integration"
+    rds_master_username               = "admin"
+    rds_master_user_secret_kms_key_id = "arn:aws:kms:ap-northeast-2:123456789012:key/22222222-2222-2222-2222-222222222222"
+    efs_performance_mode              = "maxIO"
+    efs_throughput_mode               = "bursting"
+  }
+  assert {
+    condition = (
+      aws_db_instance.main.engine_version == "8.4.11" &&
+      aws_db_parameter_group.main.family == "mysql8.4" &&
+      aws_db_instance.main.db_name == "integration" &&
+      aws_db_instance.main.username == "admin" &&
+      aws_db_instance.main.kms_key_id == var.rds_kms_key_arn &&
+      aws_db_instance.main.master_user_secret_kms_key_id == var.rds_master_user_secret_kms_key_id &&
+      aws_efs_file_system.main.performance_mode == "maxIO" &&
+      aws_efs_file_system.main.throughput_mode == "bursting" &&
+      aws_elasticache_replication_group.main.auto_minor_version_upgrade &&
+      !aws_elasticache_replication_group.main.apply_immediately
+    )
+    error_message = "Main's compatible inputs must configure resources without a required legacy VPC input."
+  }
+}
+
+run "main_output_aliases_preserve_existing_consumer_shapes" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  override_resource {
+    target          = aws_db_instance.main
+    override_during = plan
+    values = {
+      endpoint           = "db.example:3306"
+      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:ap-northeast-2:123456789012:secret:rds-example-ABCDEF", kms_key_id = "example", secret_status = "active" }]
+    }
+  }
+  override_resource {
+    target          = aws_efs_file_system.main
+    override_during = plan
+    values          = { dns_name = "fs-example.efs.ap-northeast-2.amazonaws.com" }
+  }
+  override_resource {
+    target          = aws_s3_bucket.logs
+    override_during = plan
+    values          = { arn = "arn:aws:s3:::emr-test-logs-123456789012", bucket_domain_name = "emr-test-logs-123456789012.s3.amazonaws.com" }
+  }
+  override_resource {
+    target          = aws_s3_bucket.xray
+    override_during = plan
+    values          = { arn = "arn:aws:s3:::emr-test-xray-123456789012" }
+  }
+  override_resource {
+    target          = aws_elasticache_replication_group.main
+    override_during = plan
+    values          = { id = "emr-test-redis" }
+  }
+  override_resource {
+    target          = aws_mq_broker.main
+    override_during = plan
+    values          = { instances = [{ endpoints = ["amqps://mq.example:5671"], console_url = "https://mq.example" }] }
+  }
+  override_resource {
+    target          = aws_secretsmanager_secret.mq
+    override_during = plan
+    values          = { arn = "arn:aws:secretsmanager:ap-northeast-2:123456789012:secret:emr-test-mq-ABCDEF" }
+  }
+  override_resource {
+    target          = aws_backup_plan.main
+    override_during = plan
+    values          = { arn = "arn:aws:backup:ap-northeast-2:123456789012:backup-plan:test-plan" }
+  }
+  assert {
+    condition = (
+      output.rds_endpoint == "db.example:3306" &&
+      output.rds_db_name == "bitcomputer" &&
+      output.rds_kms_key_arn == var.rds_kms_key_arn &&
+      output.efs_dns_name == "fs-example.efs.ap-northeast-2.amazonaws.com" &&
+      output.s3_logs_bucket_id == output.logs_bucket &&
+      output.s3_logs_bucket_arn == output.logs_bucket_arn &&
+      output.s3_logs_bucket_domain_name == "emr-test-logs-123456789012.s3.amazonaws.com" &&
+      output.s3_xray_bucket_id == output.xray_bucket &&
+      output.s3_xray_bucket_arn == output.xray_bucket_arn &&
+      output.redis_replication_group_id == "emr-test-redis" &&
+      output.mq_amqp_endpoints[0][0] == "amqps://mq.example:5671" &&
+      output.mq_amqps_endpoint == "mq.example" &&
+      output.mq_master_secret_arn == output.mq_secret_arn &&
+      output.backup_plan_arn == "arn:aws:backup:ap-northeast-2:123456789012:backup-plan:test-plan"
+    )
+    error_message = "New main aliases must preserve meanings and nested MQ endpoint lists without changing established handoff outputs."
+  }
+}
+
+run "engine_family_mismatch_is_rejected" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    rds_engine_version         = "8.4.11"
+    rds_parameter_group_family = "mysql8.0"
+  }
+  expect_failures = [var.rds_parameter_group_family]
+}
+
+run "rabbitmq_42_rejects_incompatible_instance_family" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables { mq_instance_type = "mq.t3.micro" }
+  expect_failures = [var.mq_instance_type]
+}
+
+run "efs_rejects_provisioned_mode_without_throughput_configuration" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables { efs_throughput_mode = "provisioned" }
+  expect_failures = [var.efs_throughput_mode]
+}
+
+run "efs_maxio_rejects_elastic_throughput" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables { efs_performance_mode = "maxIO" }
+  expect_failures = [var.efs_performance_mode]
+}

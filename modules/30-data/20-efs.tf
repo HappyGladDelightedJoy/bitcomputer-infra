@@ -5,11 +5,11 @@
 # (X-ray 원본 1장 46KB) 단가 차이는 이 규모에서 무의미하다.
 resource "aws_efs_file_system" "main" {
   encrypted        = true
-  performance_mode = "generalPurpose"
+  performance_mode = var.efs_performance_mode
 
   # 트래픽이 예측 불가능한 소규모 워크로드라 처리량을 미리 프로비저닝하지 않고
   # elastic으로 맡긴다.
-  throughput_mode = "elastic"
+  throughput_mode = var.efs_throughput_mode
 
   lifecycle_policy {
     transition_to_ia = var.efs_transition_to_ia

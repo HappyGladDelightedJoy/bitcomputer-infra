@@ -75,3 +75,16 @@ run "first_plan_accepts_subnets_that_do_not_exist_yet" {
     error_message = "Foundation must plan before the EKS cluster and ALB exist."
   }
 }
+
+run "prod_forwards_reconciled_database_inputs" {
+  command = plan
+  variables {
+    rds_engine_version         = "8.0.43"
+    rds_parameter_group_family = "mysql8.0"
+    rds_db_name                = "prodintegration"
+  }
+  assert {
+    condition     = module.data.rds_db_name == "prodintegration" && module.data.topology.rds_multi_az
+    error_message = "Prod must forward explicit family and database inputs while preserving its Multi-AZ topology."
+  }
+}

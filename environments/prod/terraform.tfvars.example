@@ -43,3 +43,12 @@ xray_noncurrent_expiration_days = 30
 
 backup_selection_tag_key = "Backup"
 backup_selection_tag_value = "true"
+
+# Main's explicit MySQL patch/family profile. Availability and upgrade effects
+# must be reviewed in the target region before any live plan/apply.
+# Omit these to preserve the established engine default (8.4).
+rds_engine_version         = "8.4.11"
+rds_parameter_group_family = "mysql8.4"
+# Existing deployments keep emr_admin and the AWS-managed password-secret key.
+# New deployments may explicitly set rds_master_username and
+# rds_master_user_secret_kms_key_id after reviewing application and KMS access.

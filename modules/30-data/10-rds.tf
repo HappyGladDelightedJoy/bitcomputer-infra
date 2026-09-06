@@ -1,5 +1,3 @@
-data "aws_caller_identity" "current" {}
-
 resource "aws_db_subnet_group" "main" {
   name       = "${var.name_prefix}-rds"
   subnet_ids = var.private_data_subnet_ids
@@ -13,7 +11,7 @@ resource "aws_db_subnet_group" "main" {
 # Logs로 바로 볼 수 있다. long_query_time=2초는 API 응답 시간 예산과 맞춘 값이다.
 resource "aws_db_parameter_group" "main" {
   name   = "${var.name_prefix}-rds-mysql84"
-  family = "mysql8.4"
+  family = var.rds_parameter_group_family
 
   parameter {
     name  = "log_output"
@@ -58,12 +56,14 @@ resource "aws_db_instance" "main" {
   multi_az = var.rds_multi_az
 
   # 적재 스크립트와 애플리케이션 설정이 이 DB 이름을 그대로 참조한다.
-  db_name  = "bitcomputer"
-  username = "emr_admin"
+  db_name  = var.rds_db_name
+  username = var.rds_master_username
 
   # 비밀번호를 여기서 만들지 않는다. AWS가 Secrets Manager에 직접 만들고
   # 회전까지 관리한다 — tfvars나 state에 평문 비밀번호가 남지 않는다.
   manage_master_user_password = true
+  # null keeps the existing AWS-managed secret key; a CMK is an explicit opt-in.
+  master_user_secret_kms_key_id = var.rds_master_user_secret_kms_key_id
 
   backup_retention_period = var.rds_backup_retention_days
   backup_window           = var.rds_backup_window

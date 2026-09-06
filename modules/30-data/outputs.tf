@@ -145,3 +145,71 @@ output "topology" {
     mq_subnet_count    = length(aws_mq_broker.main.subnet_ids)
   }
 }
+
+# Compatible interfaces from concurrent main data integration.
+
+output "rds_endpoint" {
+  description = "RDS host:port endpoint."
+  value       = aws_db_instance.main.endpoint
+}
+
+output "rds_db_name" {
+  description = "Initial database name."
+  value       = aws_db_instance.main.db_name
+}
+
+output "rds_kms_key_arn" {
+  description = "RDS storage CMK ARN; password-secret encryption is configured separately."
+  value       = var.rds_kms_key_arn
+}
+
+output "efs_dns_name" {
+  description = "EFS DNS name for private VPC mounts."
+  value       = aws_efs_file_system.main.dns_name
+}
+
+output "s3_logs_bucket_id" {
+  description = "Compatibility alias for the logs bucket name."
+  value       = aws_s3_bucket.logs.bucket
+}
+
+output "s3_logs_bucket_arn" {
+  description = "Logs bucket ARN, ready after delivery policy creation."
+  value       = aws_s3_bucket.logs.arn
+  depends_on  = [aws_s3_bucket_policy.logs]
+}
+
+output "s3_logs_bucket_domain_name" {
+  description = "Logs bucket domain name."
+  value       = aws_s3_bucket.logs.bucket_domain_name
+}
+
+output "s3_xray_bucket_id" {
+  description = "Compatibility alias for the X-ray bucket name."
+  value       = aws_s3_bucket.xray.bucket
+}
+
+output "s3_xray_bucket_arn" {
+  description = "Compatibility alias for the X-ray bucket ARN."
+  value       = aws_s3_bucket.xray.arn
+}
+
+output "redis_replication_group_id" {
+  description = "Redis replication group ID."
+  value       = aws_elasticache_replication_group.main.id
+}
+
+output "mq_amqp_endpoints" {
+  description = "Per-instance AMQPS endpoint lists; preserves the main nested-list interface."
+  value       = aws_mq_broker.main.instances[*].endpoints
+}
+
+output "mq_master_secret_arn" {
+  description = "Compatibility alias for the MQ credentials secret ARN."
+  value       = aws_secretsmanager_secret.mq.arn
+}
+
+output "backup_plan_arn" {
+  description = "AWS Backup plan ARN."
+  value       = aws_backup_plan.main.arn
+}
