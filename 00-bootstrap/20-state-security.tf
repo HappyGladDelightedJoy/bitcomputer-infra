@@ -51,7 +51,7 @@ data "aws_iam_policy_document" "terraform_state" {
     # 버킷 자체와 버킷 안의 모든 객체에 정책을 적용
     resources = [
       aws_s3_bucket.terraform_state.arn,
-      "${aws_s3_bucket.terraform_state.arn}"
+      "${aws_s3_bucket.terraform_state.arn}/*"
     ]
 
     # 모든 요청 주체를 대상으로 검사
