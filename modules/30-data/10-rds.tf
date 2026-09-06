@@ -16,13 +16,18 @@ resource "aws_db_parameter_group" "main" {
   family = "mysql8.4"
 
   parameter {
+    name  = "log_output"
+    value = "FILE"
+  }
+
+  parameter {
     name  = "slow_query_log"
     value = "1"
   }
 
   parameter {
     name  = "long_query_time"
-    value = "2"
+    value = tostring(var.rds_slow_query_threshold_seconds)
   }
 
   tags = merge(var.common_tags, {
@@ -39,8 +44,8 @@ resource "aws_db_instance" "main" {
 
   # 20GiB로 시작해 100GiB까지 자동 확장. gp3는 io1/io2 없이도 기본 IOPS/처리량이
   # 넉넉해 이 규모에서는 별도 프로비저닝이 필요 없다.
-  allocated_storage     = 20
-  max_allocated_storage = 100
+  allocated_storage     = var.rds_allocated_storage
+  max_allocated_storage = var.rds_max_allocated_storage
   storage_type          = "gp3"
   storage_encrypted     = true
   kms_key_id            = var.rds_kms_key_arn
@@ -61,6 +66,9 @@ resource "aws_db_instance" "main" {
   manage_master_user_password = true
 
   backup_retention_period = var.rds_backup_retention_days
+  backup_window           = var.rds_backup_window
+  maintenance_window      = var.rds_maintenance_window
+  copy_tags_to_snapshot   = true
   deletion_protection     = var.rds_deletion_protection
 
   # 삭제 보호와 별개로, 실수로 destroy가 실행돼도 마지막 데이터는 남긴다.
@@ -76,7 +84,10 @@ resource "aws_db_instance" "main" {
     Name = "${var.name_prefix}-rds"
   })
 
+  depends_on = [aws_cloudwatch_log_group.rds]
+
   lifecycle {
+    prevent_destroy = true
     ignore_changes = [
       # timestamp()는 매 plan마다 값이 바뀐다. final_snapshot_identifier는
       # 실제 삭제 시점에만 의미가 있으므로 이후 diff에서 제외한다.

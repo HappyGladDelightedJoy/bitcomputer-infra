@@ -1,6 +1,10 @@
 resource "aws_backup_vault" "main" {
   name = var.name_prefix
 
+  lifecycle {
+    prevent_destroy = true
+  }
+
   tags = merge(var.common_tags, {
     Name = var.name_prefix
   })
@@ -12,7 +16,9 @@ resource "aws_backup_plan" "main" {
   rule {
     rule_name         = "daily"
     target_vault_name = aws_backup_vault.main.name
-    schedule          = "cron(0 3 * * ? *)"
+    schedule          = var.backup_schedule
+    start_window      = var.backup_start_window
+    completion_window = var.backup_completion_window
 
     lifecycle {
       delete_after = var.backup_retention_days
@@ -51,23 +57,43 @@ resource "aws_iam_role_policy_attachment" "backup" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup"
 }
 
-# RDS·EFS는 ARN으로 직접 지정하고, ArangoDB의 EBS는 Terraform이 볼륨 ID를 모른다
-# (PVC가 동적으로 만든다) — StorageClass가 붙이는 Backup=true 태그로 선택한다.
-# 태그 쪽 매칭이 gitops 레포의 StorageClass tagSpecification과 어긋나면 계획은
-# 초록인데 대상이 0건이 되므로 두 값은 반드시 함께 맞춰야 한다.
+
+# 명시 자원은 태그와 무관하게 백업한다.
 resource "aws_backup_selection" "main" {
   name         = "${var.name_prefix}-backup-selection"
   plan_id      = aws_backup_plan.main.id
   iam_role_arn = aws_iam_role.backup.arn
+  resources    = [aws_db_instance.main.arn, aws_efs_file_system.main.arn]
+  depends_on   = [aws_iam_role_policy_attachment.backup]
+}
 
-  resources = [
-    aws_db_instance.main.arn,
-    aws_efs_file_system.main.arn,
-  ]
+data "aws_region" "current" {}
+data "aws_partition" "current" {}
 
-  selection_tag {
-    type  = "STRINGEQUALS"
-    key   = "Backup"
-    value = "true"
+# 계정/리전의 EBS 볼륨 중 지정 태그가 붙은 것만 선택한다(ARN AND 태그).
+# dev의 Backup=dev와 prod의 Backup=true를 GitOps StorageClass에서도 구분한다.
+resource "aws_backup_selection" "ebs" {
+  name         = "${var.name_prefix}-ebs-selection"
+  plan_id      = aws_backup_plan.main.id
+  iam_role_arn = aws_iam_role.backup.arn
+  resources    = ["arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:volume/*"]
+  condition {
+    string_equals {
+      key   = "aws:ResourceTag/${var.backup_selection_tag_key}"
+      value = var.backup_selection_tag_value
+    }
   }
+  depends_on = [aws_iam_role_policy_attachment.backup]
+}
+
+# 정기 백업 역할과 복원 역할을 분리한다. 복원 실행자는 별도 iam:PassRole이 필요하다.
+resource "aws_iam_role" "restore" {
+  name               = "${var.name_prefix}-restore"
+  assume_role_policy = data.aws_iam_policy_document.backup_assume_role.json
+  tags               = var.common_tags
+}
+
+resource "aws_iam_role_policy_attachment" "restore" {
+  role       = aws_iam_role.restore.name
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores"
 }

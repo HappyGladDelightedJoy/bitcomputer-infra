@@ -159,3 +159,212 @@ variable "backup_retention_days" {
   type        = number
   default     = 7
 }
+
+variable "rds_allocated_storage" {
+  description = "RDS 초기 gp3 용량(GiB)."
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.rds_allocated_storage >= 20
+    error_message = "RDS gp3는 최소 20GiB가 필요하다."
+  }
+}
+
+variable "rds_max_allocated_storage" {
+  description = "RDS 자동 확장 상한(GiB)."
+  type        = number
+  default     = 100
+
+  validation {
+    condition     = var.rds_max_allocated_storage >= ceil(var.rds_allocated_storage * 1.1)
+    error_message = "자동 확장 상한은 초기 용량보다 최소 10% 커야 한다."
+  }
+}
+
+variable "rds_backup_window" {
+  description = "RDS 자동 백업 창(UTC)."
+  type        = string
+  default     = "18:00-19:00"
+}
+
+variable "rds_maintenance_window" {
+  description = "RDS 정비 창(UTC), 백업 창과 분리."
+  type        = string
+  default     = "mon:19:30-mon:20:30"
+}
+
+variable "rds_log_retention_days" {
+  description = "RDS error/slowquery CloudWatch 보관 일수."
+  type        = number
+  default     = 30
+}
+
+variable "rds_slow_query_threshold_seconds" {
+  description = "MySQL long_query_time(초)."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.rds_slow_query_threshold_seconds >= 0
+    error_message = "슬로우 쿼리 임계값은 0 이상이어야 한다."
+  }
+}
+
+variable "logs_ia_transition_days" {
+  description = "로그 Standard-IA 전환 일수. null이면 전환하지 않는다."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.logs_ia_transition_days == null ? true : var.logs_ia_transition_days >= 30
+    error_message = "Standard-IA는 최소 30일 이후 전환한다."
+  }
+}
+
+variable "logs_glacier_transition_days" {
+  description = "로그 Glacier IR 전환 일수. 기본 null; 365일 보관 예시는 90일."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.logs_glacier_transition_days == null ? true : var.logs_glacier_transition_days >= coalesce(var.logs_ia_transition_days, 0) + 30
+    error_message = "Glacier IR 전환은 IA 최소 저장 기간 30일 이후여야 한다."
+  }
+}
+
+variable "logs_expiration_days" {
+  description = "로그 최신 객체 만료 일수. 기존 prod의 90일 기본값 유지."
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = var.logs_expiration_days >= max(coalesce(var.logs_ia_transition_days, 0) + 30, var.logs_glacier_transition_days == null ? 1 : var.logs_glacier_transition_days + 90)
+    error_message = "로그 만료는 IA 30일 및 Glacier IR 90일 최소 저장 기간 이후여야 한다."
+  }
+}
+
+variable "logs_noncurrent_expiration_days" {
+  description = "로그 이전 버전 보관 일수."
+  type        = number
+  default     = 30
+}
+
+variable "xray_ia_transition_days" {
+  description = "X-ray Standard-IA 전환 일수. 최신 객체 자동 만료는 하지 않는다."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.xray_ia_transition_days >= 30
+    error_message = "X-ray IA 전환은 최소 30일 이후여야 한다."
+  }
+}
+
+variable "xray_noncurrent_expiration_days" {
+  description = "X-ray 이전 버전 보관 일수. 기존 prod 기본값 유지."
+  type        = number
+  default     = 30
+}
+
+variable "redis_snapshot_retention_days" {
+  description = "Redis 자동 스냅샷 보관 일수."
+  type        = number
+  default     = 7
+
+  validation {
+    condition     = var.redis_snapshot_retention_days >= 0 && var.redis_snapshot_retention_days <= 35
+    error_message = "Redis 스냅샷 보관은 0~35일이다."
+  }
+}
+
+variable "redis_snapshot_window" {
+  description = "Redis 스냅샷 창(UTC)."
+  type        = string
+  default     = "17:00-18:00"
+}
+
+variable "redis_maintenance_window" {
+  description = "Redis 정비 창(UTC)."
+  type        = string
+  default     = "sun:18:30-sun:19:30"
+}
+
+variable "mq_log_group_name" {
+  description = "브로커가 생성한 실제 general 로그 그룹 이름. 비어 있으면 보관 기간 관리를 보류한다."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.mq_log_group_name == "" || can(regex("^/aws/amazonmq/broker/b-[a-z0-9-]+/general$", var.mq_log_group_name))
+    error_message = "브로커 output의 실제 /aws/amazonmq/broker/b-.../general 이름을 입력한다."
+  }
+}
+
+variable "mq_log_retention_days" {
+  description = "import한 Amazon MQ general 로그 보관 일수."
+  type        = number
+  default     = 30
+}
+
+variable "backup_schedule" {
+  description = "AWS Backup 스케줄(UTC)."
+  type        = string
+  default     = "cron(0 3 * * ? *)"
+}
+
+variable "backup_start_window" {
+  description = "백업 시작 유예 시간(분)."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.backup_start_window >= 60
+    error_message = "AWS Backup 시작 창은 최소 60분이다."
+  }
+}
+
+variable "backup_completion_window" {
+  description = "백업 시작 후 완료 제한(분)."
+  type        = number
+  default     = 180
+
+  validation {
+    condition     = var.backup_completion_window > 0
+    error_message = "백업 완료 창은 양수여야 한다."
+  }
+}
+
+variable "backup_selection_tag_key" {
+  description = "GitOps EBS StorageClass tagSpecification의 키."
+  type        = string
+  default     = "Backup"
+
+  validation {
+    condition     = trimspace(var.backup_selection_tag_key) != ""
+    error_message = "백업 태그 키는 비어 있을 수 없다."
+  }
+}
+
+variable "backup_selection_tag_value" {
+  description = "GitOps EBS StorageClass tagSpecification의 값. dev는 dev를 사용한다."
+  type        = string
+  default     = "true"
+
+  validation {
+    condition     = trimspace(var.backup_selection_tag_value) != ""
+    error_message = "백업 태그 값은 비어 있을 수 없다."
+  }
+}
+
+variable "enable_data_alarms" {
+  description = "RDS CPU/여유 스토리지 경보를 생성한다."
+  type        = bool
+  default     = false
+}
+
+variable "data_alarm_actions" {
+  description = "RDS 경보 알림 대상 SNS ARN 목록. 빈 목록이면 콘솔 경보만 생성한다."
+  type        = list(string)
+  default     = []
+}

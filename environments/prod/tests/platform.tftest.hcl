@@ -99,3 +99,65 @@ run "connection_output_returns_private_ip_not_instance_id" {
     error_message = "Bastion connection output must return its private IP, not its EC2 ID."
   }
 }
+
+run "offline_bastion_bundle_is_verified_before_installation" {
+  command = plan
+  module { source = "../../modules/40-platform" }
+  variables {
+    bastion_tools_bundle = {
+      key    = "bastion/tools-v1.tar.gz"
+      sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+  assert {
+    condition = (
+      length(aws_ssm_association.bastion_tools) == 1 &&
+      jsondecode(aws_ssm_document.bastion_tools.content).mainSteps[0].action == "aws:downloadContent" &&
+      jsondecode(aws_ssm_document.bastion_tools.content).mainSteps[0].inputs.sourceType == "S3" &&
+      endswith(jsondecode(aws_ssm_document.bastion_tools.content).mainSteps[0].inputs.destinationPath, "/") &&
+      strcontains(join("\n", jsondecode(aws_ssm_document.bastion_tools.content).mainSteps[1].inputs.runCommand), "sha256sum -c")
+    )
+    error_message = "Bastion must download its bundle from S3 and verify the pinned digest before running installers."
+  }
+}
+
+
+run "edge_delivers_selected_access_fields_to_s3_in_us_east_1" {
+  command = plan
+  module { source = "../../modules/40-platform" }
+  variables {
+    enable_cloudfront  = true
+    enable_access_logs = true
+    alb_arn            = "arn:aws:elasticloadbalancing:ap-northeast-2:123456789012:loadbalancer/app/emr-test/0123456789abcdef"
+    logs_bucket_arn    = "arn:aws:s3:::emr-test-logs"
+  }
+  override_resource {
+    target          = aws_cloudfront_distribution.this[0]
+    override_during = plan
+    values          = { arn = "arn:aws:cloudfront::123456789012:distribution/EXAMPLE" }
+  }
+  override_resource {
+    target          = aws_cloudwatch_log_delivery_destination.cloudfront[0]
+    override_during = plan
+    values          = { arn = "arn:aws:logs:us-east-1:123456789012:delivery-destination:emr-test-cloudfront" }
+  }
+  assert {
+    condition = (
+      aws_cloudwatch_log_delivery_source.cloudfront[0].region == "us-east-1" &&
+      aws_cloudwatch_log_delivery_destination.cloudfront[0].delivery_destination_configuration[0].destination_resource_arn == "arn:aws:s3:::emr-test-logs" &&
+      aws_cloudwatch_log_delivery.cloudfront[0].region == "us-east-1" &&
+      !contains(aws_cloudwatch_log_delivery.cloudfront[0].record_fields, "cs(Cookie)") &&
+      !contains(aws_cloudwatch_log_delivery.cloudfront[0].record_fields, "cs-uri-query")
+    )
+    error_message = "CloudFront v2 must use the global control region and omit cookie/query fields."
+  }
+}
+
+run "invalid_bundle_digest_cannot_trigger_installation" {
+  command = plan
+  module { source = "../../modules/40-platform" }
+  variables {
+    bastion_tools_bundle = { key = "bastion/tools.tar.gz", sha256 = "missing" }
+  }
+  expect_failures = [var.bastion_tools_bundle]
+}

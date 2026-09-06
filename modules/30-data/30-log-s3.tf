@@ -5,6 +5,12 @@
 resource "aws_s3_bucket" "logs" {
   bucket = "${var.name_prefix}-logs-${data.aws_caller_identity.current.account_id}"
 
+  force_destroy = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
   tags = merge(var.common_tags, {
     Name = "${var.name_prefix}-logs"
   })
@@ -14,7 +20,7 @@ resource "aws_s3_bucket_versioning" "logs" {
   bucket = aws_s3_bucket.logs.id
 
   versioning_configuration {
-    status = "Disabled"
+    status = "Enabled"
   }
 }
 
@@ -37,17 +43,32 @@ resource "aws_s3_bucket_public_access_block" "logs" {
   restrict_public_buckets = true
 }
 
+
 resource "aws_s3_bucket_lifecycle_configuration" "logs" {
   bucket = aws_s3_bucket.logs.id
-
   rule {
-    id     = "expire-after-90-days"
+    id     = "logs-retention"
     status = "Enabled"
-
     filter {}
 
-    expiration {
-      days = 90
+    dynamic "transition" {
+      for_each = var.logs_ia_transition_days == null ? [] : [var.logs_ia_transition_days]
+      content {
+        days          = transition.value
+        storage_class = "STANDARD_IA"
+      }
     }
+    dynamic "transition" {
+      for_each = var.logs_glacier_transition_days == null ? [] : [var.logs_glacier_transition_days]
+      content {
+        days          = transition.value
+        storage_class = "GLACIER_IR"
+      }
+    }
+    expiration { days = var.logs_expiration_days }
+    noncurrent_version_expiration { noncurrent_days = var.logs_noncurrent_expiration_days }
+
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
   }
+  depends_on = [aws_s3_bucket_versioning.logs]
 }

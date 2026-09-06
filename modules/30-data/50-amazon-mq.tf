@@ -75,6 +75,10 @@ resource "aws_mq_broker" "main" {
     time_zone   = "UTC"
   }
 
+  lifecycle {
+    prevent_destroy = true
+  }
+
   tags = merge(var.common_tags, {
     Name = "${var.name_prefix}-mq"
   })

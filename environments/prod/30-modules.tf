@@ -57,12 +57,13 @@ module "security" {
   vpc_endpoint_security_group_id = module.vpc_endpoints.security_group_id
   eks_cluster_name               = var.cluster_name
   domain_name                    = var.domain_name
+  enable_waf_logging             = var.enable_waf_logging
+  waf_log_retention_days         = var.waf_log_retention_days
 }
 
 # RDS · EFS · S3(로그·X-Ray) · ElastiCache · AmazonMQ · AWS Backup
 #
-# 대부분의 입력은 모듈 기본값이 이미 prod 목표값이라 여기서는 이 환경에서만
-# 정해지는 값(서브넷 · SG · KMS 키)만 넘긴다.
+# 데이터 정책은 루트 입력으로 노출한다. 환경별 tfvars에서 용량·보관·정비 창을 조정한다.
 module "data" {
   source = "../../modules/30-data"
 
@@ -76,6 +77,45 @@ module "data" {
   amazonmq_security_group_id    = module.security.amazonmq_security_group_id
   efs_security_group_id         = module.security.efs_security_group_id
   rds_kms_key_arn               = module.security.rds_kms_key_arn
+
+  rds_instance_class               = var.rds_instance_class
+  rds_engine_version               = var.rds_engine_version
+  rds_multi_az                     = var.rds_multi_az
+  rds_backup_retention_days        = var.rds_backup_retention_days
+  rds_deletion_protection          = var.rds_deletion_protection
+  redis_node_type                  = var.redis_node_type
+  redis_engine_version             = var.redis_engine_version
+  redis_replicas                   = var.redis_replicas
+  mq_instance_type                 = var.mq_instance_type
+  mq_engine_version                = var.mq_engine_version
+  mq_deployment_mode               = var.mq_deployment_mode
+  mq_username                      = var.mq_username
+  efs_transition_to_ia             = var.efs_transition_to_ia
+  backup_retention_days            = var.backup_retention_days
+  rds_allocated_storage            = var.rds_allocated_storage
+  rds_max_allocated_storage        = var.rds_max_allocated_storage
+  rds_backup_window                = var.rds_backup_window
+  rds_maintenance_window           = var.rds_maintenance_window
+  rds_log_retention_days           = var.rds_log_retention_days
+  rds_slow_query_threshold_seconds = var.rds_slow_query_threshold_seconds
+  logs_ia_transition_days          = var.logs_ia_transition_days
+  logs_glacier_transition_days     = var.logs_glacier_transition_days
+  logs_expiration_days             = var.logs_expiration_days
+  logs_noncurrent_expiration_days  = var.logs_noncurrent_expiration_days
+  xray_ia_transition_days          = var.xray_ia_transition_days
+  xray_noncurrent_expiration_days  = var.xray_noncurrent_expiration_days
+  redis_snapshot_retention_days    = var.redis_snapshot_retention_days
+  redis_snapshot_window            = var.redis_snapshot_window
+  redis_maintenance_window         = var.redis_maintenance_window
+  mq_log_group_name                = var.mq_log_group_name
+  mq_log_retention_days            = var.mq_log_retention_days
+  backup_schedule                  = var.backup_schedule
+  backup_start_window              = var.backup_start_window
+  backup_completion_window         = var.backup_completion_window
+  backup_selection_tag_key         = var.backup_selection_tag_key
+  backup_selection_tag_value       = var.backup_selection_tag_value
+  enable_data_alarms               = var.enable_data_alarms
+  data_alarm_actions               = var.data_alarm_actions
 }
 
 # Bastion과 CloudFront.
@@ -94,6 +134,10 @@ module "platform" {
   bastion_role_arn              = module.security.bastion_role_arn
   cluster_name                  = var.cluster_name
   enable_bastion_cluster_access = var.enable_bastion_cluster_access
+
+  bastion_tools_bundle = var.bastion_tools_bundle
+  logs_bucket_arn      = module.data.logs_bucket_arn
+  enable_access_logs   = var.enable_access_logs
 
   enable_cloudfront   = var.enable_cloudfront
   alb_arn             = var.alb_arn
@@ -132,4 +176,16 @@ module "argocd" {
 
   cluster_name          = var.cluster_name
   enable_cluster_access = var.enable_argocd_cluster_access
+}
+
+
+# IAM 역할은 Terraform, Kubernetes ServiceAccount/워크로드는 GitOps가 소유한다.
+module "app" {
+  source               = "../../modules/50-app"
+  name_prefix          = local.name_prefix
+  common_tags          = local.common_tags
+  cluster_name         = var.cluster_name
+  xray_bucket_arn      = module.data.xray_bucket_arn
+  enable_app_s3_access = var.enable_app_s3_access
+  workload_s3_access   = var.workload_s3_access
 }
