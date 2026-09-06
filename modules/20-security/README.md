@@ -163,3 +163,11 @@ acm_validation_records
 - 데이터 SG는 정의된 서비스 포트만 허용해야 한다.
 - Bastion에는 인프라 생성 권한이 없어야 한다.
 - KMS Key는 자동 회전과 `prevent_destroy`가 설정돼야 한다.
+
+
+## WAF 로그
+
+`70-waf-logging.tf`는 us-east-1 CloudWatch 그룹과 WAF 로그 전달을 연결한다.
+`enable_waf_logging=true`, 보관 30일이 기본이며 Authorization/Cookie/query string을 가린다.
+이는 로그 redaction이며 WAF sampled request 설정과는 별개다.
+Bastion의 도구 S3 객체 읽기 정책은 버킷을 소유한 `40-platform`에서 해당 역할에 연결한다.

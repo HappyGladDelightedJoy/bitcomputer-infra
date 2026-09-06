@@ -59,3 +59,470 @@ variable "private_data_subnet_cidrs" {
     error_message = "AZ 3개에 하나씩, 정확히 3개여야 한다."
   }
 }
+
+variable "cluster_name" {
+  description = <<-EOT
+    eksctl 이 만들 EKS 클러스터 이름.
+
+    10-network 의 서브넷 태그(kubernetes.io/cluster/<이름>, karpenter.sh/discovery),
+    45-karpenter 의 OIDC 조회·인터럽션 큐 이름, eksctl/cluster-prod.yaml 의
+    metadata.name 이 전부 이 값과 같아야 한다.
+  EOT
+  type        = string
+  default     = "emr-platform-dev"
+}
+
+variable "enable_karpenter" {
+  description = <<-EOT
+    45-karpenter 모듈 전체를 켤지 여부. 기본 false.
+
+    eksctl 로 클러스터를 만들기 전(1차 apply)에는 OIDC Provider 를 조회할
+    대상이 없어 반드시 false 여야 한다. 클러스터 생성 후 2차 apply 에서
+    true 로 바꾼다 - 3 단계 apply 순서는 루트 README 를 본다.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "enable_cloudfront" {
+  description = <<-EOT
+    40-platform 의 CloudFront 배포를 켤지 여부. 기본 false.
+
+    CloudFront VPC Origin 이 가리킬 Internal ALB 는 Gateway API 컨트롤러가
+    클러스터 안에서 만든다. ALB 가 생긴 뒤에야 alb_arn 과 함께 켤 수 있다
+    (3 단계 apply 의 마지막 단계).
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "alb_arn" {
+  description = "CloudFront VPC Origin 이 가리킬 Internal ALB ARN. enable_cloudfront=true 면 필수"
+  type        = string
+  default     = ""
+}
+
+variable "domain_name" {
+  description = <<-EOT
+    CloudFront·ACM 에 붙일 커스텀 도메인. 비어 있으면(기본값) ACM 인증서를
+    만들지 않고, CloudFront 는 기본 도메인(*.cloudfront.net)만 쓴다.
+
+    Route53 레코드는 만들지 않는다 - ACM 검증 CNAME 은 output 으로만 나가고,
+    실제 DNS 등록은 운영자가 손으로 한다(20-security 모듈 README 참고).
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "enable_argocd_cluster_access" {
+  description = <<-EOT
+    47-argocd 의 access entry 정책 부착을 켤지 여부. 기본 false.
+
+    Argo CD capability 의 access entry 는 `eksctl create capability` 가 만든다.
+    capability 가 ACTIVE 가 된 뒤 true 로 바꿔 apply 한다 - 그 전엔 붙일
+    access entry 가 없어 실패한다. 3 단계 apply 의 2차(enable_karpenter) 와
+    같은 apply 에 넣어도 되지만 capability 생성이 그 사이에 끝나 있어야 한다.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "enable_bastion_cluster_access" {
+  description = <<-EOT
+    Bastion 역할에 EKS access entry(ClusterAdmin)를 붙일지 여부. 기본 false.
+    클러스터 생성 뒤 2차 apply 에서 enable_karpenter 와 함께 true. 없으면 Bastion
+    의 kubectl 이 Unauthorized 다.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "enable_cloudwatch_observability" {
+  description = <<-EOT
+    CloudWatch Container Insights 준비. true 면 15-vpc-endpoints 가 `monitoring`
+    엔드포인트를, 45-karpenter 가 노드 역할에 CloudWatchAgentServerPolicy 를 더한다.
+    애드온 자체(amazon-cloudwatch-observability)는 eksctl/cluster-prod.yaml 의
+    주석을 풀어 켠다. 기본 false. 데이터 경보는 enable_data_alarms로 별도 설정한다.
+  EOT
+  type        = bool
+  default     = false
+}
+
+
+variable "rds_instance_class" {
+  description = "RDS 인스턴스 클래스"
+  type        = string
+  default     = "db.t3.medium"
+}
+
+variable "rds_engine_version" {
+  description = "RDS MySQL 엔진 버전"
+  type        = string
+  default     = "8.4"
+}
+
+variable "rds_multi_az" {
+  description = "RDS Multi-AZ 활성화 여부"
+  type        = bool
+  default     = false
+}
+
+variable "rds_backup_retention_days" {
+  description = "RDS 자동 백업 보존 기간(일)"
+  type        = number
+  default     = 7
+}
+
+variable "rds_deletion_protection" {
+  description = "RDS 삭제 보호 활성화 여부"
+  type        = bool
+  default     = true
+}
+
+variable "redis_node_type" {
+  description = "ElastiCache Redis 노드 타입"
+  type        = string
+  default     = "cache.t3.medium"
+}
+
+variable "redis_engine_version" {
+  description = "ElastiCache Redis 엔진 버전"
+  type        = string
+  default     = "7.1"
+}
+
+variable "redis_replicas" {
+  description = <<-EOT
+    Primary 외 Replica 개수. 0이면 단일 노드로 두고 Multi-AZ/자동 장애 조치를
+    끈다 — Replica가 없으면 장애 조치할 대상이 없어서다.
+  EOT
+  type        = number
+  default     = 0
+}
+
+variable "mq_instance_type" {
+  description = <<-EOT
+    AmazonMQ 브로커 인스턴스 타입. `mq.t3.micro`는 선택지가 아니다 — 신규 생성이
+    막혔고 RabbitMQ 4.2는 mq.m7g 계열에서만 지원한다.
+  EOT
+  type        = string
+  default     = "mq.m7g.medium"
+}
+
+variable "mq_engine_version" {
+  description = "AmazonMQ RabbitMQ 엔진 버전"
+  type        = string
+  default     = "4.2"
+}
+
+variable "mq_deployment_mode" {
+  description = "AmazonMQ 배포 모드. CLUSTER_MULTI_AZ는 Subnet 3개, SINGLE_INSTANCE는 1개가 필요하다."
+  type        = string
+  default     = "SINGLE_INSTANCE"
+
+  validation {
+    condition     = contains(["CLUSTER_MULTI_AZ", "SINGLE_INSTANCE"], var.mq_deployment_mode)
+    error_message = "mq_deployment_mode는 CLUSTER_MULTI_AZ 또는 SINGLE_INSTANCE여야 한다."
+  }
+}
+
+variable "mq_username" {
+  description = "AmazonMQ RabbitMQ 관리자 사용자명"
+  type        = string
+  default     = "emradmin"
+}
+
+variable "efs_transition_to_ia" {
+  description = "EFS Standard-IA로 전환할 미접근 기간"
+  type        = string
+  default     = "AFTER_30_DAYS"
+}
+
+variable "backup_retention_days" {
+  description = "AWS Backup 보존 기간(일)"
+  type        = number
+  default     = 7
+}
+
+variable "rds_allocated_storage" {
+  description = "RDS 초기 gp3 용량(GiB)."
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.rds_allocated_storage >= 20
+    error_message = "RDS gp3는 최소 20GiB가 필요하다."
+  }
+}
+
+variable "rds_max_allocated_storage" {
+  description = "RDS 자동 확장 상한(GiB)."
+  type        = number
+  default     = 100
+
+  validation {
+    condition     = var.rds_max_allocated_storage >= ceil(var.rds_allocated_storage * 1.1)
+    error_message = "자동 확장 상한은 초기 용량보다 최소 10% 커야 한다."
+  }
+}
+
+variable "rds_backup_window" {
+  description = "RDS 자동 백업 창(UTC)."
+  type        = string
+  default     = "18:00-19:00"
+}
+
+variable "rds_maintenance_window" {
+  description = "RDS 정비 창(UTC), 백업 창과 분리."
+  type        = string
+  default     = "mon:19:30-mon:20:30"
+}
+
+variable "rds_log_retention_days" {
+  description = "RDS error/slowquery CloudWatch 보관 일수."
+  type        = number
+  default     = 30
+}
+
+variable "rds_slow_query_threshold_seconds" {
+  description = "MySQL long_query_time(초)."
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.rds_slow_query_threshold_seconds >= 0
+    error_message = "슬로우 쿼리 임계값은 0 이상이어야 한다."
+  }
+}
+
+variable "logs_ia_transition_days" {
+  description = "로그 Standard-IA 전환 일수. null이면 전환하지 않는다."
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.logs_ia_transition_days == null ? true : var.logs_ia_transition_days >= 30
+    error_message = "Standard-IA는 최소 30일 이후 전환한다."
+  }
+}
+
+variable "logs_glacier_transition_days" {
+  description = "로그 Glacier IR 전환 일수. 기본 null; 365일 보관 예시는 90일."
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.logs_glacier_transition_days == null ? true : var.logs_glacier_transition_days >= coalesce(var.logs_ia_transition_days, 0) + 30
+    error_message = "Glacier IR 전환은 IA 최소 저장 기간 30일 이후여야 한다."
+  }
+}
+
+variable "logs_expiration_days" {
+  description = "로그 최신 객체 만료 일수. 기존 prod의 90일 기본값 유지."
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = var.logs_expiration_days >= max(coalesce(var.logs_ia_transition_days, 0) + 30, var.logs_glacier_transition_days == null ? 1 : var.logs_glacier_transition_days + 90)
+    error_message = "로그 만료는 IA 30일 및 Glacier IR 90일 최소 저장 기간 이후여야 한다."
+  }
+}
+
+variable "logs_noncurrent_expiration_days" {
+  description = "로그 이전 버전 보관 일수."
+  type        = number
+  default     = 30
+}
+
+variable "xray_ia_transition_days" {
+  description = "X-ray Standard-IA 전환 일수. 최신 객체 자동 만료는 하지 않는다."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.xray_ia_transition_days >= 30
+    error_message = "X-ray IA 전환은 최소 30일 이후여야 한다."
+  }
+}
+
+variable "xray_noncurrent_expiration_days" {
+  description = "X-ray 이전 버전 보관 일수. 기존 prod 기본값 유지."
+  type        = number
+  default     = 30
+}
+
+variable "redis_snapshot_retention_days" {
+  description = "Redis 자동 스냅샷 보관 일수."
+  type        = number
+  default     = 7
+
+  validation {
+    condition     = var.redis_snapshot_retention_days >= 0 && var.redis_snapshot_retention_days <= 35
+    error_message = "Redis 스냅샷 보관은 0~35일이다."
+  }
+}
+
+variable "redis_snapshot_window" {
+  description = "Redis 스냅샷 창(UTC)."
+  type        = string
+  default     = "17:00-18:00"
+}
+
+variable "redis_maintenance_window" {
+  description = "Redis 정비 창(UTC)."
+  type        = string
+  default     = "sun:18:30-sun:19:30"
+}
+
+variable "mq_log_group_name" {
+  description = "브로커가 생성한 실제 general 로그 그룹 이름. 비어 있으면 보관 기간 관리를 보류한다."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.mq_log_group_name == "" || can(regex("^/aws/amazonmq/broker/b-[a-z0-9-]+/general$", var.mq_log_group_name))
+    error_message = "브로커 output의 실제 /aws/amazonmq/broker/b-.../general 이름을 입력한다."
+  }
+}
+
+variable "mq_log_retention_days" {
+  description = "import한 Amazon MQ general 로그 보관 일수."
+  type        = number
+  default     = 30
+}
+
+variable "backup_schedule" {
+  description = "AWS Backup 스케줄(UTC)."
+  type        = string
+  default     = "cron(0 3 * * ? *)"
+}
+
+variable "backup_start_window" {
+  description = "백업 시작 유예 시간(분)."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.backup_start_window >= 60
+    error_message = "AWS Backup 시작 창은 최소 60분이다."
+  }
+}
+
+variable "backup_completion_window" {
+  description = "백업 시작 후 완료 제한(분)."
+  type        = number
+  default     = 180
+
+  validation {
+    condition     = var.backup_completion_window > 0
+    error_message = "백업 완료 창은 양수여야 한다."
+  }
+}
+
+variable "backup_selection_tag_key" {
+  description = "GitOps EBS StorageClass tagSpecification의 키."
+  type        = string
+  default     = "Backup"
+
+  validation {
+    condition     = trimspace(var.backup_selection_tag_key) != ""
+    error_message = "백업 태그 키는 비어 있을 수 없다."
+  }
+}
+
+variable "backup_selection_tag_value" {
+  description = "GitOps EBS StorageClass tagSpecification의 값. dev는 dev를 사용한다."
+  type        = string
+  default     = "dev"
+
+  validation {
+    condition     = trimspace(var.backup_selection_tag_value) != ""
+    error_message = "백업 태그 값은 비어 있을 수 없다."
+  }
+}
+
+variable "enable_data_alarms" {
+  description = "RDS CPU/여유 스토리지 경보를 생성한다."
+  type        = bool
+  default     = false
+}
+
+variable "data_alarm_actions" {
+  description = "RDS 경보 알림 대상 SNS ARN 목록. 빈 목록이면 콘솔 경보만 생성한다."
+  type        = list(string)
+  default     = []
+}
+
+variable "bastion_tools_bundle" {
+  description = "업로드한 Linux x86_64 tar.gz의 S3 key와 SHA-256. null이면 자동 설치하지 않는다."
+  type        = object({ key = string, sha256 = string })
+  default     = null
+  validation {
+    condition = var.bastion_tools_bundle == null ? true : (
+      can(regex("^bastion/[a-zA-Z0-9._/-]+\\.tar\\.gz$", var.bastion_tools_bundle.key)) &&
+      !strcontains(var.bastion_tools_bundle.key, "..") &&
+      can(regex("^[a-f0-9]{64}$", var.bastion_tools_bundle.sha256))
+    )
+    error_message = "bastion/ 아래의 tar.gz key와 소문자 64자리 SHA-256을 입력한다."
+  }
+}
+
+variable "enable_access_logs" {
+  description = "CloudFront v2 access log를 S3로 전달한다. ALB 설정은 GitOps 소유다."
+  type        = bool
+  default     = true
+}
+
+variable "enable_waf_logging" {
+  description = "WAF 요청 로그를 us-east-1 CloudWatch로 전달한다."
+  type        = bool
+  default     = true
+}
+
+variable "waf_log_retention_days" {
+  description = "WAF 로그 보관 일수."
+  type        = number
+  default     = 30
+}
+
+variable "enable_app_s3_access" {
+  description = "EKS와 OIDC Provider 생성 뒤 true. 기본값은 역할/클러스터 조회를 생성하지 않는다."
+  type        = bool
+  default     = false
+}
+
+variable "workload_s3_access" {
+  description = "명시한 ServiceAccount별 X-ray 버킷 읽기/쓰기 경로. Kubernetes SA는 GitOps가 생성한다."
+  type = map(object({
+    namespace       = string
+    service_account = string
+    read_prefixes   = optional(set(string), [])
+    write_prefixes  = optional(set(string), [])
+  }))
+  default = {}
+  validation {
+    condition = alltrue([
+      for key, access in var.workload_s3_access :
+      can(regex("^[a-z0-9][a-z0-9-]{0,23}$", key)) &&
+      can(regex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", access.namespace)) &&
+      can(regex("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", access.service_account)) &&
+      length(setunion(access.read_prefixes, access.write_prefixes)) > 0 &&
+      alltrue([for prefix in setunion(access.read_prefixes, access.write_prefixes) :
+        endswith(prefix, "/") && !startswith(prefix, "/") &&
+        !can(regex("[*?]", prefix)) && trimspace(prefix) == prefix
+      ])
+    ])
+    error_message = "이름과 SA/namespace를 정확히 지정하고, prefix는 /로 끝나는 비어 있지 않은 상대 경로여야 한다. 와일드카드는 허용하지 않는다."
+  }
+}
+
+
+variable "existing_rds_log_types" {
+  description = "기존 RDS가 이미 생성한 로그 그룹만 import한다. 신규 환경은 빈 집합."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for kind in var.existing_rds_log_types : contains(["error", "slowquery"], kind)])
+    error_message = "기존 RDS 로그 유형은 error 또는 slowquery다."
+  }
+}

@@ -36,7 +36,8 @@ def main():
     for target in ("00-bootstrap", "environments/dev", "environments/prod"):
         run(f"-chdir={target}", "init", "-backend=false", "-input=false", "-lockfile=readonly", "-no-color")
         run(f"-chdir={target}", "validate", "-no-color")
-    run("-chdir=environments/prod", "test", "-no-color")
+    for target in ("environments/dev", "environments/prod"):
+        run(f"-chdir={target}", "test", "-no-color")
     print("PASS: 3 roots validated; provider-mocked plan tests passed. No AWS deployment performed.")
 
 

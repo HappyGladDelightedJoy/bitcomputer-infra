@@ -117,3 +117,33 @@ variable "enable_bastion_cluster_access" {
   default     = false
   nullable    = false
 }
+
+variable "bastion_tools_bundle" {
+  description = "업로드한 Linux x86_64 tar.gz의 S3 key와 SHA-256. null이면 자동 설치하지 않는다."
+  type        = object({ key = string, sha256 = string })
+  default     = null
+  validation {
+    condition = var.bastion_tools_bundle == null ? true : (
+      can(regex("^bastion/[a-zA-Z0-9._/-]+\\.tar\\.gz$", var.bastion_tools_bundle.key)) &&
+      !strcontains(var.bastion_tools_bundle.key, "..") &&
+      can(regex("^[a-f0-9]{64}$", var.bastion_tools_bundle.sha256))
+    )
+    error_message = "bastion/ 아래의 tar.gz key와 소문자 64자리 SHA-256을 입력한다."
+  }
+}
+
+variable "enable_access_logs" {
+  description = "CloudFront v2 access log를 S3로 전달한다. ALB 설정은 GitOps 소유다."
+  type        = bool
+  default     = false
+}
+
+variable "logs_bucket_arn" {
+  description = "30-data의 정책 설정이 끝난 로그 버킷 ARN."
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_access_logs || can(regex("^arn:aws[a-z-]*:s3:::[a-z0-9.-]+$", var.logs_bucket_arn))
+    error_message = "로그 전달을 켜려면 logs_bucket_arn이 필요하다."
+  }
+}

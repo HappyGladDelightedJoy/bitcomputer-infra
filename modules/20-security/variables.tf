@@ -92,3 +92,14 @@ variable "domain_name" {
   type        = string
   default     = ""
 }
+variable "enable_waf_logging" {
+  description = "WAF 요청 로그를 us-east-1 CloudWatch로 전달한다."
+  type        = bool
+  default     = true
+}
+
+variable "waf_log_retention_days" {
+  description = "WAF 로그 보관 일수."
+  type        = number
+  default     = 30
+}

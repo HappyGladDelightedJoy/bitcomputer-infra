@@ -6,6 +6,12 @@
 resource "aws_s3_bucket" "xray" {
   bucket = "${var.name_prefix}-xray-${data.aws_caller_identity.current.account_id}"
 
+  force_destroy = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
   tags = merge(var.common_tags, {
     Name = "${var.name_prefix}-xray"
   })
@@ -38,17 +44,21 @@ resource "aws_s3_bucket_public_access_block" "xray" {
   restrict_public_buckets = true
 }
 
+
 resource "aws_s3_bucket_lifecycle_configuration" "xray" {
   bucket = aws_s3_bucket.xray.id
-
   rule {
-    id     = "expire-noncurrent-after-30-days"
+    id     = "xray-retention"
     status = "Enabled"
-
     filter {}
 
-    noncurrent_version_expiration {
-      noncurrent_days = 30
+    transition {
+      days          = var.xray_ia_transition_days
+      storage_class = "STANDARD_IA"
     }
+    noncurrent_version_expiration { noncurrent_days = var.xray_noncurrent_expiration_days }
+
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
   }
+  depends_on = [aws_s3_bucket_versioning.xray]
 }

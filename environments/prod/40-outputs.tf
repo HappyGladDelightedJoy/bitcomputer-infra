@@ -51,7 +51,7 @@ output "xray_bucket" {
 }
 
 output "logs_bucket" {
-  description = "애플리케이션 로그 S3 버킷 이름"
+  description = "CloudFront v2·ALB 로그 목적지 버킷. 컨테이너 로그 수집기는 별도 구성."
   value       = module.data.logs_bucket
 }
 
@@ -98,4 +98,68 @@ output "argocd_gitops_repo_url" {
 output "argocd_cluster_arn" {
   description = "gitops bootstrap/cluster-in-cluster.yaml · appproject-default.yaml 의 server"
   value       = module.argocd.cluster_arn
+}
+
+output "private_data_subnet_ids" {
+  description = "AZ 순서의 Private Data Subnet IDs."
+  value       = module.network.private_data_subnet_ids
+}
+
+output "mq_general_log_group" {
+  description = "MQ 생성 후 mq_log_group_name으로 입력할 로그 그룹."
+  value       = module.data.mq_general_log_group
+}
+
+output "bastion_tools_bucket" {
+  description = "오프라인 도구 번들 업로드 버킷."
+  value       = module.platform.bastion_tools_bucket
+}
+
+output "bastion_tools_document" {
+  description = "Bastion 도구 설치 SSM 문서."
+  value       = module.platform.bastion_tools_document
+}
+
+output "s3_service_accounts" {
+  description = "GitOps ServiceAccount에 연결할 IRSA ARN과 이름."
+  value       = module.app.s3_service_accounts
+}
+
+output "backup_selection_tag" {
+  description = "GitOps EBS StorageClass가 붙여야 하는 백업 태그."
+  value       = module.data.backup_selection_tag
+}
+
+output "backup_vault_name" {
+  description = "백업 작업 조회/복원용 Vault."
+  value       = module.data.backup_vault_name
+}
+
+output "restore_role_arn" {
+  description = "AWS Backup 복원 시 전달할 역할 ARN."
+  value       = module.data.restore_role_arn
+}
+
+output "waf_log_group_name" {
+  description = "WAF 요청 로그(us-east-1 CloudWatch)."
+  value       = module.security.waf_log_group_name
+}
+
+output "data_topology" {
+  description = "환경에 실제 연결한 데이터 자원 구성."
+  value       = module.data.topology
+}
+
+output "cloudfront_log_delivery_id" {
+  description = "CloudFront v2 로그 전달 ID."
+  value       = module.platform.cloudfront_log_delivery_id
+}
+
+output "alb_access_log_attributes" {
+  description = "GitOps LBC LoadBalancerConfiguration에 전달할 ALB 속성. 이 output만으로 ALB 설정은 바뀌지 않는다."
+  value = {
+    "access_logs.s3.enabled" = "true"
+    "access_logs.s3.bucket"  = module.data.logs_bucket
+    "access_logs.s3.prefix"  = "alb"
+  }
 }

@@ -15,6 +15,14 @@ resource "aws_efs_file_system" "main" {
     transition_to_ia = var.efs_transition_to_ia
   }
 
+  lifecycle_policy {
+    transition_to_primary_storage_class = "AFTER_1_ACCESS"
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
   tags = merge(var.common_tags, {
     Name = "${var.name_prefix}-efs"
   })
