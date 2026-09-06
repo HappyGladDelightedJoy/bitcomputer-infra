@@ -30,8 +30,11 @@ settings:
   interruptionQueue: <interruption_queue_name>
 ```
 
-Subnet과 Node Security Group에는 다음 태그가 필요하다.
+Private App Subnet과 EKS Cluster Security Group에는 다음 Discovery Tag가 필요하다.
 
 ```text
 karpenter.sh/discovery = <cluster_name>
 ```
+
+Private App Subnet 태그는 `10-network`가 관리하고, 이 모듈은 EKS 생성 후
+Cluster Security Group에 태그를 추가한다.
