@@ -80,3 +80,10 @@ variable "common_tags" {
   type        = map(string)
   nullable    = false
 }
+
+variable "enable_bastion_cluster_access" {
+  description = "EKS 생성 후 Bastion의 클러스터 접근 설정을 활성화"
+  type        = bool
+  default     = false
+  nullable    = false
+}
