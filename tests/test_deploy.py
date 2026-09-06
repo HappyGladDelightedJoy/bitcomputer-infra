@@ -1,12 +1,15 @@
 """Exercise orchestration; only AWS, Terraform, and gh process boundaries are fake."""
 import copy
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.deploy import Deployment, DeploymentError, main
+from scripts.deploy import Deployment, DeploymentError, main, run_command
 
 ACCOUNT = '123456789012'
 REGION = 'ap-northeast-2'
@@ -172,6 +175,80 @@ class DeployTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.deploy(target, now=1100).apply('prod', '123', '1')
         self.assertFalse((target / 'build/deploy/outputs.json').exists())
+
+    def test_failed_terraform_diagnostics_are_private_and_never_publish_manifest(self):
+        for operation in ('init', 'plan', 'apply'):
+            with self.subTest(operation=operation):
+                self.fake = FakeCommands()
+                self.env = dict(ENV)
+                target = self.root / operation
+                self.make_checkout(target)
+                if operation == 'apply':
+                    self.deploy(target).plan('prod', 'foundation')
+                    target = self.root / 'apply-fresh'
+                    self.make_checkout(target)
+                    self.env['GITHUB_RUN_ID'] = '456'
+                failure = subprocess.CalledProcessError(23, ['terraform', operation],
+                    output='SENSITIVE-STDOUT-SENTINEL', stderr='SENSITIVE-STDERR-SENTINEL')
+                def command(argv, cwd=None):
+                    if argv[0] == 'terraform' and argv[2] == operation:
+                        with patch('scripts.deploy.subprocess.run', side_effect=failure):
+                            return run_command(argv, cwd)
+                    return self.fake(argv, cwd)
+                deployment = Deployment(target, self.env, command, now=lambda: 1100)
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with redirect_stdout(stdout), redirect_stderr(stderr), self.assertRaises(DeploymentError) as caught:
+                    if operation == 'apply':
+                        deployment.apply('prod', '123', '1')
+                    else:
+                        deployment.plan('prod', 'foundation')
+                current = f"pipeline/prod/{self.env['GITHUB_RUN_ID']}/1/"
+                logs = {key: body for key, body in self.fake.store.items() if key.startswith(current + 'failure-logs/')}
+                self.assertEqual(len(logs), 1, 'failed commands must leave a private diagnostic log')
+                log_key, body = next(iter(logs.items()))
+                self.assertIn(b'SENSITIVE-STDOUT-SENTINEL', body)
+                self.assertIn(b'SENSITIVE-STDERR-SENTINEL', body)
+                console = stdout.getvalue() + stderr.getvalue()
+                self.assertNotIn('SENSITIVE-', console)
+                self.assertIn(f's3://private-state-bucket/{log_key}', console)
+                self.assertEqual(caught.exception.returncode, 23)
+                self.assertIs(caught.exception.__cause__, failure)
+                self.assertNotIn(current + 'manifest.json', self.fake.store)
+
+    def test_diagnostics_upload_failure_keeps_original_error_and_local_fallback(self):
+        for executable, operation in [('terraform', 'plan'), ('aws', 'get-caller-identity')]:
+            with self.subTest(executable=executable):
+                target = self.root / executable
+                self.make_checkout(target)
+                self.fake = FakeCommands()
+                original = subprocess.CalledProcessError(23, [executable, operation],
+                    output='SENSITIVE-ORIGINAL-OUT', stderr='SENSITIVE-ORIGINAL-ERROR')
+                upload_error = subprocess.CalledProcessError(99, ['aws', 's3api', 'put-object'],
+                    stderr='SENSITIVE-UPLOAD-ERROR')
+                attempts = []
+                def command(argv, cwd=None):
+                    if argv[:3] == ['aws', 's3api', 'put-object']:
+                        attempts.append(argv)
+                        with patch('scripts.deploy.subprocess.run', side_effect=upload_error):
+                            return run_command(argv, cwd)
+                    if argv[0] == executable and argv[2] == operation:
+                        with patch('scripts.deploy.subprocess.run', side_effect=original):
+                            return run_command(argv, cwd)
+                    return self.fake(argv, cwd)
+                deployment = Deployment(target, self.env, command, now=lambda: 1100)
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with redirect_stdout(stdout), redirect_stderr(stderr), self.assertRaises(DeploymentError) as caught:
+                    deployment.plan('prod', 'foundation')
+                self.assertEqual(getattr(caught.exception, 'returncode', None), 23)
+                self.assertIs(caught.exception.__cause__, original)
+                self.assertEqual(len(attempts), 1, 'diagnostic upload must not recurse')
+                local_logs = list((target / 'build/deploy/failure-logs').glob('*.log'))
+                self.assertEqual(len(local_logs), 1)
+                self.assertIn('SENSITIVE-ORIGINAL-ERROR', local_logs[0].read_text())
+                console = stdout.getvalue() + stderr.getvalue()
+                self.assertNotIn('SENSITIVE-', console)
+                self.assertIn(str(local_logs[0]), console)
+                self.assertEqual(self.fake.store, {})
 
     def test_wrong_alb_account_region_and_type_fail_without_plan(self):
         self.existing('delivery')

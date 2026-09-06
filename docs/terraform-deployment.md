@@ -143,6 +143,17 @@ Terraform debug logs or upload `build/`. On successful apply, the script writes:
 - `build/deploy/context.json`: environment, stage, account_id, region,
   cluster_name, project_name, source_sha and plan_run_id.
 
+Failed external commands retain their command arguments, exit code, stdout and
+stderr in `build/deploy/failure-logs/` with restricted local file permissions. The
+script attempts one private upload to
+`pipeline/{environment}/{current_run_id}/{attempt}/failure-logs/` in the same state
+bucket and prints only the S3 URI. Download that object with an authorized AWS
+identity for diagnosis; treat its contents as sensitive. If credentials, S3 or
+upload fails, the original command failure/exit code is preserved and the console
+reports the local private file path instead. That fallback is available only while
+the runner filesystem exists. Failure reporting never creates a plan manifest or
+uploads logs to GitHub artifacts, and its own upload failure does not recurse.
+
 The handoff renderer consumes these files and must explicitly whitelist nonsecret
 deliverables before any artifact upload. The `deployment_contract` Terraform
 output also carries `enable_cloudwatch_observability` for eksctl rendering. App

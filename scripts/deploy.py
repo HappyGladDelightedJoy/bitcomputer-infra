@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import time
+import uuid
 
 if __package__:
     from .deploy_contract import STAGES, STAGE_FLAGS, infer_stage, review_actions, stage_variables
@@ -28,6 +29,15 @@ TTL_SECONDS = 24 * 60 * 60
 
 class DeploymentError(ValueError):
     pass
+
+
+class CommandFailure(DeploymentError):
+    """A sanitized public error with privately retained command diagnostics."""
+    def __init__(self, name, returncode, stdout='', stderr=''):
+        super().__init__(f'{name} command failed (exit {returncode}); raw output withheld')
+        self.returncode = returncode
+        self.stdout = stdout or ''
+        self.stderr = stderr or ''
 
 
 def require(condition, message):
@@ -54,10 +64,10 @@ def run_command(argv, cwd=None):
     try:
         result = subprocess.run(argv, cwd=cwd, env=env, text=True, encoding='utf-8',
                                 capture_output=True, check=True)
-    except (subprocess.CalledProcessError, OSError) as exc:
-        # Terraform errors can include credentials and sensitive planned values.
-        name = Path(argv[0]).name
-        raise DeploymentError(f'{name} command failed; raw output withheld') from exc
+    except subprocess.CalledProcessError as exc:
+        raise CommandFailure(Path(argv[0]).name, exc.returncode, exc.stdout, exc.stderr) from exc
+    except OSError as exc:
+        raise CommandFailure(Path(argv[0]).name, 1, stderr=str(exc)) from exc
     return result.stdout
 
 
@@ -65,9 +75,44 @@ class Deployment:
     def __init__(self, root=ROOT, env=None, command=run_command, now=time.time):
         self.root = Path(root).resolve()
         self.env = dict(os.environ if env is None else env)
-        self.command = command
+        self._command = command
         self.now = now
         self.build = self.root / 'build/deploy'
+
+    def command(self, argv, cwd=None):
+        try:
+            return self._command(argv, cwd=cwd)
+        except CommandFailure as exc:
+            try:
+                self.retain_failure(argv, exc)
+            except Exception:
+                # Failure reporting must never replace the command's failure.
+                print('Private diagnostics could not be retained; original command failure preserved.', file=sys.stderr)
+            raise
+
+    def retain_failure(self, argv, failure):
+        directory = self.build / 'failure-logs'
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = directory / f'{int(self.now())}-{uuid.uuid4().hex}.log'
+        # Restrict access at creation on the Linux CI runner. Never echo this body.
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+                       'w', encoding='utf-8') as stream:
+            json.dump({'command': argv, 'returncode': failure.returncode,
+                       'stdout': failure.stdout, 'stderr': failure.stderr}, stream, indent=2)
+            stream.write('\n')
+        key = self.prefix(self.env['GITHUB_RUN_ID'], self.env['GITHUB_RUN_ATTEMPT']) + 'failure-logs/' + path.name
+        try:
+            # Call the raw command boundary once: an auth/S3 failure here must not
+            # recursively generate another diagnostic upload or a plan manifest.
+            self._command(['aws', 's3api', 'put-object', '--region', self.backend['region'],
+                           '--output', 'json', '--bucket', self.backend['bucket'], '--key', key,
+                           '--body', str(path), '--server-side-encryption', 'AES256',
+                           '--expected-bucket-owner', self.env['AWS_ACCOUNT_ID'],
+                           '--cli-connect-timeout', '5', '--cli-read-timeout', '15'], cwd=self.root)
+        except Exception:
+            print(f'Private diagnostics upload unavailable; local private file: {path}', file=sys.stderr)
+        else:
+            print(f"Private failure diagnostics: s3://{self.backend['bucket']}/{key}", file=sys.stderr)
 
     def guard(self, environment):
         require(self.env.get('GITHUB_REF') == 'refs/heads/main', 'Deployment requires main')
@@ -130,6 +175,8 @@ class Deployment:
         try:
             result = self.command(argv, cwd=self.root)
             return json.loads(result or '{}')
+        except CommandFailure:
+            raise
         except (KeyError, ValueError) as exc:
             raise DeploymentError(f'AWS {service} {operation} failed or returned invalid data') from exc
 
@@ -365,6 +412,9 @@ def main(argv=None):
 if __name__ == '__main__':
     try:
         main()
+    except CommandFailure as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(exc.returncode if exc.returncode > 0 else 1)
     except DeploymentError as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)
