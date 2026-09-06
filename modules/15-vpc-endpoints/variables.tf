@@ -64,3 +64,15 @@ variable "common_tags" {
   type        = map(string)
   nullable    = false
 }
+
+variable "enable_cloudwatch_observability" {
+  description = <<-EOT
+    CloudWatch Container Insights(amazon-cloudwatch-observability 애드온)를 켤 때
+    true. `monitoring`(CloudWatch 메트릭 API) 인터페이스 엔드포인트를 추가한다 -
+    NAT 가 없어 에이전트가 메트릭을 보낼 다른 길이 없다. 로그는 이미 있는
+    `logs` 엔드포인트로 간다. 기본 false (모니터링은 이번 범위 밖).
+  EOT
+  type        = bool
+  default     = false
+  nullable    = false
+}

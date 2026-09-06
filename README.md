@@ -1,152 +1,85 @@
 # bitcomputer-infra
 
-BitComputer EMR 의 Terraform. 설계 근거는 앱 레포의 `Docs/09`~`13` 에 있다.
+BitComputer EMR의 AWS 인프라 정의다. `feat/dev-layers`는 main의 최신 보안·Karpenter 구현과 prod-layers의 운영 연결을 통합한 브랜치다.
 
-이 레포는 **AWS 자원만** 만든다. 쿠버네티스 자원은
-[bitcomputer-gitops](https://github.com/HappyGladDelightedJoy/bitcomputer-gitops) 가,
-클러스터 자체는 `eksctl` 이 만든다.
+**[통합 출처·완성 범위·앱/Terraform CI/CD 설계](docs/2026-09-06-dev-layers-integration.md)**에서 브랜치별 채택/제외 내역과 검증 결과를 확인한다. 이전 날짜의 설계 문서는 당시 이력이다. 이 브랜치 이름이 dev 환경 배포를 뜻하지는 않는다.
 
----
+## 리소스 소유권
 
-## 확정된 것
-
-```
-프로젝트    emr-platform
-환경        prod / dev
-리전        ap-northeast-2          CloudFront·WAF·ACM 만 us-east-1
-AZ         a · b · c               AmazonMQ 클러스터가 3 AZ 를 요구한다
-VPC        prod 10.0.0.0/16        dev 10.1.0.0/16
-서브넷      private app x3 + private data x3.  public 없음
-NAT        없음. AWS 서비스는 VPC Endpoint 로 연결
-```
-
-### 사이징
-
-| 자원 | 값 |
+| 구성 | 생성·관리 주체 |
 |---|---|
-| RDS MySQL | `db.t3.medium`, gp3 20GiB, Multi-AZ, 백업 7일 |
-| ElastiCache | `cache.t3.medium` |
-| AmazonMQ | RabbitMQ 4.2, `mq.m7g.medium` x3 (클러스터) |
-| Bastion | `t3.medium`, gp3 20GB, Amazon Linux 2023 |
+| VPC, Endpoint, SG/IAM/KMS, 데이터 서비스, Bastion, CloudFront | 이 저장소의 Terraform |
+| EKS, system 관리형 노드그룹, IRSA, 애드온 | 이 저장소의 eksctl 정의 |
+| Managed Argo CD capability | eksctl. Terraform은 역할·CodeConnections·접근 정책 담당 |
+| Deployment, Service, Gateway, PVC, Karpenter NodePool | bitcomputer-gitops의 Argo CD/Helm |
+| Internal ALB, listener, target group | GitOps Gateway를 처리하는 AWS Load Balancer Controller |
+| ArangoDB용 EBS, EFS Access Point | 각각 CSI 드라이버가 StorageClass/PVC에 따라 생성 |
 
----
+PV/PVC는 Kubernetes의 저장소 연결 계층이다. PVC를 사용해도 실제 저장 장치인 EBS/EFS는 필요하다. Terraform은 공유 EFS 파일시스템·mount target을 만들고, 개별 PVC와 PV는 GitOps/Kubernetes가 관리한다.
 
-## Terraform 이 만들지 않는 것
+## 구조와 상태
 
-| 자원 | 누가 | 이유 |
-|---|---|---|
-| EKS 클러스터·노드그룹 | `eksctl` | IRSA·애드온을 훨씬 적은 코드로 처리 |
-| ALB · 리스너 · 타깃그룹 | AWS LB 컨트롤러 | 컨트롤러가 만들고 소유한다 |
-| ASG | EKS 관리형 노드그룹 | 노드그룹이 ASG 를 직접 만든다 |
-| EBS 볼륨 | EBS CSI + PVC | 정적 생성은 파드를 AZ·노드에 못 박는다 |
-
-> **`kubernetes` / `helm` provider 를 넣지 않는다.** 넣는 순간 "존재하지 않는
-> 클러스터를 참조하는 plan" 순환이 생긴다.
-
----
-
-## 구조
-
-```
-00-bootstrap/          state 버킷과 GH Actions OIDC 역할. 로컬 state
-environments/
-  prod/                루트 모듈. 여기서 apply 한다
-  dev/
-modules/
-  10-network/          VPC · 서브넷 · 라우팅 · IGW
-  15-vpc-endpoints/    S3 Gateway · Interface Endpoint · Endpoint SG
-  20-security/         SG · IAM · KMS · ACM · WAF
-  30-data/             RDS · EFS · S3 x2 · ElastiCache · AmazonMQ · AWS Backup
-  40-platform/         Bastion · CloudFront · WAF Association
-  50-app/              Terraform 자원 없음 (gitops 레포 담당)
+```text
+00-bootstrap/          로컬 state: S3 state bucket · OIDC · 실행 역할 · ECR
+environments/prod/     아래 7개 모듈을 호출하는 운영 root
+environments/dev/      provider·변수·locals 골격 (모듈 호출 미구현)
+modules/10-network     VPC · private app/data subnet 각 3개 · IGW · route table
+modules/15-vpc-endpoints  S3 Gateway · Interface Endpoint
+modules/20-security    서비스별 SG · Bastion IAM · RDS KMS · WAF/ACM
+modules/30-data        RDS · EFS · S3 2개 · ElastiCache · Amazon MQ · Backup
+modules/40-platform    Private Bastion · EKS access · CloudFront VPC Origin
+modules/45-karpenter   controller/node IAM · instance profile · queue · discovery
+modules/47-argocd      capability role · CodeConnections · EKS access policy
+modules/50-app         Terraform 자원 없음 (GitOps 담당)
+eksctl/               cluster-prod.yaml · argocd-capability.yaml
+scripts/validate.py    AWS 없이 실행하는 정적 검증·모의 테스트
 ```
 
-**숫자 접두사는 실행 순서가 아니다.** Terraform 은 의존성 그래프를 계산한다.
-사람이 코드를 찾고 구축 순서를 이해하기 쉽게 만드는 용도다.
+숫자 접두사는 모듈 정리용이며 실행 matrix가 아니다. Terraform은 root의 의존성 그래프에 따라 실행한다. prod state는 `prod/main/terraform.tfstate` 하나다. dev는 별도 `dev/main/terraform.tfstate`, bootstrap은 로컬 state를 사용한다.
 
-State 는 **환경당 하나**다. 모듈 번호는 state 경계가 아니라 코드 정리용이다.
+prod/dev의 `00-backend.tf.example`을 bootstrap 이후 `00-backend.tf`로 복사해 계정 값을 채운다. 실제 backend 파일과 tfvars/state/plan은 커밋하지 않는다. CI에서도 backend 파일을 준비하고 S3 `use_lockfile`을 사용해야 한다.
 
-```
-s3://emr-platform-tfstate-<account-id>/prod/main/terraform.tfstate
-s3://emr-platform-tfstate-<account-id>/dev/main/terraform.tfstate
-잠금  S3 네이티브 락 (use_lockfile). DynamoDB 불필요
-```
+## 네트워크
 
----
+기본 리전은 ap-northeast-2, AZ는 a·b·c다. prod VPC 예제는 10.0.0.0/16이다. CloudFront용 WAF·ACM은 us-east-1 provider alias를 사용한다.
 
-## 구축 순서
+public subnet·NAT·private subnet의 인터넷 기본 경로는 만들지 않는다. IGW는 CloudFront VPC Origin 요건 때문에 VPC에 부착한다. Private 노드의 이미지 pull은 ECR API/DKR 및 S3 Endpoint를 사용한다. GitHub runner와 이미지 미러 실행기는 인터넷이 있는 외부 영역에서 실행한다.
 
-```
-00-bootstrap
-→ 10-network 최소 기반
-→ 15-vpc-endpoints Private AWS 서비스 연결
-→ 20-security 최소 SG/IAM
-→ 40-platform Bastion 우선
-→ 30-data
-→ eksctl EKS (privateCluster, skipEndpointCreation)
-→ helm ArgoCD 1회 + root-app
-→ ArgoCD: ESO, Gateway API CRD, AWS LB 컨트롤러
-→ Gateway / HTTPRoute / Service
-→ 컨트롤러가 Private ALB 를 만든다
-→ 40-platform CloudFront VPC Origin · CDN · WAF Association
-```
+## 최초 구축 순서
 
-**마지막 단계가 Gateway 에 의존한다.** CloudFront Origin 에 ALB 가 필요한데
-그것은 Gateway 가 만든다. **한 번에 `terraform apply` 하면 실패한다.**
+| 단계 | 작업 |
+|---|---|
+| 0 | AWS 로그인 및 대상 계정 확인 |
+| 1 | 로컬에서 00-bootstrap apply, state 보관, 출력 역할 ARN을 GitHub variables에 등록 |
+| 2 | 인터넷이 있는 실행기에서 GitOps mirror-images.sh로 필요한 이미지·chart를 ECR에 반입 |
+| 3 | prod foundation apply: Karpenter/Bastion access/Argo CD access/CloudFront 모두 false |
+| 4 | VPC·subnet output을 eksctl YAML에 반영하고 EKS·system nodes·IRSA·addons 생성 |
+| 5 | prod cluster apply: Karpenter와 Bastion access를 true로 설정 |
+| 6 | GitOps values에 runtime output 반영, 앱 secret 준비, 앱 이미지 8개와 앱 Helm chart 발행 |
+| 7 | CodeConnections 승인·Identity Center 확인 후 managed Argo CD capability 생성 |
+| 8 | prod delivery apply: 기존 true 값 유지, Argo CD access=true. private 경로에서 cluster 등록·bootstrap 후 sync |
+| 9 | Gateway가 만든 Internal ALB 확인 후 prod edge apply: 기존 true 값 유지, CloudFront=true와 alb_arn 지정 |
 
-각 단계에서 이 절차를 반복한다.
+단계 1 뒤 앱 테스트/build/ECR 발행과 infra foundation 작업은 병렬 진행할 수 있다. 이미지와 chart는 해당 Application의 첫 sync 전에 준비한다. EKS/capability/ALB 준비 시점이 다르므로 prod apply는 이 순서에서 4회다.
+
+최초 구축이 끝나면 매번 클러스터를 다시 만들지 않는다. 일반 앱 변경은 image → GitOps → Argo CD로, 일반 인프라 변경은 기존 활성화 flag를 유지한 plan/apply로 진행한다. 환경당 하나의 실행과 하나의 state lock을 사용하고, 적용 단계마다 새 plan을 만들고 검토한 그 plan을 apply한다. 실행 중 apply를 자동 취소하거나 `-target`으로 모듈 순서를 강제하지 않는다.
+
+`eksctl privateCluster`의 초기 생성은 인터넷이 있는 실행 영역에서 수행한다. 이후 Kubernetes API는 private이므로 bootstrap 명령은 Bastion/SSM 또는 내부 runner가 필요하다. Bastion user_data는 SSM Agent만 시작한다. 도구 bundle과 manifest 반입, S3 접근 권한, 실행 자동화는 아직 별도 준비 대상이다.
+
+## 검증
+
+Python 3.9+와 Terraform 1.16.x가 필요하다. AWS provider는 6.62.0, random은 3.9.0으로 잠겼으며 Linux/Windows amd64 체크섬을 확인했다.
 
 ```bash
-terraform fmt -recursive
-terraform validate
-terraform plan -out=<단계명>.tfplan
-terraform show -no-color <단계명>.tfplan
-terraform apply <단계명>.tfplan
-terraform plan
+python scripts/validate.py
 ```
 
-마지막 `terraform plan` 은 `No changes` 여야 한다. `-target` 을 반복 사용하지
-않고 루트 모듈에 자식 모듈을 하나씩 추가하는 방식으로 진행한다.
+PATH 대신 `TF_BINARY`에 Terraform 실행 파일 경로를 지정할 수도 있다. provider 다운로드에는 registry 접근이나 검증된 mirror가 필요하다. 스크립트는 fmt, 세 root의 backend 없는 init/validate, 13개 provider 모의 plan 테스트를 실행한다. 실제 AWS 자원 생성과 account plan/apply는 수행하지 않는다.
 
----
+현재 `.github/workflows` 기반 Terraform 배포 파이프라인은 미구현이다. 로컬 검증 통과를 실제 AWS 운영 완료로 해석하지 않는다. 엔진 지원·권한·네트워크·데이터 적재·rollout·백업 복원은 실제 환경에서 확인해야 한다.
 
-## 삭제 순서
+## 기존 환경 적용과 철거
 
-**정확히 역순이다.**
+main/prod-layers를 이미 apply했다면 통합 문서의 state 주소·SG·cluster_name 변경 내역을 먼저 확인한다. 실제 state를 보지 않고 자동 migration을 실행하지 않는다.
 
-```
-Gateway · HTTPRoute · Service 삭제  (컨트롤러가 ALB 를 회수한다)
-→ CloudFront VPC Origin 삭제
-→ eksctl delete cluster
-→ terraform destroy
-```
-
-ALB 가 살아 있는 채로 서브넷을 지우면 ENI 의존 때문에 **오래 매달린 뒤
-실패한다.**
-
----
-
-## 자주 빠뜨리는 것
-
-**서브넷 EKS 태그.** `eksctl` 에 기존 서브넷을 넘기면 **태그를 추가하지 않는다.**
-없으면 LB 컨트롤러가 서브넷을 못 찾고, **클러스터를 다 만든 뒤 Gateway 가 안 뜨는
-형태로** 드러난다.
-
-```
-private app  kubernetes.io/role/internal-elb = 1
-```
-
-public 서브넷이 없으므로 `kubernetes.io/role/elb` 태그도 없다.
-
-**IGW는 CloudFront VPC Origin 조건 때문에 필수다.** VPC에 부착만 하고
-Private Route Table에는 IGW를 향하는 인터넷 기본 경로를 만들지 않는다.
-따라서 Private Subnet의 외부 인터넷 통신에는 사용되지 않는다.
-
-**SG 순환 참조.** 클러스터 SG 는 `eksctl` 이, RDS SG 는 Terraform 이 만든다.
-Terraform 이 클러스터 SG ID 를 참조하면 순환이 생기므로 **소스를 private app
-서브넷 CIDR 로 준다.**
-
-**AWS Backup 대상 태그.** ArangoDB 의 EBS 볼륨은 PVC 가 동적으로 만들어 볼륨 ID 를
-Terraform 이 모른다. StorageClass 의 `tagSpecification` 과 AWS Backup selection
-조건이 **같은 태그**여야 한다. 어긋나면 백업 계획은 만들어지는데 대상이 0건이 되고,
-콘솔에서 초록으로 보이므로 **복원할 때까지 모른다.**
+철거는 VPC Origin이 ALB를 참조하는 상태에서 ALB를 먼저 삭제하지 않도록 순서를 잡는다. CloudFront distribution/VPC Origin을 먼저 해제하고, controller가 살아 있을 때 Gateway/ALB와 Karpenter NodeClaim을 정리한다. 클러스터에 의존하는 Terraform access/tag 자원도 클러스터 삭제 전에 정리한다. 데이터 보존·삭제 보호와 최종 snapshot 정책을 확인한 뒤 클러스터·기반 자원을 정리한다. 이 저장소의 검증 작업은 철거를 실행하지 않는다.

@@ -20,6 +20,19 @@ output "github_actions_terraform_role_arn" {
   value       = aws_iam_role.github_actions_terraform.arn
 }
 
+# bitcomputer-gitops의 chart.yml 워크플로가 role-to-assume 값으로 사용
+output "github_actions_gitops_role_arn" {
+  description = "ARN of the ECR push role for bitcomputer-gitops GitHub Actions"
+  value       = aws_iam_role.github_actions_gitops.arn
+}
+
+# bitcomputer-emr 의 ci.yml 이 role-to-assume 값으로 사용한다.
+# 앱 레포 GitHub variable `AWS_CI_ROLE_ARN` 에 이 값을 넣는다.
+output "github_actions_app_role_arn" {
+  description = "ARN of the ECR image push role for bitcomputer-emr GitHub Actions"
+  value       = aws_iam_role.github_actions_app.arn
+}
+
 output "ecr_repository_urls" {
   description = "ECR Repository 이름별 URL"
   value = {

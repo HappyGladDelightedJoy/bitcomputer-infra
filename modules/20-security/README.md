@@ -13,7 +13,7 @@ KMS              RDS 전용 고객 관리형 키와 Alias
 VPC Endpoint Security Group은 `15-vpc-endpoints`, GitHub Actions IAM Role은
 `00-bootstrap`에서 관리한다.
 
-ACM과 WAF는 이번 모듈에서 만들지 않는다.
+WAF와 선택적 ACM을 이 모듈에서 생성한다. root가 aws.us_east_1 provider alias를 전달한다.
 
 - CloudFront Viewer 인증서와 WAF는 `us-east-1`에서 생성한다.
 - CloudFront와 ALB 사이를 HTTPS로 전환할 경우 ALB 인증서는
@@ -26,6 +26,8 @@ ACM과 WAF는 이번 모듈에서 만들지 않는다.
 20-bastion-security.tf       Bastion SG
 30-bastion-iam.tf            Bastion Role · Instance Profile
 40-rds-kms.tf                RDS KMS Key · Alias
+50-waf.tf                    CloudFront WAF
+60-acm.tf                    선택적 CloudFront ACM
 variables.tf
 outputs.tf
 versions.tf
@@ -94,7 +96,7 @@ EKS Cluster는 Bastion이 아니라 GitHub Actions에서 생성한다.
 Bastion IAM Role은 EC2만 Assume할 수 있으며 다음 권한만 가진다.
 
 - `AmazonSSMManagedInstanceCore`
-- `emr-platform-prod-eks`에 대한 `eks:DescribeCluster`
+- `eks_cluster_name`으로 받은 클러스터에 대한 `eks:DescribeCluster`
 - `emr/*` Private ECR Repository 읽기
 - ECR 인증 토큰 조회
 
@@ -111,8 +113,7 @@ EKS 생성 후 Access Entry와 RBAC에서 별도로 연결한다.
 
 ## RDS KMS
 
-RDS 및 RDS가 관리하는 Master User Secret 암호화에 사용할 고객 관리형 KMS Key를
-만든다.
+RDS 스토리지 암호화에 사용할 고객 관리형 KMS Key를 만든다. 현재 data 모듈은 master secret용 고객 관리형 키를 별도로 지정하지 않는다.
 
 ```text
 Alias                alias/emr-platform-prod-rds
@@ -131,13 +132,10 @@ vpc_cidr
 private_app_subnet_cidrs
 vpc_endpoint_security_group_id
 eks_cluster_name
+domain_name (기본 빈 값: ACM 미생성)
 ```
 
-Production EKS Cluster 이름은 다음으로 고정한다.
-
-```text
-emr-platform-prod-eks
-```
+클러스터 이름은 prod root의 `cluster_name`에서 전달된다. 통합 prod 기본값은 `emr-platform-prod`이며, 기존 환경의 이름과 다르면 eksctl/GitOps 입력을 함께 확인한다.
 
 ## 모듈 출력
 
@@ -152,6 +150,9 @@ bastion_instance_profile_name
 rds_kms_key_id
 rds_kms_key_arn
 rds_kms_alias_name
+waf_web_acl_arn
+acm_certificate_arn
+acm_validation_records
 ```
 
 ## 구축 후 검증

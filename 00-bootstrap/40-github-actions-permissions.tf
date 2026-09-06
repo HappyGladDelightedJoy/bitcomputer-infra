@@ -2,24 +2,38 @@
 locals {
   github_actions_project_role_arns = [
     "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.project_name}-dev-*",
-    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.project_name}-prod-*"
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.project_name}-prod-*",
+    # eksctl 이 만드는 IRSA 역할·노드그룹 역할. CI 가 eksctl 을 돌리려면 필요하다.
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/eksctl-${var.project_name}-*"
   ]
 
   github_actions_project_policy_arns = [
     "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/${var.project_name}-dev-*",
-    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/${var.project_name}-prod-*"
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/${var.project_name}-prod-*",
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:policy/eksctl-${var.project_name}-*"
   ]
 
   github_actions_project_instance_profile_arns = [
     "arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/${var.project_name}-dev-*",
-    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/${var.project_name}-prod-*"
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/${var.project_name}-prod-*",
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:instance-profile/eksctl-${var.project_name}-*"
   ]
 
   # 프로젝트 Role에 연결할 수 있는 AWS 관리형 정책을 제한
   github_actions_approved_aws_policy_arns = [
     "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore",
     "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup",
-    "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores"
+    "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores",
+    # 45-karpenter 노드 역할 · eksctl 노드그룹 · 47-argocd · Container Insights
+    "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy",
+    "arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy",
+    "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly",
+    "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly",
+    "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy",
+    "arn:aws:iam::aws:policy/AmazonEBSCSIDriverPolicy",
+    "arn:aws:iam::aws:policy/service-role/AmazonEFSCSIDriverPolicy",
+    "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy",
+    "arn:aws:iam::aws:policy/AmazonEKSVPCResourceController"
   ]
 }
 
@@ -68,7 +82,12 @@ data "aws_iam_policy_document" "github_actions_project_iam" {
       "iam:UntagRole",
       "iam:UpdateAssumeRolePolicy",
       "iam:UpdateRole",
-      "iam:UpdateRoleDescription"
+      "iam:UpdateRoleDescription",
+      # 인라인 정책. 45-karpenter 컨트롤러 역할과 47-argocd 의 CodeConnections
+      # 정책이 aws_iam_role_policy(인라인)다 - 이게 없으면 CI 가 그 둘을 못 만든다.
+      "iam:PutRolePolicy",
+      "iam:GetRolePolicy",
+      "iam:DeleteRolePolicy"
     ]
 
     resources = local.github_actions_project_role_arns
@@ -149,9 +168,38 @@ data "aws_iam_policy_document" "github_actions_project_iam" {
       variable = "iam:PassedToService"
       values = [
         "backup.amazonaws.com",
-        "ec2.amazonaws.com"
+        "ec2.amazonaws.com",
+        # eksctl(클러스터·노드그룹 역할) 과 Argo CD capability 역할 전달
+        "eks.amazonaws.com",
+        "capabilities.eks.amazonaws.com"
       ]
     }
+  }
+
+  # eksctl `iam.withOIDC: true` 가 클러스터의 OIDC 공급자를 만든다. 계정당
+  # 공급자 URL 은 클러스터마다 다르므로 Resource 를 이름으로 좁히지 못한다.
+  statement {
+    sid    = "ManageEksOidcProvider"
+    effect = "Allow"
+
+    actions = [
+      "iam:CreateOpenIDConnectProvider",
+      "iam:DeleteOpenIDConnectProvider",
+      "iam:GetOpenIDConnectProvider",
+      "iam:TagOpenIDConnectProvider",
+      "iam:ListOpenIDConnectProviderTags"
+    ]
+
+    resources = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/oidc.eks.*"]
+  }
+
+  # EKS·ELB·Inspector 가 처음 쓰일 때 만드는 서비스 연결 역할. PowerUserAccess 에
+  # 없어 첫 apply 가 여기서 막힌다.
+  statement {
+    sid       = "CreateServiceLinkedRoles"
+    effect    = "Allow"
+    actions   = ["iam:CreateServiceLinkedRole"]
+    resources = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/*"]
   }
 }
 

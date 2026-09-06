@@ -1,60 +1,20 @@
 # 40-platform
 
-## 만드는 것
+main의 SSM 전용 Private Bastion과 prod-layers의 조건부 CloudFront·EKS 접근 설정을 통합했다.
 
-```
-10-bastion.tf           Bastion EC2, 인스턴스 프로파일 연결
-20-cloudfront.tf        CloudFront 배포와 VPC Origin (enable_cloudfront로 조건부 생성)
-30-waf-association.tf   자원 없음. WAF 연결 방식 설명
-```
+| 파일 | 구현 |
+|---|---|
+| 10-bastion.tf | AL2023, t3.medium, encrypted gp3 20GiB, public IP 없음, IMDSv2 |
+| 20-cloudfront.tf | enable_cloudfront 이후 ALB 조회·VPC Origin·distribution 생성 |
+| 30-waf-association.tf | WAF를 distribution.web_acl_id로 연결한다는 설명 |
+| 40-bastion-eks-access.tf | EKS 생성 후 Bastion 역할의 access entry/cluster policy 연결 |
 
-## 두 단계로 나뉜다
+`bastion_subnet_id`, `bastion_security_group_id`, `bastion_instance_profile_name`은 main의 인터페이스를 유지한다. `bastion_private_ip` 출력은 private IP이며 instance ID와 구분한다.
 
-**Bastion 은 먼저, CloudFront 는 맨 마지막이다.**
+Bastion user_data는 SSM Agent만 시작한다. kubectl/Helm/eksctl/git/jq 설치나 GitHub clone은 수행하지 않는다. NAT가 없으므로 도구와 manifest는 S3 bundle 등으로 반입하고 필요한 읽기 권한도 준비해야 한다. SSM 접속 성공이 도구 설치나 EKS 접근 권한을 보장하지 않는다.
 
-```
-10-network → 15-vpc-endpoints → 20-security
-→ 40-platform(Bastion) → 30-data
-→ eksctl EKS → 45-karpenter → ArgoCD → Gateway
-→ 40-platform(CloudFront)
-```
+`enable_bastion_cluster_access`는 EKS가 존재할 때 켠다. access entry와 함께 EKS cluster SG에 Bastion SG의 TCP/443 ingress를 연결한다. Kubernetes 권한과 네트워크 접근은 각각 필요하다. `enable_cloudfront`는 Gateway controller가 Internal ALB를 만든 뒤 `alb_arn`과 함께 켠다. 서로 독립된 게이트이므로 Bastion 접근을 먼저 준비할 수 있다.
 
-CloudFront Origin 에 ALB 가 필요한데 그것은 Gateway API 컨트롤러가 만든다.
-**한 번에 apply 하면 실패한다.**
+CloudFront는 Managed-CachingDisabled로 캐시를 끄고 AllViewer로 쿠키·헤더·쿼리스트링을 전달한다. 기본 HTTPS 도메인 또는 검증된 us-east-1 ACM 인증서를 사용한다. 현재 VPC Origin→ALB 구간은 HTTP다. WAF는 ALB가 아니라 CloudFront distribution에 연결한다.
 
-## Bastion
-
-```
-AMI             Amazon Linux 2023 최신 이미지(SSM Parameter 조회)
-Instance Type   t3.medium
-Root Volume     gp3 20GB, 암호화
-Subnet          Private App Subnet의 첫 번째 AZ
-Public IP       없음
-Ingress         없음
-접속 방식        SSM Session Manager
-IMDS            IMDSv2 강제
-```
-
-User Data는 SSM Agent를 활성화하고 시작하는 작업만 수행한다. NAT가 없으므로
-Kubernetes 운영 도구는 자동 설치하지 않고, 추후 Private S3를 통해 수동 설치한다.
-
-Bastion 에 접속한 사용자는 인스턴스 프로파일 권한을 그대로 쓴다. 그래서 IAM 은
-최소 권한으로 좁힌다.
-
-## CloudFront
-
-```
-진입점    /*        → VPC Origin → Private ALB
-WAF      us-east-1 스코프 CLOUDFRONT.  ALB 에는 붙이지 않는다
-쿠키      전달 필수.  인증이 쿠키 기반이다
-```
-
-**단일 오리진이라 CORS·SameSite 재설계가 필요 없다.** 프론트와 API 가 같은 도메인
-아래 있다. 프론트 이미지가 환경 무관한 것도 이 구조 덕분이다 — 갈라 두면 프론트를
-도메인마다 다시 빌드해야 한다.
-
-**gRPC 와 Lambda@Edge 오리진 트리거는 VPC Origin 에서 지원되지 않는다.** 둘 다
-우리와 무관하다.
-
-CloudFront는 기본적으로 비활성화한다. Private ALB가 생성된 뒤
-`enable_cloudfront = true`와 `alb_arn`을 전달해 생성한다.
+커스텀 domain_name을 사용하면 ACM DNS 검증을 먼저 완료해야 한다. Secret/환자 데이터가 캐시되거나 다른 사용자에게 노출되지 않는지 실제 로그인·업무 요청으로도 검증한다. 이 저장소의 mock test는 AWS cache policy ID와 단계별 생성 조건을 검사한다.

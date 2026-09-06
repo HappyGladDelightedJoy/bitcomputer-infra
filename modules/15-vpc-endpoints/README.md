@@ -1,49 +1,16 @@
 # 15-vpc-endpoints
 
-NAT Gateway가 없는 Private VPC에서 EKS, Karpenter, Bastion 및 애플리케이션이
-AWS 서비스에 접근할 수 있도록 VPC Endpoint를 생성한다.
+Private App/Data subnet에서 NAT 없이 AWS 서비스에 접근할 경로를 만든다. S3 Gateway Endpoint는 두 route table에 연결하며, Interface Endpoint는 Private App subnet 3개에 생성하고 private DNS를 켠다.
 
-## 만드는 것
+기본 Interface 서비스 14개는 bedrock-runtime, ec2, ec2messages, ecr.api, ecr.dkr, eks, elasticfilesystem, elasticloadbalancing, logs, secretsmanager, sqs, ssm, ssmmessages, sts다. `enable_cloudwatch_observability=true`일 때 monitoring을 추가한다.
 
-```text
-Endpoint Security Group   Private App Subnet CIDR의 HTTPS 443만 허용
-S3 Gateway Endpoint       App/Data Route Table에 연결
-Interface Endpoint x12    Private App Subnet 3개에 Endpoint ENI 생성
-```
+Endpoint SG는 private app CIDR의 TCP 443을 허용한다. Endpoint 경로와 IAM 권한은 별개이므로 호출자의 역할 권한도 필요하다.
 
-## Endpoint 목록
+- ECR API/DKR와 S3: private 노드의 이미지 인증·manifest·layer 수신.
+- SSM/ssmmessages: SSM Agent와 Session Manager 경로. ec2messages는 이전 에이전트 호환을 위해 prod-layers에서 유지한 endpoint다. 최신 Agent가 반드시 두 messaging endpoint를 모두 요구한다는 뜻은 아니다.
+- logs: VPC 내부 에이전트·앱의 CloudWatch Logs API 호출. 관리형 RDS/MQ 서비스가 로그를 내보내는 경로를 이 VPC Endpoint가 대신 구현하는 것은 아니다.
+- monitoring: 선택적으로 CloudWatch metric API를 쓰는 내부 에이전트 경로. 이 flag만으로 애드온이 설치되지는 않는다.
+- eks: EKS AWS API. Kubernetes API 서버의 private endpoint와는 구분한다.
+- elasticfilesystem: EFS CSI의 AWS API. 실제 파일 I/O는 EFS mount target의 NFS 2049 경로다.
 
-```text
-s3                       Gateway
-bedrock-runtime           Interface
-ec2                       Interface
-ecr.api                   Interface
-ecr.dkr                   Interface
-eks                       Interface
-elasticfilesystem         Interface
-elasticloadbalancing      Interface
-secretsmanager            Interface
-sqs                       Interface
-ssm                       Interface
-ssmmessages               Interface
-sts                       Interface
-```
-
-S3 Gateway Endpoint는 ECR Image Layer와 Bastion의 AL2023 패키지 및 도구 파일에
-사용한다.
-
-Interface Endpoint는 Private DNS를 활성화한다. ECR Image Manifest와 인증은
-`ecr.api`, Registry 통신은 `ecr.dkr`, 실제 Image Layer 다운로드는 S3 Gateway
-Endpoint를 사용한다.
-
-Karpenter는 `ec2`, `eks`, `ssm`, `sqs`, `sts`를 사용한다. Cluster Autoscaler를
-사용하지 않으므로 `autoscaling` Endpoint는 만들지 않는다.
-
-최신 SSM Agent는 `ssmmessages`를 우선 사용하므로 `ec2messages` Endpoint는 만들지
-않는다. CloudFormation과 IAM 프로비저닝은 VPC 외부의 GitHub Actions에서 실행한다.
-
-`bedrock-mantle`은 현재 ap-northeast-2에서 VPC Endpoint Service를 제공하지 않아
-생성하지 않는다. 향후 지원 리전으로 변경할 때 추가한다.
-
-Interface Endpoint는 Endpoint와 AZ 단위로 시간당 비용이 발생한다. 현재 구성은
-12개 서비스를 3개 AZ에 배치하므로 Endpoint ENI 36개가 생성된다.
+GitHub·일반 인터넷 registry 접근 경로는 제공하지 않는다. 이미지/차트·모델·도구의 사전 반입이 필요하다. 기본 14개 서비스를 3개 AZ에 배치하므로 Endpoint ENI는 42개이며, monitoring을 켜면 45개다. 배포 전 현재 리전의 지원 서비스와 비용을 확인한다.

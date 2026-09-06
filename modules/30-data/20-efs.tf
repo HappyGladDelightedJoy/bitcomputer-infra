@@ -1,0 +1,31 @@
+# 애플리케이션 원본 이미지 저장소 (ReadWriteMany)
+#
+# 여러 노드/AZ의 Spring과 flask-radiology가 original/·overlay/를 함께 읽고
+# 쓰도록 EFS(ReadWriteMany)를 사용한다. 단일 노드에 연결되는 EBS와 접근 범위가 다르다. 용량이 작아
+# (X-ray 원본 1장 46KB) 단가 차이는 이 규모에서 무의미하다.
+resource "aws_efs_file_system" "main" {
+  encrypted        = true
+  performance_mode = "generalPurpose"
+
+  # 트래픽이 예측 불가능한 소규모 워크로드라 처리량을 미리 프로비저닝하지 않고
+  # elastic으로 맡긴다.
+  throughput_mode = "elastic"
+
+  lifecycle_policy {
+    transition_to_ia = var.efs_transition_to_ia
+  }
+
+  tags = merge(var.common_tags, {
+    Name = "${var.name_prefix}-efs"
+  })
+}
+
+resource "aws_efs_mount_target" "main" {
+  # Subnet ID는 첫 apply 전에는 unknown이다. AZ 순서가 고정된 목록의 인덱스를
+  # 키로 사용해야 VPC와 EFS를 같은 최초 plan/apply에서 생성할 수 있다.
+  for_each = { for index, subnet_id in var.private_data_subnet_ids : tostring(index) => subnet_id }
+
+  file_system_id  = aws_efs_file_system.main.id
+  subnet_id       = each.value
+  security_groups = [var.efs_security_group_id]
+}

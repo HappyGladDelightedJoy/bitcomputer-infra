@@ -80,3 +80,15 @@ variable "common_tags" {
   type        = map(string)
   nullable    = false
 }
+
+variable "domain_name" {
+  description = <<-EOT
+    CloudFront에 붙일 커스텀 도메인. 빈 문자열이면 ACM 인증서를 만들지 않는다.
+
+    Route53에 검증 레코드를 자동 생성하지 않는다 — 이 계정이 도메인의 DNS를
+    관리한다는 보장이 없어서다. 필요하면 acm_validation_records 출력을 보고
+    DNS provider에 손으로 등록한다.
+  EOT
+  type        = string
+  default     = ""
+}

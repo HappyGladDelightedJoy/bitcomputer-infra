@@ -47,3 +47,24 @@ output "rds_kms_alias_name" {
   description = "RDS 전용 KMS Alias 이름"
   value       = aws_kms_alias.rds.name
 }
+
+output "waf_web_acl_arn" {
+  description = "CloudFront에 붙일 WebACL ARN (scope CLOUDFRONT)"
+  value       = aws_wafv2_web_acl.cloudfront.arn
+}
+
+output "acm_certificate_arn" {
+  description = "CloudFront용 ACM 인증서 ARN. domain_name이 비어 있으면 null"
+  value       = var.domain_name != "" ? aws_acm_certificate.cloudfront[0].arn : null
+}
+
+output "acm_validation_records" {
+  description = "ACM DNS 검증에 등록해야 할 CNAME 레코드 목록. domain_name이 비어 있으면 빈 목록"
+  value = var.domain_name != "" ? [
+    for option in aws_acm_certificate.cloudfront[0].domain_validation_options : {
+      name  = option.resource_record_name
+      type  = option.resource_record_type
+      value = option.resource_record_value
+    }
+  ] : []
+}
