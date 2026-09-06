@@ -49,8 +49,9 @@ def valid_outputs(environment='prod', stage='cluster'):
     return {k: {'sensitive': False, 'value': v, 'type': 'string'} for k, v in data.items()}
 
 
-def settings():
+def settings(environment='prod'):
     return {'llm_gateway_role_arn': f'arn:aws:iam::{ACCOUNT}:role/eksctl-llm-gateway',
+            'llm_gateway_role_binding': {'environment': environment, 'cluster_name': f'emr-platform-{environment}'},
             'identity_center': {'instance_arn': 'arn:aws:sso:::instance/ssoins-1234567890abcdef',
                                 'region': REGION, 'admin_id': '0488cdbc-60f1-70b2-fab9-81405b359c72',
                                 'admin_type': 'SSO_USER'}}
@@ -129,7 +130,7 @@ class HandoffTests(unittest.TestCase):
     def test_cluster_eksctl_subnets_identity_and_observability(self):
         values = valid_outputs('dev')
         values['deployment_contract']['value']['enable_cloudwatch_observability'] = True
-        render_handoff(values, context_for('dev'), self.out, settings=settings())
+        render_handoff(values, context_for('dev'), self.out, settings=settings('dev'))
         cfg = self.read(self.out / 'cluster-dev.yaml')
         self.assertEqual(cfg['metadata']['name'], 'emr-platform-dev')
         self.assertEqual(cfg['vpc']['subnets']['private'], {'ap-northeast-2a': {'id': 'subnet-a123'}, 'ap-northeast-2b': {'id': 'subnet-b123'}, 'ap-northeast-2c': {'id': 'subnet-c123'}})
@@ -146,7 +147,7 @@ class HandoffTests(unittest.TestCase):
     def test_dev_gitops_overlay_is_isolated_repeatable_and_consumed_by_helm(self):
         original_prod = (self.gitops / 'envs/prod/values.yaml').read_bytes()
         original_chart = (self.gitops / 'charts/bitcomputer/Chart.yaml').read_bytes()
-        self.render('dev', gitops_dir=self.gitops, settings=settings())
+        self.render('dev', gitops_dir=self.gitops, settings=settings('dev'))
         base = self.gitops / 'clusters/dev'
         self.assertEqual((self.gitops / 'envs/prod/values.yaml').read_bytes(), original_prod)
         self.assertEqual((self.gitops / 'charts/bitcomputer/Chart.yaml').read_bytes(), original_chart)
@@ -168,7 +169,7 @@ class HandoffTests(unittest.TestCase):
             self.assertNotIn('REPLACE', p.read_text(encoding='utf-8'))
             self.assertNotIn('emr-platform-prod', p.read_text(encoding='utf-8'))
         snapshot = {str(p.relative_to(self.gitops)): p.read_bytes() for p in self.gitops.rglob('*') if p.is_file()}
-        self.render('dev', gitops_dir=self.gitops, settings=settings())
+        self.render('dev', gitops_dir=self.gitops, settings=settings('dev'))
         self.assertEqual(snapshot, {str(p.relative_to(self.gitops)): p.read_bytes() for p in self.gitops.rglob('*') if p.is_file()})
         helm = os.environ.get('HELM_BIN') or shutil.which('helm')
         if helm:
@@ -210,6 +211,35 @@ class HandoffTests(unittest.TestCase):
         wrong = lambda _: json.dumps({'Stacks': [{'Outputs': [{'OutputKey': 'Role1', 'OutputValue': 'arn:aws:iam::999999999999:role/wrong'}]}]})
         self.assertEqual(resolve_role(context_for(), {}, wrong), {})
 
+    def test_configured_prod_role_cannot_be_resolved_or_rendered_for_dev(self):
+        configured = settings()
+        # The ARN itself need not contain a cluster/environment name.
+        configured['llm_gateway_role_binding'] = {'environment': 'prod', 'cluster_name': 'emr-platform-prod'}
+        with self.assertRaises(ValueError):
+            resolve_role(context_for('dev'), configured, lambda _: self.fail('foreign manual binding must fail before AWS'))
+        with self.assertRaises(ValueError):
+            render_handoff(valid_outputs('dev'), context_for('dev'), self.out, settings=configured)
+        unbound = {'llm_gateway_role_arn': configured['llm_gateway_role_arn']}
+        with self.assertRaises(ValueError):
+            render_handoff(valid_outputs('dev'), context_for('dev'), self.out, settings=unbound)
+
+    def test_dev_auto_role_fallback_is_bound_and_renders_after_prod_configuration(self):
+        prod = settings()
+        prod['llm_gateway_role_binding'] = {'environment': 'prod', 'cluster_name': 'emr-platform-prod'}
+        resolved_prod = resolve_role(context_for(), prod, lambda _: self.fail('configured matching role needs no lookup'))
+        self.assertEqual(resolved_prod['llm_gateway_role_arn'], prod['llm_gateway_role_arn'])
+        calls = []
+        def command(argv):
+            calls.append(argv)
+            return json.dumps({'Stacks': [{'Outputs': [{'OutputKey': 'Role1', 'OutputValue': f'arn:aws:iam::{ACCOUNT}:role/actual-dev-role'}]}]})
+        # A dev workflow loads its own settings; absent file selects an empty map.
+        resolved_dev = resolve_role(context_for('dev'), {}, command)
+        self.assertIn('eksctl-emr-platform-dev-addon-iamserviceaccount-bitcomputer-llm-gateway', calls[0])
+        self.assertEqual(resolved_dev['llm_gateway_role_binding'], {'environment': 'dev', 'cluster_name': 'emr-platform-dev'})
+        self.render('dev', settings=resolved_dev, gitops_dir=self.gitops)
+        values = self.read(self.gitops / 'envs/dev/values.yaml')
+        self.assertEqual(values['serviceAccounts']['llmGateway']['roleArn'], f'arn:aws:iam::{ACCOUNT}:role/actual-dev-role')
+
     def test_missing_identity_and_bad_settings_never_leak_template_identity(self):
         self.render()
         exported = ''.join(p.read_text(encoding='utf-8') for p in self.out.iterdir())
@@ -239,7 +269,7 @@ class HandoffTests(unittest.TestCase):
         destination.mkdir(parents=True)
         shutil.copyfile(self.gitops / 'argocd/root-app.yaml', destination / 'root-app.yaml')
         with self.assertRaisesRegex(ValueError, 'layout'):
-            self.render('dev', gitops_dir=self.gitops, settings=settings())
+            self.render('dev', gitops_dir=self.gitops, settings=settings('dev'))
 
     def test_unknown_infra_placeholder_is_rejected_but_app_image_tags_survive(self):
         path = self.gitops / 'envs/prod/values.yaml'
@@ -261,7 +291,7 @@ class HandoffTests(unittest.TestCase):
             self.render(gitops_dir=self.gitops, settings=settings())
 
     def test_published_environment_revisions_and_image_tags_are_preserved(self):
-        self.render('dev', gitops_dir=self.gitops, settings=settings())
+        self.render('dev', gitops_dir=self.gitops, settings=settings('dev'))
         app_path = self.gitops / 'clusters/dev/argocd/platform-bitcomputer.yaml'
         app = self.read(app_path)
         app['spec']['sources'][0]['targetRevision'] = '0.2.1'
@@ -271,7 +301,7 @@ class HandoffTests(unittest.TestCase):
         values['apps']['frontend']['image']['tag'] = 'sha-abcdef0'
         values['seed']['data']['image']['tag'] = 'sha-1234567'
         values_path.write_text(yaml.safe_dump(values), encoding='utf-8')
-        self.render('dev', gitops_dir=self.gitops, settings=settings())
+        self.render('dev', gitops_dir=self.gitops, settings=settings('dev'))
         self.assertEqual(self.read(app_path)['spec']['sources'][0]['targetRevision'], '0.2.1')
         self.assertEqual(self.read(values_path)['apps']['frontend']['image']['tag'], 'sha-abcdef0')
         self.assertEqual(self.read(values_path)['seed']['data']['image']['tag'], 'sha-1234567')

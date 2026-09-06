@@ -193,7 +193,8 @@ def resolve_role(context, settings, command=run):
     except (subprocess.CalledProcessError, OSError, ValueError, KeyError, TypeError):
         print('eksctl role lookup unavailable or mismatched; requirements.json will list the explicit manual role setting.')
         return settings
-    return {**settings, 'llm_gateway_role_arn': candidates[0]}
+    return {**settings, 'llm_gateway_role_arn': candidates[0],
+            'llm_gateway_role_binding': {key: context[key] for key in ('environment', 'cluster_name')}}
 
 
 def main(argv=None):

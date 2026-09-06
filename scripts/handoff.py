@@ -115,10 +115,15 @@ def validate(outputs, context):
 
 
 def validate_settings(settings, context):
-    ensure(isinstance(settings, dict) and set(settings) <= {'llm_gateway_role_arn', 'identity_center'}, 'Unknown handoff settings')
+    ensure(isinstance(settings, dict) and set(settings) <= {'llm_gateway_role_arn', 'llm_gateway_role_binding', 'identity_center'}, 'Unknown handoff settings')
     if 'llm_gateway_role_arn' in settings:
         ensure(present(settings['llm_gateway_role_arn']), 'Invalid llm gateway role setting')
         role_arn(settings['llm_gateway_role_arn'], context, 'llm gateway role')
+        expected = {key: context[key] for key in ('environment', 'cluster_name')}
+        ensure(settings.get('llm_gateway_role_binding') == expected,
+               'Supplied llm gateway role requires matching environment and cluster binding')
+    else:
+        ensure('llm_gateway_role_binding' not in settings, 'Role binding requires an explicit llm gateway role ARN')
     if 'identity_center' in settings:
         identity = settings['identity_center']
         ensure(isinstance(identity, dict) and set(identity) == {'instance_arn', 'region', 'admin_id', 'admin_type'}, 'Identity Center requires explicit instance/region/admin ID/type')
@@ -197,7 +202,7 @@ def render_handoff(outputs, context, out, settings=None, gitops_dir=None):
     if context['stage'] == 'foundation':
         actions['cluster_phase'] = 'Create the cluster using the generated eksctl config, then apply the cluster phase before generating the GitOps overlay.'
     if 'llm_gateway_role_arn' not in settings:
-        actions['llm_gateway_role'] = f'Read Outputs[OutputKey=Role1].OutputValue from CloudFormation stack eksctl-{context["cluster_name"]}-addon-iamserviceaccount-bitcomputer-llm-gateway and supply llm_gateway_role_arn; verify account.'
+        actions['llm_gateway_role'] = f'Read Outputs[OutputKey=Role1].OutputValue from CloudFormation stack eksctl-{context["cluster_name"]}-addon-iamserviceaccount-bitcomputer-llm-gateway and supply llm_gateway_role_arn plus llm_gateway_role_binding with environment={context["environment"]} and cluster_name={context["cluster_name"]}; verify account and cluster OIDC trust.'
     eligible = context['stage'] != 'foundation' and 'llm_gateway_role_arn' in settings
     if gitops_dir is None:
         actions['gitops_checkout'] = 'Supply an explicit disposable checkout of bitcomputer-gitops main; promote the reviewed chart layout first if absent.'

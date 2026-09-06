@@ -1,5 +1,9 @@
 {
   "llm_gateway_role_arn": "arn:aws:iam::REPLACE-account:role/REPLACE-eksctl-llm-gateway-role",
+  "llm_gateway_role_binding": {
+    "environment": "prod",
+    "cluster_name": "emr-platform-prod"
+  },
   "identity_center": {
     "instance_arn": "arn:aws:sso:::instance/REPLACE-instance",
     "region": "ap-northeast-2",

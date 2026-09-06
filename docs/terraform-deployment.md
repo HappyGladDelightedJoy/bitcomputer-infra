@@ -110,8 +110,15 @@ GitHub artifact `handoff-{environment}-{run_id}-{attempt}`는 다음 파일만 �
 `enable_cloudwatch_observability=true` output이면 eksctl observability addon과 system node
 CloudWatch policy를 함께 넣는다. false면 둘 다 추가하지 않는다. 기존 문서의 실제 사람
 Identity Center UUID를 복사하지 않는다. `deployment/handoff.json.example`을 참고하여
-`deployment/handoff.json`에 instance ARN/region/admin ID/type과 선택적 llm gateway role을
-명시하거나 CLI `--settings PATH`로 전달한다. 잘못되거나 REPLACE 값이면 실패한다.
+`deployment/handoff-prod.json` 또는 `deployment/handoff-dev.json`에 instance ARN/region/admin
+ID/type과 선택적 llm gateway role을 명시하거나 CLI `--settings PATH`로 전달한다.
+workflow는 선택한 환경의 파일만 읽으며 공용 `deployment/handoff.json`은 읽지 않는다.
+수동 `llm_gateway_role_arn`에는 `llm_gateway_role_binding`의 `environment`와 `cluster_name`을
+함께 적어야 한다. 예시의 prod 바인딩은 dev 파일에서 실제 dev 값으로 바꾼다. ARN 계정과
+바인딩이 현재 context와 다르거나 바인딩이 없으면 AWS 조회와 렌더링 전에 거부한다.
+역할 이름에서 환경을 추측하지 않으며 운영자가 실제 해당 클러스터 OIDC trust를 확인한다.
+환경 파일이나 수동 역할이 없으면 해당 클러스터의 CloudFormation lookup을 계속 사용한다.
+잘못되거나 REPLACE 값이면 실패한다.
 설정이 없으면 capability 파일을 만들지 않고 필요한 입력을 requirements에 남긴다.
 
 cluster 이후 workflow는 Kubernetes API에 접속하지 않고 다음 CloudFormation 출력만
@@ -136,7 +143,7 @@ GitOps overlay는 cluster apply와 llm 역할 확인 뒤에 준비한다.
 
 ```sh
 python scripts/handoff.py --outputs build/deploy/outputs.json \
-  --context build/deploy/context.json --settings deployment/handoff.json \
+  --context build/deploy/context.json --settings deployment/handoff-prod.json \
   --out build/handoff --gitops-dir PATH_TO_DISPOSABLE_GITOPS_MAIN
 ```
 
