@@ -100,3 +100,10 @@ variable "enable_karpenter" {
   default     = false
   nullable    = false
 }
+
+variable "enable_argocd_cluster_access" {
+  description = "Argo CD Capability 생성 후 클러스터 배포 권한을 연결할지 여부"
+  type        = bool
+  default     = false
+  nullable    = false
+}

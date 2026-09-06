@@ -25,3 +25,6 @@ enable_bastion_cluster_access = false
 
 # eksctl로 EKS와 IAM OIDC Provider를 생성한 뒤 true로 변경한다.
 enable_karpenter = false
+
+# Argo CD Capability 생성 후 true로 변경
+enable_argocd_cluster_access = false
