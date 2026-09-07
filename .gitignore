@@ -23,3 +23,6 @@ __pycache__/
 # 편집기
 .DS_Store
 *.swp
+
+# 로컬 워크트리와 세션 파일
+.claude/
