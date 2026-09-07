@@ -149,7 +149,10 @@ class Deployment:
         if declarations.is_file():
             names = set(re.findall(r'^variable\s+"([a-zA-Z0-9_]+)"',
                                    declarations.read_text(encoding='utf-8'), re.MULTILINE))
-            require(set(self.config).issubset(names), 'Unknown environment input')
+            # 루트 변수 이름은 eks_cluster_name 이다(main 통합 #22). 배포 계약과 이 스크립트는
+            # cluster_name 을 그대로 쓰고, Terraform 에 넘길 때만 이름을 바꾼다.
+            require(set(self.config) - {'cluster_name'} <= names and 'eks_cluster_name' in names,
+                    'Unknown environment input')
         for key in ('project_name', 'cluster_name'):
             require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', self.config[key]) is not None,
                     f'Invalid environment input: {key}')
@@ -278,11 +281,19 @@ class Deployment:
             require(re.fullmatch(r'[1-9]\d*', str(value)) is not None, 'Invalid saved plan selector')
         return f'pipeline/{self.environment}/{run_id}/{attempt}/'
 
+    def terraform_variables(self, variables):
+        # 배포 계약은 cluster_name 을 쓰고 루트 변수 이름은 eks_cluster_name 이다(#22).
+        # 이름을 바꾸는 곳은 여기 하나다 - plan 을 쓸 때와 검사할 때가 갈리면
+        # 저장된 plan 이 계약과 다르다는 오탐이 난다.
+        merged = {**self.config, **variables}
+        merged['eks_cluster_name'] = merged.pop('cluster_name')
+        return merged
+
     def inspect_plan(self, path, variables):
         decoded = json.loads(self.tf('show', '-json', str(path)))
         actual = decoded.get('variables', {})
         require(all(key in actual and actual[key].get('value') == value
-                    for key, value in {**self.config, **variables}.items()),
+                    for key, value in self.terraform_variables(variables).items()),
                 'Saved binary variables do not match the deployment configuration and stage')
         return review_actions(decoded)
 
@@ -293,7 +304,7 @@ class Deployment:
         self.check_account()
         prior = self.read_state()
         variables = self.readiness(stage, prior, alb_arn)
-        write_json(self.build / 'variables.tfvars.json', {**self.config, **variables})
+        write_json(self.build / 'variables.tfvars.json', self.terraform_variables(variables))
         self.init_backend()
         plan_path = self.build / 'plan.tfplan'
         self.tf('plan', '-input=false', '-lock-timeout=5m', '-no-color',
