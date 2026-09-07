@@ -77,9 +77,15 @@ Terraform은 리소스 참조를 기준으로 의존성을 계산한다.
 prod는 하나의 루트 State를 사용한다.
 모듈 번호는 State 경계가 아니라 코드 분류다.
 
-실제 `terraform.tfvars`, Backend 설정, State, 저장된 plan에는 환경 정보나
-민감한 값이 포함될 수 있으므로 Git에 추가하지 않는다.
+`environments/prod/terraform.tfvars`, `00-backend.tf`, State, 저장된 plan은
+Git에 추가하지 않는다(CI 배포 스크립트가 fresh checkout 을 요구한다).
 prod의 `.terraform.lock.hcl`은 버전 관리한다.
+
+prod 입력값 자체는 레포에 있다. CI 는 `deployment/prod.json` 을 읽고 단계
+플래그와 `alb_arn` 은 stage 가 만든다. 로컬에서 apply 하려면
+`deployment/prod.tfvars`(2026-09-07 실측, 플래그 포함) 를
+`environments/prod/terraform.tfvars` 로 복사하고, `00-backend.tf.example` 의
+`<ACCOUNT_ID>` 를 채워 `00-backend.tf` 로 둔다. 두 파일의 공통 값은 같아야 한다.
 
 ## Terraform이 직접 만들지 않는 것
 
