@@ -71,3 +71,8 @@ output "acm_validation_records" {
     ]
   ])
 }
+
+output "waf_log_group_name" {
+  description = "WAF 로그를 보내는 us-east-1 CloudWatch 로그 그룹 이름. 비활성 시 null"
+  value       = one(aws_cloudwatch_log_group.waf[*].name)
+}

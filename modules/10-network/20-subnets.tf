@@ -30,8 +30,9 @@ resource "aws_subnet" "private_app" {
     Name = "${var.name_prefix}-private-app-${each.key}"
 
     # AWS Load Balancer Controller가 Internal ALB를 생성할 Private Subnet으로 탐색할 수 있게 하는 역할 태그
-    "kubernetes.io/role/internal-elb" = "1"
-    "karpenter.sh/discovery"          = var.eks_cluster_name
+    "kubernetes.io/role/internal-elb"               = "1"
+    "karpenter.sh/discovery"                        = var.eks_cluster_name
+    "kubernetes.io/cluster/${var.eks_cluster_name}" = "shared"
   })
 }
 

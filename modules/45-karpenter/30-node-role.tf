@@ -27,12 +27,16 @@ resource "aws_iam_role" "karpenter_node" {
 }
 
 locals {
-  karpenter_node_managed_policy_names = var.enable_karpenter ? toset([
-    "AmazonEKSWorkerNodePolicy",
-    "AmazonEKS_CNI_Policy",
-    "AmazonEC2ContainerRegistryPullOnly",
-    "AmazonSSMManagedInstanceCore",
-  ]) : toset([])
+  karpenter_node_managed_policy_names = var.enable_karpenter ? setunion(
+    toset([
+      "AmazonEKSWorkerNodePolicy",
+      "AmazonEKS_CNI_Policy",
+      "AmazonEC2ContainerRegistryPullOnly",
+      "AmazonSSMManagedInstanceCore",
+    ]),
+    # Container Insights 에이전트가 노드 역할로 메트릭·로그를 쓴다.
+    var.enable_cloudwatch_observability ? toset(["CloudWatchAgentServerPolicy"]) : toset([]),
+  ) : toset([])
 }
 
 resource "aws_iam_role_policy_attachment" "karpenter_node" {

@@ -36,3 +36,13 @@ variable "common_tags" {
   type        = map(string)
   nullable    = false
 }
+
+variable "enable_cloudwatch_observability" {
+  description = <<-EOT
+    Container Insights 를 켤 때 true. Karpenter 노드 역할에 CloudWatchAgentServerPolicy
+    를 붙인다(에이전트 DaemonSet 이 노드 역할로 메트릭·로그를 쓴다). 기본 false.
+  EOT
+  type        = bool
+  default     = false
+  nullable    = false
+}

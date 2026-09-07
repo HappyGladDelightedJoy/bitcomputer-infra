@@ -1,0 +1,55 @@
+# EKS Capability for Argo CD. 클러스터가 ACTIVE 인 뒤에 적용한다.
+#
+#   eksctl create capability -f eksctl/argocd-capability.yaml
+#   eksctl get capability --cluster emr-platform-prod --name argocd    # ACTIVE 확인
+#
+# eksctl 0.215 이상이 필요하다. cluster-prod.yaml 과 파일을 나눈 이유는 적용
+# 시점이 다르기 때문이다 - 클러스터 생성 뒤, 그리고 아래 세 값이 준비된 뒤.
+#
+#   roleArn          테라폼 environments/prod output argocd_capability_role_arn
+#   idcInstanceArn   aws sso-admin list-instances --query 'Instances[0].InstanceArn'
+#   identities[].id  aws identitystore list-users --identity-store-id <IdentityStoreId>
+#
+# Identity Center 는 필수다 - 관리형 Argo CD 는 로컬 사용자를 지원하지 않는다.
+# 인스턴스가 없으면 먼저 만든다(계정 인스턴스로 충분, 무료).
+#
+# capability 가 만드는 것: AWS 컨트롤 플레인의 Argo CD, 클러스터의 CRD
+# (Application · ApplicationSet · AppProject), roleArn 에 대한 access entry
+# (Kubernetes 권한은 비어 있다 - 테라폼 47-argocd 의 enable_cluster_access 가 붙인다),
+# UI/API 엔드포인트(공개 URL, Identity Center 인증).
+#
+# UI 를 VPC 안에서만 열려면 com.amazonaws.ap-northeast-2.eks-capabilities
+# 인터페이스 엔드포인트를 만들고 networkConfiguration 을 켠다(주석 참고).
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: emr-platform-prod
+  region: ap-northeast-2
+
+capabilities:
+  - name: argocd
+    type: ARGOCD
+    roleArn: arn:aws:iam::987622176301:role/emr-platform-prod-argocd-capability
+    # RETAIN: capability 를 지워도 Application CR 과 그것이 배포한 자원은 남긴다.
+    # DELETE 로 두면 capability 삭제가 곧 전체 워크로드 삭제다.
+    deletePropagationPolicy: RETAIN
+    # networkConfiguration:
+    #   elasticNetworkInterfaces:
+    #     vpcEndpointId: vpce-REPLACE
+    configuration:
+      argocd:
+        # Application · AppProject 는 이 네임스페이스에만 둘 수 있다(관리형 제약).
+        # gitops 의 argocd/*.yaml 이 전부 namespace: argocd 다.
+        namespace: argocd
+        awsIdc:
+          idcInstanceArn: arn:aws:sso:::instance/ssoins-7230e547044c1a12
+          idcRegion: ap-northeast-2
+        rbacRoleMappings:
+          # 사용자 id 는 UUID 다(사용자 이름 아님). 조회:
+          #   aws identitystore list-users --identity-store-id d-9b675dd658 --region ap-northeast-2           #     --query 'Users[].[UserName,UserId]' --output table
+          # 인스턴스 ssoins-7230e547044c1a12 (조직 인스턴스, 2026-09-04 생성). 사용자는 아직 0명.
+          - role: ADMIN
+            identities:
+              - id: 0488cdbc-60f1-70b2-fab9-81405b359c72
+                type: SSO_USER

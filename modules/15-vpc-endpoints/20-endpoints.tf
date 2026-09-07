@@ -7,13 +7,15 @@ locals {
   interface_endpoint_services = toset([
     "bedrock-runtime",
     "ec2",
+    "ec2messages", # 이전 SSM Agent와의 호환을 위해 유지. 최신 Agent가 반드시 요구하는 것은 아니다.
     "ecr.api",
     "ecr.dkr",
-    "eks",
-    "elasticfilesystem",
+    "eks",               # bastion에서 `aws eks update-kubeconfig`로 클러스터 정보를 받을 때 사용
+    "elasticfilesystem", # EFS CSI 컨트롤러가 마운트 타깃 정보를 조회할 때 사용
     "elasticloadbalancing",
+    "logs", # VPC 내부 Fluent Bit·앱의 CloudWatch Logs API 호출 경로.
     "secretsmanager",
-    "sqs",
+    "sqs", # Karpenter 인터럽션 큐 폴링
     "ssm",
     "ssmmessages",
     "sts",
@@ -24,6 +26,14 @@ locals {
 
 # App/Data Route Table 양쪽에 연결
 # AWS가 관리하는 S3 Prefix List 경로가 각 Route Table에 추가되며 인터넷 기본 경로는 생성되지 않는다.
+
+locals {
+  # Container Insights 를 켤 때만 CloudWatch 메트릭 API 엔드포인트를 더한다.
+  interface_endpoint_services_effective = setunion(
+    local.interface_endpoint_services,
+    var.enable_cloudwatch_observability ? toset(["monitoring"]) : toset([]),
+  )
+}
 
 resource "aws_vpc_endpoint" "s3" {
   vpc_id            = var.vpc_id
@@ -45,7 +55,7 @@ resource "aws_vpc_endpoint" "s3" {
 # 각 Private App Subnet에 Endpoint ENI를 하나씩 생성해 3개 AZ에서 사용할 수 있게 한다.
 # Private DNS를 활성화하여 기존 AWS 서비스 도메인이 Endpoint 사설 IP로 해석되도록 한다.
 resource "aws_vpc_endpoint" "interface" {
-  for_each = local.interface_endpoint_services
+  for_each = local.interface_endpoint_services_effective
 
   vpc_id              = var.vpc_id
   service_name        = "com.amazonaws.${data.aws_region.current.region}.${each.value}"

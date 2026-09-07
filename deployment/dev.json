@@ -1,0 +1,38 @@
+{
+  "environment": "dev",
+  "region": "ap-northeast-2",
+  "cluster_name": "emr-platform-dev",
+  "vpc_cidr": "10.1.0.0/16",
+  "private_app_subnet_cidrs": [
+    "10.1.10.0/24",
+    "10.1.11.0/24",
+    "10.1.12.0/24"
+  ],
+  "private_data_subnet_cidrs": [
+    "10.1.20.0/24",
+    "10.1.21.0/24",
+    "10.1.22.0/24"
+  ],
+  "enable_app_s3_access": false,
+  "domain_name": "",
+  "enable_access_logs": true,
+  "enable_waf_logging": true,
+  "enable_data_alarms": false,
+  "data_alarm_actions": [],
+  "enable_cloudwatch_observability": false,
+  "existing_rds_log_types": [],
+  "mq_log_group_name": "",
+  "bastion_tools_bundle": null,
+  "workload_s3_access": {},
+  "rds_backup_retention_days": 7,
+  "backup_retention_days": 7,
+  "logs_expiration_days": 90,
+  "logs_ia_transition_days": 30,
+  "logs_glacier_transition_days": null,
+  "xray_noncurrent_expiration_days": 30,
+  "backup_selection_tag_key": "Backup",
+  "backup_selection_tag_value": "dev",
+  "rds_multi_az": false,
+  "redis_replicas": 0,
+  "mq_deployment_mode": "SINGLE_INSTANCE"
+}

@@ -27,3 +27,18 @@ output "cloudfront_vpc_origin_id" {
   description = "ALB용 CloudFront VPC Origin ID. 비활성 상태에서는 null"
   value       = one(aws_cloudfront_vpc_origin.alb[*].id)
 }
+
+output "bastion_tools_bucket" {
+  description = "인터넷이 있는 환경에서 도구 번들을 업로드할 S3 버킷"
+  value       = aws_s3_bucket.tools.bucket
+}
+
+output "bastion_tools_document" {
+  description = "SHA-256 검증 후 도구를 설치하는 SSM 문서 이름"
+  value       = aws_ssm_document.bastion_tools.name
+}
+
+output "cloudfront_log_delivery_id" {
+  description = "CloudFront v2 로그 전달 ID. 비활성 상태에서는 null"
+  value       = one(aws_cloudwatch_log_delivery.cloudfront[*].id)
+}

@@ -1,12 +1,50 @@
-# dev 환경 입력값. 이 파일을 terraform.tfvars 로 복사해 쓴다.
-#
-# **dev 는 prod 와 VPC 부터 분리된다.** 그만큼 클러스터·RDS·NAT 가 각각 하나씩
-# 더 들어 비용이 두 배다. RDS 를 단일 AZ 로 내리고 노드를 줄여 그 차이를 줄인다.
-
+# dev: 독립 VPC/state. NAT/인터넷 경로 없이 VPC Endpoint를 사용한다.
 environment = "dev"
-region      = "ap-northeast-2"
-
+region = "ap-northeast-2"
+eks_cluster_name = "emr-platform-dev"
 vpc_cidr = "10.1.0.0/16"
-
-private_app_subnet_cidrs  = ["10.1.10.0/24", "10.1.11.0/24", "10.1.12.0/24"]
+private_app_subnet_cidrs = ["10.1.10.0/24", "10.1.11.0/24", "10.1.12.0/24"]
 private_data_subnet_cidrs = ["10.1.20.0/24", "10.1.21.0/24", "10.1.22.0/24"]
+
+# 클러스터 생성 전에는 아래 값 모두 false. Argo CD는 capability ACTIVE 후, CloudFront는 ALB 생성 후 켠다.
+enable_karpenter = false
+enable_bastion_cluster_access = false
+enable_argocd_cluster_access = false
+enable_cloudfront = false
+enable_app_s3_access = false
+alb_arn = ""
+domain_name = ""
+
+# 수집 경로: RDS→CloudWatch, WAF→us-east-1 CloudWatch, CloudFront v2→S3.
+# ALB는 output의 속성을 GitOps LBC에 추가해야 수집이 시작된다.
+enable_access_logs = true
+enable_waf_logging = true
+enable_data_alarms = false
+data_alarm_actions = []
+enable_cloudwatch_observability = false
+
+# 새 RDS에는 빈 집합. 이미 자동 생성된 그룹이 있는 경우 해당 유형을 넣어 import한다.
+existing_rds_log_types = []
+# foundation apply 후 output mq_general_log_group의 값을 넣으면 import + retention 관리.
+mq_log_group_name = ""
+
+# 도구 번들을 bastion/ 아래 업로드한 후 { key = "bastion/tools-v1.tar.gz", sha256 = "64자리 실제 해시" } 입력.
+bastion_tools_bundle = null
+# 현재 차트는 X-ray 파일을 EFS/이미지에서 사용한다. S3 소비자가 생길 때만 SA 계약을 추가한다.
+workload_s3_access = {}
+
+# 기존 prod 보관 일수는 유지한다. data 브랜치의 장기 보관 정책은 문서의 profile 참고.
+rds_backup_retention_days = 7
+backup_retention_days = 7
+logs_expiration_days = 90
+logs_ia_transition_days = 30
+logs_glacier_transition_days = null
+xray_noncurrent_expiration_days = 30
+
+backup_selection_tag_key = "Backup"
+backup_selection_tag_value = "dev"
+
+# dev 비용을 줄이는 기본 구성. 삭제 보호는 공통 모듈에 유지한다.
+rds_multi_az = false
+redis_replicas = 0
+mq_deployment_mode = "SINGLE_INSTANCE"

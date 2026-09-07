@@ -75,6 +75,7 @@ resource "aws_cloudfront_distribution" "this" {
     # 관리형 정책 CachingDisabled. 오리진이 API·인증 기반 앱이라 CloudFront가
     # 캐시하면 사용자마다 다른 응답이 섞인다 - 정적 자산 캐시가 필요해지면
     # 그때 별도 behavior를 추가한다.
+    # https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html
     cache_policy_id = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
 
     # 관리형 정책 AllViewer. 쿠키·헤더·쿼리스트링을 전부 오리진에 전달한다 -

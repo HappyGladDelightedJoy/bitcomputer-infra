@@ -63,8 +63,12 @@ modules/
   40-platform/         Bastion · CloudFront/VPC Origin · 선택적 ALB 접근 규칙
   45-karpenter/        Karpenter 지원 AWS 리소스
   47-argocd/           AWS 관리형 Argo CD 지원 AWS 리소스
-  50-app/              애플리케이션 배포 역할 설명
+  50-app/              선택적 S3 소비자의 ServiceAccount별 IRSA
 eksctl/                EKS 및 Capability 관련 설정
+scripts/               AWS 없이 실행하는 정적 검증과 배포 스크립트
+deployment/            환경별 배포 계약(JSON)
+docs/                  설계·통합·배포 운영 문서
+.github/workflows/     infra.yml. PR 검증과 saved-plan 배포
 ```
 
 숫자 접두사는 Terraform 실행 순서가 아니다.
@@ -165,13 +169,19 @@ terraform -chdir=environments/prod plan -lock-timeout=5m
 
 ## 출력값
 
-`environments/prod/outputs.tf`에서 후속 구성에 필요한 값을 제공한다.
+`environments/prod/40-outputs.tf`에서 후속 구성에 필요한 값을 제공한다.
 
 - VPC와 Subnet ID
 - Bastion Instance ID·Private IP·Role ARN
 - 데이터 서비스 주소와 Secrets Manager ARN
 - Karpenter Role·Instance Profile·Queue
 - Argo CD Role·Connection·Repository URL
+- CloudFront·WAF·ACM 식별자와 로그 대상
+- GitOps에 옮겨 적을 IRSA·백업 태그·ALB 로그 속성
+- CI와 handoff가 읽는 `deployment_contract`
+
+출력 이름은 bitcomputer-gitops 계약을 기준으로 한다
+(`mq_amqps_endpoint`·`mq_secret_arn`·`logs_bucket`·`xray_bucket`).
 - CloudFront와 WAF 식별자
 
 ```bash
@@ -233,3 +243,81 @@ Amazon MQ 비밀번호는 생성 후 Secrets Manager에 저장하지만 Terrafor
 - `prevent_destroy`나 서비스 삭제 보호를 일괄 해제하지 않는다.
 
 구체적인 삭제 순서와 데이터 보존 조치는 실제 배포 상태를 기준으로 결정한다.
+
+## 리소스 소유권
+
+| 구성 | 생성·관리 주체 |
+|---|---|
+| VPC, Endpoint, SG/IAM/KMS, 데이터 서비스, Bastion, CloudFront | 이 저장소의 Terraform |
+| EKS, system 관리형 노드그룹, 기본 서비스 IRSA, 애드온 | 이 저장소의 eksctl 정의 |
+| 추가 S3 소비자 IRSA | `modules/50-app`. ServiceAccount·Pod 연결은 GitOps |
+| Managed Argo CD Capability | eksctl. Terraform은 역할·CodeConnections·접근 정책만 담당 |
+| Deployment, Service, Gateway, PVC, Karpenter NodePool | bitcomputer-gitops의 Argo CD/Helm |
+| Internal ALB, Listener, Target Group | GitOps Gateway를 처리하는 AWS Load Balancer Controller |
+| ArangoDB용 EBS, EFS Access Point | 각각의 CSI 드라이버가 StorageClass/PVC에 따라 생성 |
+
+PV/PVC는 Kubernetes의 저장소 연결 계층이다. PVC를 사용해도 실제 저장 장치인
+EBS/EFS는 필요하다. Terraform은 공유 EFS 파일시스템과 mount target을 만들고,
+개별 PVC와 PV는 GitOps/Kubernetes가 관리한다.
+
+## 최초 구축 순서
+
+| 단계 | 작업 |
+|---|---|
+| 0 | AWS 로그인 및 대상 계정 확인 |
+| 1 | 로컬에서 00-bootstrap apply, state 보관, 출력 역할 ARN을 GitHub variables에 등록 |
+| 2 | 인터넷이 있는 실행기에서 GitOps mirror-images.sh로 필요한 이미지·chart를 ECR에 반입 |
+| 3 | prod foundation apply: Karpenter·Bastion access·Argo CD access·CloudFront 모두 false |
+| 4 | VPC·Subnet 출력을 eksctl YAML에 반영하고 EKS·system nodes·IRSA·addons 생성 |
+| 5 | prod cluster apply: Karpenter와 Bastion access를 true로 변경 |
+| 6 | GitOps values에 runtime 출력 반영, 앱 secret 준비, 앱 이미지와 Helm chart 발행 |
+| 7 | CodeConnections 승인·Identity Center 확인 후 managed Argo CD Capability 생성 |
+| 8 | prod delivery apply: 기존 true 유지, Argo CD access=true. private 경로에서 cluster 등록·bootstrap 후 sync |
+| 9 | Gateway가 만든 Internal ALB 확인 후 prod edge apply: 기존 true 유지, CloudFront=true와 alb_arn 지정 |
+
+EKS·Capability·ALB의 준비 시점이 서로 다르므로 prod apply는 이 순서에서 4회다.
+최초 구축이 끝나면 매번 클러스터를 다시 만들지 않는다. 일반 앱 변경은
+image → GitOps → Argo CD로, 일반 인프라 변경은 기존 활성화 flag를 유지한
+plan/apply로 진행한다. 환경당 하나의 실행과 하나의 state lock을 사용하고,
+적용 단계마다 새 plan을 만들어 검토한 그 plan을 apply한다. 실행 중 apply를
+자동 취소하거나 `-target`으로 모듈 순서를 강제하지 않는다.
+
+`eksctl privateCluster`의 최초 생성은 인터넷이 있는 실행 영역에서 수행한다.
+이후 Kubernetes API는 private이므로 bootstrap 명령에는 Bastion/SSM 또는 내부
+runner가 필요하다. Bastion user_data는 SSM Agent만 시작한다. 도구 번들을
+업로드하고 `bastion_tools_bundle`의 key/SHA를 입력하면 SSM이 private S3 경로로
+설치한다.
+
+## 정적 검증과 배포 파이프라인
+
+Python 3.9+와 Terraform 1.16.x가 필요하다.
+
+```bash
+python scripts/validate.py
+```
+
+PATH 대신 `TF_BINARY`에 Terraform 실행 파일 경로를 지정할 수도 있다. 이 스크립트는
+fmt, 세 root(00-bootstrap·environments/prod·environments/dev)의 backend 없는
+init/validate, dev/prod의 provider 모의 plan 테스트를 실행한다. 실제 AWS 자원
+생성이나 계정 대상 plan/apply는 수행하지 않는다.
+
+`.github/workflows/infra.yml`은 main 대상 PR과 push에서 검증을 실행한다. 기본
+수동 실행도 검증까지만 한다. saved-plan 배포는 main 수동 실행, 명시적 operation과
+`AWS_OPERATIONS_ENABLED=true`가 필요하며 [배포 운영 절차](docs/terraform-deployment.md)를
+따른다. 환경별 배포 계약은 `deployment/*.json`에 있고 `scripts/deploy.py`와
+`scripts/deploy_contract.py`가 이를 읽는다.
+
+로컬 검증 통과를 실제 AWS 운영 완료로 해석하지 않는다. 엔진 지원·권한·네트워크·
+데이터 적재·rollout·백업 복원은 실제 환경에서 확인해야 한다.
+
+## 기존 환경 적용과 철거
+
+이미 apply한 환경이 있다면 통합 문서의 state 주소·SG·클러스터 이름 변경 내역을
+먼저 확인한다. 실제 state를 보지 않고 자동 migration을 실행하지 않는다. 이미
+존재하는 RDS/MQ 로그 그룹은 `35-log-imports.tf`의 import 입력으로 인수한다.
+
+철거는 VPC Origin이 ALB를 참조하는 상태에서 ALB를 먼저 삭제하지 않도록 순서를
+잡는다. CloudFront distribution과 VPC Origin을 먼저 해제하고, controller가 살아
+있을 때 Gateway/ALB와 Karpenter NodeClaim을 정리한다. 클러스터에 의존하는
+Terraform access/tag 자원도 클러스터 삭제 전에 정리한다. 데이터 보존·삭제 보호와
+최종 snapshot 정책을 확인한 뒤 클러스터와 기반 자원을 정리한다.
