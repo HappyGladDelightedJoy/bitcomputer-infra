@@ -33,13 +33,20 @@ resource "aws_eks_access_entry" "bastion" {
   tags = var.common_tags
 }
 
-# 모든 Namespace의 워크로드 조회 권한을 부여
-resource "aws_eks_access_policy_association" "bastion_view" {
+# Bastion 은 gitops bootstrap/*(cluster secret · AppProject · root Application)을
+# kubectl apply 하는 유일한 경로다. View 로는 안 되고 ClusterAdmin 이 필요하다
+# (decision.md "Bastion 역할에 EKS access entry (ClusterAdmin)").
+moved {
+  from = aws_eks_access_policy_association.bastion_view
+  to   = aws_eks_access_policy_association.bastion_admin
+}
+
+resource "aws_eks_access_policy_association" "bastion_admin" {
   count = var.enable_bastion_cluster_access ? 1 : 0
 
   cluster_name  = aws_eks_access_entry.bastion[0].cluster_name
   principal_arn = aws_eks_access_entry.bastion[0].principal_arn
-  policy_arn    = "arn:${data.aws_partition.current.partition}:eks::aws:cluster-access-policy/AmazonEKSViewPolicy"
+  policy_arn    = "arn:${data.aws_partition.current.partition}:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
 
   access_scope {
     type = "cluster"

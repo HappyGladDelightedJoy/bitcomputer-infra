@@ -115,7 +115,7 @@ EKS 생성 후 활성화하면 다음을 구성한다.
 - 기존 EKS Cluster 정보 조회
 - Cluster SG에 Bastion SG로부터 TCP 443 ingress 허용
 - Bastion Role의 EKS Access Entry
-- 클러스터 범위의 `AmazonEKSViewPolicy` 연결
+- 클러스터 범위의 `AmazonEKSClusterAdminPolicy` 연결(gitops bootstrap 을 kubectl apply 하려면 쓰기 권한이 필요)
 
 이는 읽기 접근을 위한 구성이다.
 Cluster Admin이나 Helm 설치 권한을 제공하지 않는다.
