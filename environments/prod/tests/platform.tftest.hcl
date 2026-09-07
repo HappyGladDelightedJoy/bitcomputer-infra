@@ -12,7 +12,13 @@ mock_provider "aws" {
     }
   }
   mock_data "aws_lb" {
-    defaults = { dns_name = "internal-emr-test.ap-northeast-2.elb.amazonaws.com" }
+    # main 의 40-platform 은 VPC Origin 대상이 internal ALB 인지 postcondition 으로
+    # 검사한다. mock 기본값은 무작위 문자열이라 두 필드를 명시해야 통과한다.
+    defaults = {
+      dns_name           = "internal-emr-test.ap-northeast-2.elb.amazonaws.com"
+      internal           = true
+      load_balancer_type = "application"
+    }
   }
   mock_data "aws_eks_cluster" {
     defaults = { vpc_config = [{ cluster_security_group_id = "sg-22222222" }] }

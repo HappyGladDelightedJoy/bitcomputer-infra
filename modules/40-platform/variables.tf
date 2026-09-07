@@ -146,7 +146,7 @@ variable "bastion_tools_bundle" {
 
   validation {
     condition = var.bastion_tools_bundle == null ? true : (
-      can(regex("^bastion/[a-zA-Z0-9._/-]+\.tar\.gz$", var.bastion_tools_bundle.key)) &&
+      can(regex("^bastion/[a-zA-Z0-9._/-]+\\.tar\\.gz$", var.bastion_tools_bundle.key)) &&
       !strcontains(var.bastion_tools_bundle.key, "..") &&
       can(regex("^[a-f0-9]{64}$", var.bastion_tools_bundle.sha256))
     )
