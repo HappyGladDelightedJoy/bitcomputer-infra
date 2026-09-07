@@ -82,6 +82,8 @@ data "aws_iam_policy_document" "github_actions_app_ecr" {
       "ecr:PutImage",
       "ecr:UploadLayerPart",
       "ecr:BatchGetImage",
+      # 같은 sha 태그를 재사용할 때 기존 이미지를 내려받아 다시 스캔한다.
+      "ecr:GetDownloadUrlForLayer",
       "ecr:DescribeImages",
       # 앱 CI 가 스캔 뒤 같은 이미지를 sha 태그로 조회한다. 태그 이동
       # (batch-delete-image)은 주지 않는다 — IMMUTABLE 저장소에서 태그를
