@@ -141,7 +141,7 @@ addons:
 managedNodeGroups:
   - name: system
     instanceType: t3.medium
-    desiredCapacity: 1
+    desiredCapacity: 2
     minSize: 1
     maxSize: 2
     volumeSize: 30
