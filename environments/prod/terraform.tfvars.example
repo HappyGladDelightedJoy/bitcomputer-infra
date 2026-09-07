@@ -1,41 +1,63 @@
-# prod 환경 입력값. 이 파일을 terraform.tfvars 로 복사해 쓴다.
-#
-# 비밀은 여기 넣지 않는다. RDS 비밀번호는 `manage_master_user_password = true`
-# 로 RDS 가 만들어 Secrets Manager 에 넣고, 애플리케이션은 External Secrets
-# Operator 로 받는다.
-
+# prod: 독립 VPC/state. NAT/인터넷 경로 없이 VPC Endpoint를 사용한다.
 environment = "prod"
-region      = "ap-northeast-2"
-eks_cluster_name = "emr-platform-prod-eks"
-
+region = "ap-northeast-2"
+eks_cluster_name = "emr-platform-prod"
 vpc_cidr = "10.0.0.0/16"
-
-# AZ 순서(a·b·c)와 같은 순서다.
-private_app_subnet_cidrs  = ["10.0.10.0/24", "10.0.11.0/24", "10.0.12.0/24"]
+private_app_subnet_cidrs = ["10.0.10.0/24", "10.0.11.0/24", "10.0.12.0/24"]
 private_data_subnet_cidrs = ["10.0.20.0/24", "10.0.21.0/24", "10.0.22.0/24"]
 
-# 10.0.0.0/24 ~ 10.0.9.0/24는 향후 네트워크 확장을 위해 비워 둔다.
-# 현재 설계에서는 Public Subnet과 NAT Gateway를 만들지 않는다.
+# 클러스터 생성 전에는 아래 값 모두 false. Argo CD는 capability ACTIVE 후, CloudFront는 ALB 생성 후 켠다.
+enable_karpenter = false
+enable_bastion_cluster_access = false
+enable_argocd_cluster_access = false
+enable_cloudfront = false
+enable_app_s3_access = false
+alb_arn = ""
+domain_name = ""
 
+# 수집 경로: RDS→CloudWatch, WAF→us-east-1 CloudWatch, CloudFront v2→S3.
+# ALB는 output의 속성을 GitOps LBC에 추가해야 수집이 시작된다.
+enable_access_logs = true
+enable_waf_logging = true
+enable_data_alarms = false
+data_alarm_actions = []
+enable_cloudwatch_observability = false
+
+# 새 RDS에는 빈 집합. 이미 자동 생성된 그룹이 있는 경우 해당 유형을 넣어 import한다.
+existing_rds_log_types = []
+# foundation apply 후 output mq_general_log_group의 값을 넣으면 import + retention 관리.
+mq_log_group_name = ""
+
+# 도구 번들을 bastion/ 아래 업로드한 후 { key = "bastion/tools-v1.tar.gz", sha256 = "64자리 실제 해시" } 입력.
+bastion_tools_bundle = null
+# 현재 차트는 X-ray 파일을 EFS/이미지에서 사용한다. S3 소비자가 생길 때만 SA 계약을 추가한다.
+workload_s3_access = {}
+
+# 기존 prod 보관 일수는 유지한다. data 브랜치의 장기 보관 정책은 문서의 profile 참고.
+rds_backup_retention_days = 7
+backup_retention_days = 7
+logs_expiration_days = 90
+logs_ia_transition_days = 30
+logs_glacier_transition_days = null
+xray_noncurrent_expiration_days = 30
+
+backup_selection_tag_key = "Backup"
+backup_selection_tag_value = "true"
+
+# Main's explicit MySQL patch/family profile. Availability and upgrade effects
+# must be reviewed in the target region before any live plan/apply.
+# Omit these to preserve the established engine default (8.4).
 rds_engine_version         = "8.4.11"
 rds_parameter_group_family = "mysql8.4"
 
-# eksctl로 EKS를 생성한 뒤 true로 변경
-enable_bastion_cluster_access = false
-
-# eksctl로 EKS와 IAM OIDC Provider를 생성한 뒤 true로 변경한다.
-enable_karpenter = false
-
-# Argo CD Capability 생성 후 true로 변경
-enable_argocd_cluster_access = false
-
-# Private ALB와 접근 규칙을 준비한 뒤 활성화한다.
-enable_cloudfront = false
-alb_arn           = ""
-
-manage_alb_ingress     = false
+# CloudFront에서 ALB로 들어오는 인바운드 규칙을 Terraform이 관리할지 여부.
+manage_alb_ingress    = false
 alb_security_group_id = ""
 
-# 커스텀 도메인을 사용하는 경우 설정한다.
+# 커스텀 도메인을 사용하는 경우 설정한다. 지정하면 20-security가 새 인증서를
+# 요청하지 않고 이 ARN을 그대로 CloudFront에 전달한다.
 acm_certificate_arn = null
-domain_name         = ""
+
+# Existing deployments keep emr_admin and the AWS-managed password-secret key.
+# New deployments may explicitly set rds_master_username and
+# rds_master_user_secret_kms_key_id after reviewing application and KMS access.

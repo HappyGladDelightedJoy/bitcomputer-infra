@@ -1,0 +1,297 @@
+mock_provider "aws" {
+  mock_data "aws_caller_identity" { defaults = { account_id = "123456789012" } }
+  mock_data "aws_partition" { defaults = { partition = "aws", dns_suffix = "amazonaws.com" } }
+  mock_data "aws_region" { defaults = { name = "ap-northeast-2", region = "ap-northeast-2" } }
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+}
+mock_provider "random" {}
+
+variables {
+  name_prefix                   = "emr-test"
+  common_tags                   = { Environment = "test" }
+  vpc_id                        = "vpc-0123456789abcdef0"
+  private_data_subnet_ids       = ["subnet-11111111", "subnet-22222222", "subnet-33333333"]
+  rds_security_group_id         = "sg-11111111"
+  elasticache_security_group_id = "sg-22222222"
+  amazonmq_security_group_id    = "sg-33333333"
+  efs_security_group_id         = "sg-44444444"
+  rds_kms_key_arn               = "arn:aws:kms:ap-northeast-2:123456789012:key/11111111-1111-1111-1111-111111111111"
+}
+
+run "each_data_service_receives_its_own_security_group" {
+  command = plan
+  module { source = "../../modules/30-data" }
+
+  assert {
+    condition = (
+      aws_db_instance.main.vpc_security_group_ids == toset(["sg-11111111"]) &&
+      aws_elasticache_replication_group.main.security_group_ids == toset(["sg-22222222"]) &&
+      aws_mq_broker.main.security_groups == toset(["sg-33333333"]) &&
+      alltrue([for target in aws_efs_mount_target.main : target.security_groups == toset(["sg-44444444"])])
+    )
+    error_message = "RDS, Redis, MQ and EFS must not accidentally share one service's security group."
+  }
+  assert {
+    condition = (
+      length(aws_efs_mount_target.main) == 3 &&
+      aws_efs_mount_target.main["0"].subnet_id == "subnet-11111111" &&
+      aws_efs_mount_target.main["1"].subnet_id == "subnet-22222222" &&
+      aws_efs_mount_target.main["2"].subnet_id == "subnet-33333333"
+    )
+    error_message = "Each data subnet must have its own EFS mount target."
+  }
+  assert {
+    condition     = contains([for p in aws_db_parameter_group.main.parameter : "${p.name}=${p.value}"], "log_output=FILE")
+    error_message = "RDS slow queries must be written to FILE so CloudWatch can export them."
+  }
+  assert {
+    condition     = anytrue([for p in aws_efs_file_system.main.lifecycle_policy : p.transition_to_primary_storage_class == "AFTER_1_ACCESS"])
+    error_message = "An accessed IA file must return to EFS Standard."
+  }
+  assert {
+    condition     = length(aws_backup_selection.main.selection_tag) == 0
+    error_message = "Explicit RDS/EFS targets must not be mixed with the EBS tag selection."
+  }
+}
+
+
+run "data_branch_retention_profile_and_backup_selection_are_connected" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    rds_allocated_storage           = 40
+    rds_max_allocated_storage       = 200
+    rds_log_retention_days          = 60
+    rds_backup_window               = "16:00-17:00"
+    logs_expiration_days            = 365
+    logs_glacier_transition_days    = 90
+    xray_noncurrent_expiration_days = 90
+    backup_retention_days           = 30
+    backup_schedule                 = "cron(0 4 * * ? *)"
+    backup_start_window             = 120
+    backup_completion_window        = 240
+    backup_selection_tag_value      = "dev"
+    enable_data_alarms              = true
+    data_alarm_actions              = ["arn:aws:sns:ap-northeast-2:123456789012:ops"]
+  }
+  assert {
+    condition = (
+      aws_db_instance.main.allocated_storage == 40 &&
+      aws_db_instance.main.max_allocated_storage == 200 &&
+      aws_db_instance.main.backup_window == "16:00-17:00" &&
+      alltrue([for group in aws_cloudwatch_log_group.rds : group.retention_in_days == 60]) &&
+      aws_s3_bucket_versioning.logs.versioning_configuration[0].status == "Enabled" &&
+      one(aws_s3_bucket_lifecycle_configuration.logs.rule).expiration[0].days == 365 &&
+      anytrue([for t in one(aws_s3_bucket_lifecycle_configuration.logs.rule).transition : t.storage_class == "GLACIER_IR" && t.days == 90]) &&
+      one(aws_s3_bucket_lifecycle_configuration.xray.rule).noncurrent_version_expiration[0].noncurrent_days == 90 &&
+      length(one(aws_s3_bucket_lifecycle_configuration.xray.rule).expiration) == 0
+    )
+    error_message = "The extended data policy must change resource settings while keeping current X-ray objects."
+  }
+  assert {
+    condition = (
+      one(aws_backup_plan.main.rule).schedule == "cron(0 4 * * ? *)" &&
+      one(aws_backup_plan.main.rule).start_window == 120 &&
+      one(aws_backup_plan.main.rule).completion_window == 240 &&
+      one(aws_backup_plan.main.rule).lifecycle[0].delete_after == 30 &&
+      toset(aws_backup_selection.ebs.resources) == toset(["arn:aws:ec2:ap-northeast-2:123456789012:volume/*"]) &&
+      anytrue([for c in one(aws_backup_selection.ebs.condition).string_equals : c.key == "aws:ResourceTag/Backup" && c.value == "dev"]) &&
+      aws_iam_role.restore.name != aws_iam_role.backup.name &&
+      length(aws_cloudwatch_metric_alarm.rds) == 2 &&
+      alltrue([for alarm in aws_cloudwatch_metric_alarm.rds : alarm.alarm_actions == toset(["arn:aws:sns:ap-northeast-2:123456789012:ops"])])
+    )
+    error_message = "Backup must select only tagged volumes and connect schedule, retention, restore role and alarm targets."
+  }
+}
+
+run "mq_retention_targets_the_existing_broker_log_group" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    mq_log_group_name     = "/aws/amazonmq/broker/b-11111111-1111-1111-1111-111111111111/general"
+    mq_log_retention_days = 60
+  }
+  override_resource {
+    target          = aws_mq_broker.main
+    override_during = plan
+    values = {
+      id        = "b-11111111-1111-1111-1111-111111111111"
+      instances = [{ endpoints = ["amqps://mq.example:5671"], console_url = "https://mq.example" }]
+    }
+  }
+  assert {
+    condition = (
+      aws_cloudwatch_log_group.mq_general[0].name == var.mq_log_group_name &&
+      aws_cloudwatch_log_group.mq_general[0].retention_in_days == 60 &&
+      aws_cloudwatch_log_group.mq_general[0].skip_destroy
+    )
+    error_message = "Retain service ownership of MQ log creation/deletion while managing imported group retention."
+  }
+}
+
+run "log_retention_cannot_expire_before_glacier_minimum_storage" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    logs_glacier_transition_days = 90
+    logs_expiration_days         = 100
+  }
+  expect_failures = [var.logs_expiration_days]
+}
+
+run "main_reconciliation_preserves_deployed_identity_and_defaults" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  assert {
+    condition = (
+      aws_db_subnet_group.main.name == "emr-test-rds" &&
+      aws_db_parameter_group.main.name == "emr-test-rds-mysql84" &&
+      aws_db_parameter_group.main.family == "mysql8.4" &&
+      aws_db_instance.main.engine_version == "8.4" &&
+      aws_db_instance.main.username == "emr_admin" &&
+      aws_db_instance.main.db_name == "bitcomputer" &&
+      var.rds_master_user_secret_kms_key_id == null &&
+      aws_elasticache_subnet_group.main.name == "emr-test-redis" &&
+      aws_elasticache_replication_group.main.num_cache_clusters == 2 &&
+      !aws_elasticache_replication_group.main.transit_encryption_enabled &&
+      aws_mq_broker.main.broker_name == "emr-test-mq" &&
+      aws_backup_vault.main.name == "emr-test" &&
+      aws_backup_plan.main.name == "emr-test-backup-plan" &&
+      aws_iam_role.backup.name == "emr-test-backup" &&
+      one(aws_backup_plan.main.rule).lifecycle[0].delete_after == 7 &&
+      one(aws_s3_bucket_lifecycle_configuration.logs.rule).expiration[0].days == 90 &&
+      one(aws_s3_bucket_lifecycle_configuration.xray.rule).noncurrent_version_expiration[0].noncurrent_days == 30
+    )
+    error_message = "Merging main must preserve the selected branch's names, encryption, topology and retention defaults."
+  }
+}
+
+run "main_explicit_database_and_efs_interfaces_are_connected" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    vpc_id                            = null
+    rds_engine_version                = "8.4.11"
+    rds_parameter_group_family        = "mysql8.4"
+    rds_db_name                       = "integration"
+    rds_master_username               = "admin"
+    rds_master_user_secret_kms_key_id = "arn:aws:kms:ap-northeast-2:123456789012:key/22222222-2222-2222-2222-222222222222"
+    efs_performance_mode              = "maxIO"
+    efs_throughput_mode               = "bursting"
+  }
+  assert {
+    condition = (
+      aws_db_instance.main.engine_version == "8.4.11" &&
+      aws_db_parameter_group.main.family == "mysql8.4" &&
+      aws_db_instance.main.db_name == "integration" &&
+      aws_db_instance.main.username == "admin" &&
+      aws_db_instance.main.kms_key_id == var.rds_kms_key_arn &&
+      aws_db_instance.main.master_user_secret_kms_key_id == var.rds_master_user_secret_kms_key_id &&
+      aws_efs_file_system.main.performance_mode == "maxIO" &&
+      aws_efs_file_system.main.throughput_mode == "bursting" &&
+      aws_elasticache_replication_group.main.auto_minor_version_upgrade &&
+      !aws_elasticache_replication_group.main.apply_immediately
+    )
+    error_message = "Main's compatible inputs must configure resources without a required legacy VPC input."
+  }
+}
+
+run "main_output_aliases_preserve_existing_consumer_shapes" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  override_resource {
+    target          = aws_db_instance.main
+    override_during = plan
+    values = {
+      endpoint           = "db.example:3306"
+      master_user_secret = [{ secret_arn = "arn:aws:secretsmanager:ap-northeast-2:123456789012:secret:rds-example-ABCDEF", kms_key_id = "example", secret_status = "active" }]
+    }
+  }
+  override_resource {
+    target          = aws_efs_file_system.main
+    override_during = plan
+    values          = { dns_name = "fs-example.efs.ap-northeast-2.amazonaws.com" }
+  }
+  override_resource {
+    target          = aws_s3_bucket.logs
+    override_during = plan
+    values          = { arn = "arn:aws:s3:::emr-test-logs-123456789012", bucket_domain_name = "emr-test-logs-123456789012.s3.amazonaws.com" }
+  }
+  override_resource {
+    target          = aws_s3_bucket.xray
+    override_during = plan
+    values          = { arn = "arn:aws:s3:::emr-test-xray-123456789012" }
+  }
+  override_resource {
+    target          = aws_elasticache_replication_group.main
+    override_during = plan
+    values          = { id = "emr-test-redis" }
+  }
+  override_resource {
+    target          = aws_mq_broker.main
+    override_during = plan
+    values          = { instances = [{ endpoints = ["amqps://mq.example:5671"], console_url = "https://mq.example" }] }
+  }
+  override_resource {
+    target          = aws_secretsmanager_secret.mq
+    override_during = plan
+    values          = { arn = "arn:aws:secretsmanager:ap-northeast-2:123456789012:secret:emr-test-mq-ABCDEF" }
+  }
+  override_resource {
+    target          = aws_backup_plan.main
+    override_during = plan
+    values          = { arn = "arn:aws:backup:ap-northeast-2:123456789012:backup-plan:test-plan" }
+  }
+  assert {
+    condition = (
+      output.rds_endpoint == "db.example:3306" &&
+      output.rds_db_name == "bitcomputer" &&
+      output.rds_kms_key_arn == var.rds_kms_key_arn &&
+      output.efs_dns_name == "fs-example.efs.ap-northeast-2.amazonaws.com" &&
+      output.s3_logs_bucket_id == output.logs_bucket &&
+      output.s3_logs_bucket_arn == output.logs_bucket_arn &&
+      output.s3_logs_bucket_domain_name == "emr-test-logs-123456789012.s3.amazonaws.com" &&
+      output.s3_xray_bucket_id == output.xray_bucket &&
+      output.s3_xray_bucket_arn == output.xray_bucket_arn &&
+      output.redis_replication_group_id == "emr-test-redis" &&
+      output.mq_amqp_endpoints[0][0] == "amqps://mq.example:5671" &&
+      output.mq_amqps_endpoint == "mq.example" &&
+      output.mq_master_secret_arn == output.mq_secret_arn &&
+      output.backup_plan_arn == "arn:aws:backup:ap-northeast-2:123456789012:backup-plan:test-plan"
+    )
+    error_message = "New main aliases must preserve meanings and nested MQ endpoint lists without changing established handoff outputs."
+  }
+}
+
+run "engine_family_mismatch_is_rejected" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    rds_engine_version         = "8.4.11"
+    rds_parameter_group_family = "mysql8.0"
+  }
+  expect_failures = [var.rds_parameter_group_family]
+}
+
+run "rabbitmq_42_rejects_incompatible_instance_family" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables { mq_instance_type = "mq.t3.micro" }
+  expect_failures = [var.mq_instance_type]
+}
+
+run "efs_rejects_provisioned_mode_without_throughput_configuration" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables { efs_throughput_mode = "provisioned" }
+  expect_failures = [var.efs_throughput_mode]
+}
+
+run "efs_maxio_rejects_elastic_throughput" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables { efs_performance_mode = "maxIO" }
+  expect_failures = [var.efs_performance_mode]
+}

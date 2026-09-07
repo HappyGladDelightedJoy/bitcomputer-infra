@@ -7,10 +7,10 @@ terraform {
       version = ">= 6.24.0, < 7.0.0"
     }
 
-    # MQ 비밀번호 생성에 사용
+    # AmazonMQ 비밀번호를 코드에 평문으로 두지 않기 위해 random_password로 생성한다.
     random = {
       source  = "hashicorp/random"
-      version = ">= 3.6.0, < 4.0.0"
+      version = "~> 3.6"
     }
   }
 }

@@ -106,3 +106,17 @@ variable "domain_name" {
     error_message = "domain_name 앞뒤에 공백을 포함할 수 없다."
   }
 }
+
+variable "enable_waf_logging" {
+  description = "WAF 요청 로그를 us-east-1 CloudWatch Logs로 전달할지 여부"
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "waf_log_retention_days" {
+  description = "WAF 로그 그룹 보관 일수"
+  type        = number
+  default     = 30
+  nullable    = false
+}

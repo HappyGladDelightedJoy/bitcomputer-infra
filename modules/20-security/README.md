@@ -161,10 +161,13 @@ vpc_endpoint_security_group_id
 eks_cluster_name
 enable_bastion_cluster_access
 enable_cloudfront_waf
+enable_waf_logging
+waf_log_retention_days
 domain_name
 ```
 
-prod의 기본 EKS Cluster 이름은 `emr-platform-prod-eks`다.
+prod의 기본 EKS Cluster 이름은 `emr-platform-prod`다. eksctl/cluster-prod.yaml의
+metadata.name과 같아야 한다.
 
 호출하는 루트 모듈에서 기본 AWS Provider와 `aws.us_east_1` 별칭을 전달한다.
 
@@ -184,6 +187,7 @@ rds_kms_alias_name
 waf_web_acl_arn
 acm_certificate_arn
 acm_validation_records
+waf_log_group_name
 ```
 
 WAF가 비활성화돼 있으면 `waf_web_acl_arn`은 null이다.
@@ -197,3 +201,14 @@ WAF가 비활성화돼 있으면 `waf_web_acl_arn`은 null이다.
 - KMS 자동 회전과 삭제 보호 구성을 확인한다.
 - EKS 접근 활성화 시 대상 Cluster와 Role이 정확해야 한다.
 - WAF 활성화 시 Provider와 Scope가 정확해야 한다.
+
+## WAF 로그
+
+`70-waf-logging.tf`는 us-east-1 CloudWatch 로그 그룹과 WAF 로그 전달을 연결한다.
+`enable_waf_logging`의 기본값은 `true`이며 WAF가 활성화된 경우에만 만들어진다.
+보관 기간은 `waf_log_retention_days`(기본 30일)를 따르고 Authorization 헤더,
+Cookie 헤더, query string을 가린다. 이는 로그 redaction이며 WAF sampled request
+설정과는 별개다.
+
+Bastion의 도구 S3 객체 읽기 정책은 버킷을 소유한 `40-platform`에서 해당 Role에
+연결한다.

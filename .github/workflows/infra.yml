@@ -1,0 +1,491 @@
+name: Infra CI and operations
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - main
+      - feat/dev-layers
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Operation to run against reviewed main
+        required: true
+        type: choice
+        default: validate
+        options:
+          - validate
+          - plan
+          - apply
+          - export
+          - create-cluster
+          - create-capability
+      confirm_commit:
+        description: Full 40-character main commit SHA (required for apply/create operations)
+        required: false
+        type: string
+
+      environment:
+        description: Isolated Terraform environment
+        required: true
+        type: choice
+        options: [dev, prod]
+        default: dev
+      stage:
+        description: 'Plan only: foundation, cluster, delivery, edge; blank for apply/export'
+        required: false
+        type: string
+        default: ''
+      alb_arn:
+        description: Edge plan only; blank retains the existing edge ALB
+        type: string
+        default: ''
+      plan_run_id:
+        description: Apply only; successful plan workflow run ID
+        type: string
+        default: ''
+      plan_run_attempt:
+        description: Apply only; exact successful plan run attempt
+        type: string
+        default: ''
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: infra-${{ github.event_name == 'workflow_dispatch' && inputs.environment || github.ref }}
+  cancel-in-progress: false
+
+env:
+  TF_VERSION: 1.16.0
+  TF_IN_AUTOMATION: "true"
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-northeast-2' }}
+  EKS_CLUSTER_NAME: emr-platform-dev
+  EKSCTL_VERSION: 0.220.0
+
+jobs:
+  validate:
+    name: Terraform schema and mock plans
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'validate')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Validate existing roots and offline stage contracts
+        run: python3 scripts/validate.py
+
+      - name: Install pinned YAML dependency for offline handoff rendering
+        run: python3 -m pip install -r requirements-ci.txt
+
+      - uses: azure/setup-helm@v4.3.1
+        with:
+          version: v3.19.0
+
+      - name: Test deployment and handoff orchestration offline
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Record execution scope
+        run: echo 'Terraform fmt/schema/mock tests and offline deployment/handoff tests executed. AWS plan/apply/cluster creation NOT RUN.' >> "$GITHUB_STEP_SUMMARY"
+
+  manual-guard:
+    if: github.event_name == 'workflow_dispatch' && inputs.operation != 'validate'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require enabled main and confirm mutations
+        id: cloud-guard
+        env:
+          AWS_OPERATIONS_ENABLED: ${{ vars.AWS_OPERATIONS_ENABLED }}
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+          OPERATION: ${{ inputs.operation }}
+          CONFIRM_COMMIT: ${{ inputs.confirm_commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$AWS_OPERATIONS_ENABLED" == true ]] || { echo "AWS operations are disabled." >&2; exit 1; }
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "Manual infrastructure operations must run from refs/heads/main; got $GITHUB_REF." >&2
+            exit 1
+          fi
+
+          if [[ "$OPERATION" == create-* && "$DEPLOY_ENVIRONMENT" != dev ]]; then
+            echo "Cluster/capability automation supports explicit dev only." >&2; exit 1
+          fi
+          if [[ "$OPERATION" == apply || "$OPERATION" == create-* ]]; then
+            if [[ ! "$CONFIRM_COMMIT" =~ ^[0-9a-fA-F]{40}$ ]]; then
+              echo "Enter the full 40-character commit SHA in confirm_commit for mutating operations." >&2
+              exit 1
+            fi
+            if [[ "${CONFIRM_COMMIT,,}" != "${GITHUB_SHA,,}" ]]; then
+              echo "confirm_commit does not match the checked-out main commit $GITHUB_SHA." >&2
+              exit 1
+            fi
+          fi
+
+  deploy:
+    # Keep main-only OIDC trust; no GitHub Environment changes the subject claim.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AWS_OPERATIONS_ENABLED == 'true' && (inputs.operation == 'plan' || inputs.operation == 'apply' || inputs.operation == 'export')
+    needs: manual-guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_STATE_REGION: ${{ vars.TF_STATE_REGION }}
+      GH_TOKEN: ${{ github.token }}
+      DEPLOY_ACTION: ${{ inputs.operation }}
+      DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+      DEPLOY_STAGE: ${{ inputs.stage }}
+      DEPLOY_ALB_ARN: ${{ inputs.alb_arn }}
+      PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+      PLAN_RUN_ATTEMPT: ${{ inputs.plan_run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate main, configuration and dispatch inputs before AWS credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$AWS_ROLE_ARN" == "arn:aws:iam::$AWS_ACCOUNT_ID:role/"* ]]
+          case "$DEPLOY_ACTION" in
+            plan)
+              python3 scripts/deploy.py plan --check-only --environment "$DEPLOY_ENVIRONMENT" \
+                --stage "$DEPLOY_STAGE" --alb-arn "$DEPLOY_ALB_ARN" \
+                --plan-run-id "$PLAN_RUN_ID" --plan-run-attempt "$PLAN_RUN_ATTEMPT"
+              ;;
+            apply)
+              [[ -z "$DEPLOY_STAGE" ]]
+              python3 scripts/deploy.py apply --check-only --environment "$DEPLOY_ENVIRONMENT" \
+                --alb-arn "$DEPLOY_ALB_ARN" --plan-run-id "$PLAN_RUN_ID" --plan-run-attempt "$PLAN_RUN_ATTEMPT"
+              ;;
+            export)
+              [[ -z "$DEPLOY_STAGE" ]]
+              python3 scripts/deploy.py export --check-only --environment "$DEPLOY_ENVIRONMENT" \
+                --alb-arn "$DEPLOY_ALB_ARN" --plan-run-id "$PLAN_RUN_ID" --plan-run-attempt "$PLAN_RUN_ATTEMPT"
+              ;;
+            *) exit 1 ;;
+          esac
+      - name: Reject a superseded main revision before AWS credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          [[ "$current" =~ ^[0-9a-f]{40}$ && "$current" == "$GITHUB_SHA" ]] || {
+            echo '::error::Main moved; create a new plan from the current reviewed revision.'; exit 1;
+          }
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.16.0
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.TF_STATE_REGION }}
+          role-session-name: terraform-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Create private saved plan
+        if: inputs.operation == 'plan'
+        run: |
+          python3 scripts/deploy.py plan --environment "$DEPLOY_ENVIRONMENT" \
+            --stage "$DEPLOY_STAGE" --alb-arn "$DEPLOY_ALB_ARN"
+      - name: Verify and apply the selected saved plan
+        if: inputs.operation == 'apply'
+        run: |
+          python3 scripts/deploy.py apply --environment "$DEPLOY_ENVIRONMENT" \
+            --plan-run-id "$PLAN_RUN_ID" --plan-run-attempt "$PLAN_RUN_ATTEMPT"
+      - name: Export current state without plan or apply
+        if: inputs.operation == 'export'
+        run: python3 scripts/deploy.py export --environment "$DEPLOY_ENVIRONMENT"
+      - name: Install pinned handoff dependency
+        if: inputs.operation != 'plan'
+        run: python3 -m pip install -r requirements-ci.txt
+      - name: Resolve optional eksctl role using CloudFormation only
+        if: inputs.operation != 'plan'
+        run: |
+          python3 scripts/handoff_gitops.py resolve-role --context build/deploy/context.json \
+            --settings "deployment/handoff-${DEPLOY_ENVIRONMENT}.json" --out build/deploy/handoff-settings.json
+      - name: Render whitelisted handoff for human review
+        id: handoff
+        if: inputs.operation != 'plan'
+        run: |
+          python3 scripts/handoff.py --outputs build/deploy/outputs.json --context build/deploy/context.json \
+            --settings build/deploy/handoff-settings.json --out build/handoff
+      - name: Upload only whitelisted nonsecret handoff files
+        if: always() && steps.handoff.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: handoff-${{ inputs.environment }}-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            build/handoff/outputs.json
+            build/handoff/provenance.json
+            build/handoff/requirements.json
+            build/handoff/values-infra.yaml
+            build/handoff/cluster-${{ inputs.environment }}.yaml
+            build/handoff/argocd-capability.yaml
+      # Never upload build/deploy, state, plans, raw output, or the GitOps checkout.
+
+  mutate:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AWS_OPERATIONS_ENABLED == 'true' && (inputs.operation == 'create-cluster' || inputs.operation == 'create-capability')
+    needs: manual-guard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out confirmed source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Check required AWS configuration
+        env:
+          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+          OPERATION: ${{ inputs.operation }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$AWS_ROLE_ARN" =~ ^arn:aws:iam::[0-9]{12}:role/.+ ]] || { echo "Repository variable AWS_ROLE_ARN must be a concrete role ARN." >&2; exit 1; }
+          if [[ "$AWS_REGION" != "ap-northeast-2" ]]; then
+            echo "The dev configs use ap-northeast-2; AWS_REGION is $AWS_REGION." >&2
+            exit 1
+          fi
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: infra-${{ inputs.operation }}-${{ github.run_id }}
+
+      - name: Install verified eksctl
+        if: inputs.operation == 'create-cluster' || inputs.operation == 'create-capability'
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/eksctl_Linux_amd64.tar.gz"
+          checksums="$RUNNER_TEMP/eksctl_checksums.txt"
+          base_url="https://github.com/eksctl-io/eksctl/releases/download/v${EKSCTL_VERSION}"
+          curl --fail --silent --show-error --location "$base_url/eksctl_Linux_amd64.tar.gz" --output "$archive"
+          curl --fail --silent --show-error --location "$base_url/eksctl_checksums.txt" --output "$checksums"
+          expected=$(awk '$2 == "eksctl_Linux_amd64.tar.gz" { print $1 }' "$checksums")
+          [[ "$expected" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "Official checksum entry for eksctl_Linux_amd64.tar.gz is missing." >&2; exit 1; }
+          actual=$(sha256sum "$archive" | awk '{ print $1 }')
+          [[ "${actual,,}" == "${expected,,}" ]] || { echo "eksctl checksum verification failed." >&2; exit 1; }
+          mkdir -p "$RUNNER_TEMP/eksctl-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/eksctl-bin" eksctl
+          chmod 0755 "$RUNNER_TEMP/eksctl-bin/eksctl"
+          echo "$RUNNER_TEMP/eksctl-bin" >> "$GITHUB_PATH"
+
+      - name: Validate cluster configuration
+        if: inputs.operation == 'create-cluster'
+        env:
+          CONFIG_FILE: eksctl/cluster-dev.yaml
+        shell: bash
+        run: |
+          set -euo pipefail
+          ruby <<'RUBY'
+          require "yaml"
+          path = ENV.fetch("CONFIG_FILE")
+          config = YAML.safe_load(File.read(path), permitted_classes: [], aliases: false)
+          abort "parsed cluster configuration still contains REPLACE markers; fill the Terraform VPC and subnet outputs first" if config.to_s.include?("REPLACE")
+          expected_name = ENV.fetch("EKS_CLUSTER_NAME")
+          expected_region = ENV.fetch("AWS_REGION")
+          abort "cluster metadata.name must be #{expected_name}" unless config.dig("metadata", "name") == expected_name
+          abort "cluster metadata.region must be #{expected_region}" unless config.dig("metadata", "region") == expected_region
+          abort "privateCluster.enabled must remain true" unless config.dig("privateCluster", "enabled") == true
+          abort "privateCluster.skipEndpointCreation must remain true" unless config.dig("privateCluster", "skipEndpointCreation") == true
+          subnets = config.dig("vpc", "subnets", "private")
+          abort "exactly three private subnets are required" unless subnets.is_a?(Hash) && subnets.length == 3
+          RUBY
+          eksctl version
+          eksctl create cluster --config-file "$CONFIG_FILE" --dry-run >/dev/null
+
+      - name: Check cluster state
+        if: inputs.operation == 'create-cluster'
+        id: cluster-state
+        shell: bash
+        run: |
+          set -euo pipefail
+          error_file="$RUNNER_TEMP/describe-cluster.err"
+          set +e
+          status=$(aws eks describe-cluster --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION" \
+            --query 'cluster.status' --output text 2>"$error_file")
+          describe_status=$?
+          set -e
+          if (( describe_status == 0 )); then
+            if [[ "$status" == "ACTIVE" ]]; then
+              echo "Cluster $EKS_CLUSTER_NAME is already ACTIVE; create-cluster is a no-op."
+              echo "create=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "Cluster $EKS_CLUSTER_NAME already exists with status $status; refusing to report success or create over it." >&2
+              exit 1
+            fi
+          elif grep -q 'ResourceNotFoundException' "$error_file"; then
+            echo "create=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Unable to determine whether cluster $EKS_CLUSTER_NAME exists." >&2
+            exit 1
+          fi
+
+      - name: Create cluster from the existing config
+        if: inputs.operation == 'create-cluster' && steps.cluster-state.outputs.create == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest_branch_sha=$(gh api -H 'Accept: application/vnd.github+json' \
+            "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')
+          if [[ ! "$latest_branch_sha" =~ ^[0-9a-fA-F]{40}$ || "${latest_branch_sha,,}" != "${GITHUB_SHA,,}" ]]; then
+            echo "main moved after this protected run was queued. Refusing to create from obsolete commit $GITHUB_SHA; latest main is ${latest_branch_sha:-unknown}." >&2
+            exit 1
+          fi
+          eksctl create cluster --config-file eksctl/cluster-dev.yaml
+          aws eks wait cluster-active --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+          status=$(aws eks describe-cluster --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION" \
+            --query 'cluster.status' --output text)
+          [[ "$status" == "ACTIVE" ]] || { echo "Cluster creation returned but status is $status." >&2; exit 1; }
+
+      - name: Validate capability configuration
+        if: inputs.operation == 'create-capability'
+        env:
+          CONFIG_FILE: eksctl/argocd-capability-dev.yaml
+        shell: bash
+        run: |
+          set -euo pipefail
+          ruby <<'RUBY'
+          require "yaml"
+          path = ENV.fetch("CONFIG_FILE")
+          config = YAML.safe_load(File.read(path), permitted_classes: [], aliases: false)
+          abort "parsed capability configuration still contains REPLACE markers; fill every enabled prerequisite first" if config.to_s.include?("REPLACE")
+          abort "capability metadata.name is wrong" unless config.dig("metadata", "name") == ENV.fetch("EKS_CLUSTER_NAME")
+          abort "capability metadata.region is wrong" unless config.dig("metadata", "region") == ENV.fetch("AWS_REGION")
+          capability = config.fetch("capabilities", []).first
+          abort "exactly one capability is required" unless config.fetch("capabilities", []).length == 1
+          abort "capability name must be argocd" unless capability["name"] == "argocd"
+          abort "capability type must be ARGOCD" unless capability["type"] == "ARGOCD"
+          abort "deletePropagationPolicy must remain RETAIN" unless capability["deletePropagationPolicy"] == "RETAIN"
+          abort "roleArn must be a concrete IAM role ARN" unless capability["roleArn"].to_s.match?(%r{\Aarn:[^:]+:iam::\d{12}:role/.+\z})
+          aws_idc = capability.dig("configuration", "argocd", "awsIdc") || {}
+          abort "idcInstanceArn must be a concrete Identity Center instance ARN" unless aws_idc["idcInstanceArn"].to_s.match?(%r{\Aarn:aws:sso:::instance/ssoins-[a-zA-Z0-9]+\z})
+          abort "idcRegion must be a concrete AWS region" unless aws_idc["idcRegion"].to_s.match?(%r{\A[a-z]{2}(?:-[a-z0-9]+)+-\d\z})
+          mappings = capability.dig("configuration", "argocd", "rbacRoleMappings") || []
+          identities = mappings.flat_map { |mapping| mapping.fetch("identities", []) }
+          abort "at least one concrete Identity Center identity is required" if identities.empty?
+          identities.each do |identity|
+            abort "identity type must be SSO_USER or SSO_GROUP" unless %w[SSO_USER SSO_GROUP].include?(identity["type"])
+            abort "identity id must be a UUID with an optional 10-hex-character prefix" unless identity["id"].to_s.match?(%r{\A(?:[0-9a-fA-F]{10}-)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z})
+          end
+          lines = [aws_idc["idcInstanceArn"], aws_idc["idcRegion"], *identities.map { |i| "#{i.fetch('type')}\t#{i.fetch('id')}" }]
+          File.write(ENV.fetch("RUNNER_TEMP") + "/capability-prereqs.txt", lines.join("\n") + "\n")
+          RUBY
+          eksctl version
+          eksctl create capability --help >/dev/null
+
+      - name: Check cluster, CodeConnections, Identity Center, and capability state
+        if: inputs.operation == 'create-capability'
+        id: capability-state
+        shell: bash
+        run: |
+          set -euo pipefail
+          cluster_status=$(aws eks describe-cluster --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION" \
+            --query 'cluster.status' --output text)
+          [[ "$cluster_status" == "ACTIVE" ]] || {
+            echo "Cluster $EKS_CLUSTER_NAME must be ACTIVE; current status is $cluster_status." >&2
+            exit 1
+          }
+
+          error_file="$RUNNER_TEMP/describe-capability.err"
+          set +e
+          status=$(aws eks describe-capability --cluster-name "$EKS_CLUSTER_NAME" --capability-name argocd \
+            --region "$AWS_REGION" --query 'capability.status' --output text 2>"$error_file")
+          describe_status=$?
+          set -e
+          if (( describe_status == 0 )); then
+            if [[ "$status" == "ACTIVE" ]]; then
+              echo "Capability argocd is already ACTIVE; create-capability is a no-op."
+              echo "create=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Capability argocd already exists with status $status; refusing to report success or create over it." >&2
+            exit 1
+          elif ! grep -q 'ResourceNotFoundException' "$error_file"; then
+            echo "Unable to determine whether capability argocd exists." >&2
+            exit 1
+          fi
+
+          connection_status=$(aws codeconnections list-connections --provider-type-filter GitHub --region "$AWS_REGION" \
+            --query "Connections[?ConnectionName=='emr-platform-dev-github'].ConnectionStatus" --output text)
+          [[ "$connection_status" == "AVAILABLE" ]] || {
+            echo "CodeConnections emr-platform-dev-github must be approved in the console and AVAILABLE; current status is ${connection_status:-missing}." >&2
+            exit 1
+          }
+
+          prereqs="$RUNNER_TEMP/capability-prereqs.txt"
+          idc_instance_arn=$(sed -n '1p' "$prereqs")
+          idc_region=$(sed -n '2p' "$prereqs")
+          identity_store_id=$(aws sso-admin list-instances --region "$idc_region" \
+            --query "Instances[?InstanceArn=='$idc_instance_arn'].IdentityStoreId | [0]" --output text)
+          [[ -n "$identity_store_id" && "$identity_store_id" != "None" ]] || {
+            echo "Configured Identity Center instance was not found in $idc_region." >&2
+            exit 1
+          }
+          tail -n +3 "$prereqs" | while IFS=$'\t' read -r identity_type identity_id; do
+            if [[ "$identity_type" == "SSO_USER" ]]; then
+              aws identitystore describe-user --identity-store-id "$identity_store_id" --user-id "$identity_id" --region "$idc_region" >/dev/null
+            else
+              aws identitystore describe-group --identity-store-id "$identity_store_id" --group-id "$identity_id" --region "$idc_region" >/dev/null
+            fi
+          done
+          echo "create=true" >> "$GITHUB_OUTPUT"
+
+      - name: Create Argo CD capability from the existing config
+        if: inputs.operation == 'create-capability' && steps.capability-state.outputs.create == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          latest_branch_sha=$(gh api -H 'Accept: application/vnd.github+json' \
+            "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')
+          if [[ ! "$latest_branch_sha" =~ ^[0-9a-fA-F]{40}$ || "${latest_branch_sha,,}" != "${GITHUB_SHA,,}" ]]; then
+            echo "main moved after this protected run was queued. Refusing to create from obsolete commit $GITHUB_SHA; latest main is ${latest_branch_sha:-unknown}." >&2
+            exit 1
+          fi
+          eksctl create capability --config-file eksctl/argocd-capability-dev.yaml
+          for attempt in {1..60}; do
+            status=$(aws eks describe-capability --cluster-name "$EKS_CLUSTER_NAME" --capability-name argocd \
+              --region "$AWS_REGION" --query 'capability.status' --output text)
+            if [[ "$status" == "ACTIVE" ]]; then
+              echo "Capability argocd is ACTIVE."
+              exit 0
+            fi
+            if [[ "$status" != "CREATING" && "$status" != "UPDATING" ]]; then
+              echo "Capability argocd entered status $status after creation." >&2
+              exit 1
+            fi
+            sleep 20
+          done
+          echo "Capability argocd did not become ACTIVE within 20 minutes." >&2
+          exit 1

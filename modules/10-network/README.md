@@ -29,8 +29,12 @@ AWS 서비스 연결은 `15-vpc-endpoints` 모듈이 담당한다. GitHub처럼 
 
 ```text
 Private App  kubernetes.io/role/internal-elb = 1
+Private App  kubernetes.io/cluster/<eks_cluster_name> = shared
+Private App  karpenter.sh/discovery = <eks_cluster_name>
 ```
 
 `eksctl`은 기존 Subnet에 이 태그를 추가하지 않는다. 태그가 없으면 AWS Load
 Balancer Controller가 Private ALB를 생성할 Subnet을 찾지 못할 수 있으므로
 Terraform에서 미리 설정한다.
+
+`eks_cluster_name`은 prod root의 `cluster_name`에서 전달된다. EKS·GitOps의 클러스터 이름과 일치시킨다.
