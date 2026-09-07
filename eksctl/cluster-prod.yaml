@@ -34,15 +34,15 @@ metadata:
 # **Terraform 이 만든 기존 VPC 를 받는다.** eksctl 이 만들지 않으므로 nat·
 # publicAccessCIDRs 같은 PoC 정의의 항목이 여기는 없다.
 vpc:
-  id: vpc-REPLACE
+  id: vpc-0dac81ce8f76ad7d5
   subnets:
     private:
       ap-northeast-2a:
-        id: subnet-REPLACE-a
+        id: subnet-05eafef7277c6d326
       ap-northeast-2b:
-        id: subnet-REPLACE-b
+        id: subnet-07c0df6830a4016e5
       ap-northeast-2c:
-        id: subnet-REPLACE-c
+        id: subnet-010689d163c2fac45
 
 # **완전 private 클러스터.** 다 만들어지면 컨트롤 플레인 엔드포인트는 VPC 안에서만
 # 열린다 - Bastion 을 거치지 않으면 kubectl 이 닿지 않는다.
