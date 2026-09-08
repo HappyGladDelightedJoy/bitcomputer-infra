@@ -1,0 +1,42 @@
+{
+  "comment": [
+    "Bastion 도구 번들의 고정 목록. scripts/bastion_tools.py 가 이 파일만 보고 번들을 만든다.",
+    "sha256 은 받은 바이트를 검증하는 값이다. 버전을 올릴 때는 업스트림이 게시한 체크섬을",
+    "그대로 옮겨 적는다 - kubectl 은 <url>.sha256, helm 은 .sha256sum, eksctl 은 릴리스의",
+    "eksctl_checksums.txt, AWS CLI 는 게시된 체크섬이 없어 받은 파일의 sha256 을 기록한다.",
+    "layout 은 modules/40-platform/50-bastion-tools.tf 의 SSM 문서가 기대하는 배치를 만든다:",
+    "kubectl · helm · eksctl 은 아카이브 루트에, AWS CLI 는 aws/install 을 포함한 aws/ 아래."
+  ],
+  "tools": {
+    "kubectl": {
+      "version": "v1.34.11",
+      "url": "https://dl.k8s.io/release/v1.34.11/bin/linux/amd64/kubectl",
+      "sha256": "8efbb9435132a190920eb65a47a8c1ecf755ad85ab57a600c9bedbab460bb7a8",
+      "layout": "file",
+      "path": "kubectl"
+    },
+    "helm": {
+      "version": "v3.19.0",
+      "url": "https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz",
+      "sha256": "a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496",
+      "layout": "tar",
+      "member": "linux-amd64/helm",
+      "path": "helm"
+    },
+    "eksctl": {
+      "version": "v0.230.0",
+      "url": "https://github.com/eksctl-io/eksctl/releases/download/v0.230.0/eksctl_Linux_amd64.tar.gz",
+      "sha256": "a2060956f117c3065abafda5c1f681679b9c3716675d70ce4ffff46033b02c35",
+      "layout": "tar",
+      "member": "eksctl",
+      "path": "eksctl"
+    },
+    "awscli": {
+      "version": "2.31.29",
+      "url": "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.31.29.zip",
+      "sha256": "80d802f5c1fc792c35d62276a972d1fb1ad432a55e49b07f248108b411420611",
+      "layout": "zip",
+      "path": "aws"
+    }
+  }
+}
