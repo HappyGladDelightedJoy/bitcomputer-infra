@@ -1,4 +1,5 @@
 """Offline checks for the post-build verification script and its workflow wiring."""
+import email.message
 import io
 import json
 from pathlib import Path
@@ -63,6 +64,14 @@ class FakeAws:
         return json.dumps(response)
 
 
+def message(**headers):
+    """A real header container, so case handling is exercised as urllib returns it."""
+    built = email.message.Message()
+    for name, value in headers.items():
+        built[name] = value
+    return built
+
+
 class FakeHttp:
     """Answers by path so a check can be flipped without touching the others."""
 
@@ -73,10 +82,11 @@ class FakeHttp:
     def __call__(self, url, headers=None):
         self.requests.append((url, dict(headers or {})))
         if url.endswith('/api/csrf'):
-            return self.csrf, '', {}
+            return self.csrf, '', message()
         if url.endswith('/login'):
-            return self.login, f'<title>{self.title}</title>', {}
-        return self.root, '', {'Location': f'https://{DOMAIN}/login'}
+            return self.login, f'<title>{self.title}</title>', message()
+        # CloudFront answers with a lowercase header name and a relative target.
+        return self.root, '', message(location='/login')
 
 
 def build(aws=None, http=None):
