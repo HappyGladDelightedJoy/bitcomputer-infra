@@ -19,6 +19,7 @@ on:
           - plan
           - apply
           - export
+          - smoke
           - create-cluster
           - create-capability
       confirm_commit:
@@ -284,6 +285,30 @@ jobs:
             build/handoff/cluster-${{ inputs.environment }}.yaml
             build/handoff/argocd-capability.yaml
       # Never upload build/deploy, state, plans, raw output, or the GitOps checkout.
+
+  verify:
+    # Read-only post-build verification: the runbook's final checklist as code.
+    # It deliberately skips the approval gate - nothing here mutates, and asking
+    # for an approval to run a check trains people to approve without reading.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AWS_OPERATIONS_ENABLED == 'true' && inputs.operation == 'smoke'
+    needs: manual-guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: smoke-${{ github.run_id }}
+          role-duration-seconds: 1800
+      - name: Verify the built environment against the runbook checklist
+        run: python3 scripts/smoke.py --environment "${{ inputs.environment }}"
 
   mutate:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AWS_OPERATIONS_ENABLED == 'true' && (inputs.operation == 'create-cluster' || inputs.operation == 'create-capability')
