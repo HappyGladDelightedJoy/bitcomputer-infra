@@ -67,7 +67,12 @@ def run_command(argv):
 
 
 def fetch(url, headers=None):
-    """Return (status, body, headers). Redirects are never followed - the hop is the check."""
+    """Return (status, body, headers). Redirects are never followed - the hop is the check.
+
+    The headers are returned as the mapping urllib built, not a plain dict: it
+    looks keys up case-insensitively. CloudFront answers with a lowercase
+    ``location``, and a dict copy would report the redirect as having no target.
+    """
     request = urllib.request.Request(url, method='GET')
     request.add_header('User-Agent', 'bitcomputer-smoke')
     for name, value in (headers or {}).items():
@@ -80,9 +85,9 @@ def fetch(url, headers=None):
     opener = urllib.request.build_opener(NoRedirect)
     try:
         with opener.open(request, timeout=20) as response:
-            return response.status, response.read(65536).decode('utf-8', 'replace'), dict(response.headers)
+            return response.status, response.read(65536).decode('utf-8', 'replace'), response.headers
     except urllib.error.HTTPError as error:
-        return error.code, error.read(65536).decode('utf-8', 'replace'), dict(error.headers)
+        return error.code, error.read(65536).decode('utf-8', 'replace'), error.headers
     except OSError as exc:
         raise SmokeError(f'Request to {url} failed: {exc}') from None
 
