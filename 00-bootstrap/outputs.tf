@@ -33,6 +33,11 @@ output "github_actions_app_role_arn" {
   value       = aws_iam_role.github_actions_app.arn
 }
 
+output "github_actions_mirror_role_arn" {
+  description = "ARN of the emr/mirror/* push role for the bitcomputer-gitops mirror workflow"
+  value       = aws_iam_role.github_actions_mirror.arn
+}
+
 output "ecr_repository_urls" {
   description = "ECR Repository 이름별 URL"
   value = {
