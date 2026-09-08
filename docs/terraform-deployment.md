@@ -25,6 +25,8 @@ prod는 아래 handoff 생성 config의 수동 절차를 유지한다.
    | `TF_STATE_BUCKET` | 기존 private bootstrap state/plan bucket |
    | `TF_STATE_REGION` | bucket 리전, 현재 `ap-northeast-2` |
    | `AWS_OPERATIONS_ENABLED` | 실제 실행을 별도 승인할 때만 문자열 `true` |
+   | `DEPLOY_APPROVERS` | apply 승인 자격이 있는 GitHub 로그인, 쉼표 구분. 요청자 본인은 제외된다 |
+   | `APPROVAL_TIMEOUT_MINUTES` | 승인 대기 시간(분). 생략하면 60 |
 
 3. 기존 state가 있으면 운영자가 백업·lineage·계정·VPC·자원 주소를 검토하고 필요한
    migration/import를 명시적으로 수행한다. CI는 자동 migration을 하지 않는다.
@@ -76,7 +78,29 @@ gh workflow run infra.yml --ref main \
   -f confirm_commit=FULL_40_CHARACTER_MAIN_SHA
 ```
 
-전체 현재 main SHA를 confirm_commit에 입력한 apply dispatch가 승인이다.
+전체 현재 main SHA를 confirm_commit에 입력한 apply dispatch는 **요청**이다. 승인은
+따로 받는다.
+
+### apply 승인 게이트
+
+apply dispatch 는 `approval` 잡을 먼저 지난다. 이 잡은 이슈를 하나 열고 `DEPLOY_APPROVERS`
+에 있는 **다른 사람** 이 `approve` 라고 코멘트할 때까지 기다린다. `deny` 면 즉시 멈추고,
+`APPROVAL_TIMEOUT_MINUTES`(기본 60) 안에 아무도 답하지 않아도 멈춘다. 결정과 그 이유는
+이슈에 남아 감사 기록이 된다.
+
+- **요청자는 자기 apply 를 승인할 수 없다.** 승인자 목록에 요청자만 있으면 잡이 시작 전에
+  실패한다. 2인 규칙이 이 게이트의 전부다.
+- **승인 잡은 클라우드 자격증명을 갖지 않는다.** `permissions` 는 `issues: write` 뿐이고
+  plan 내용을 읽지 않는다. 승인자는 이슈에 링크된 plan 실행을 열어 그 실행이 이미 출력한
+  주소·동작 목록을 본다. 그 목록 밖의 것은 비공개 plan 저장소를 벗어나지 않는다.
+- `plan`·`export` 는 이 게이트를 지나지 않는다. `deploy` 잡의 조건이 두 방향을 모두 적어
+  건너뛴 게이트가 승인을 대신하지 못하게 한다.
+
+GitHub Environment 의 required reviewers 가 원래 이 일을 하는 기능이지만, 비공개 저장소에서
+deployment protection rule 은 유료 플랜이 필요하다. 플랜을 올리면 이 잡을 Environment 로
+바꿀 수 있다 - 그때는 `deploy` 잡에 `environment:` 를 붙이는 순간 OIDC `sub` 가
+`environment:<이름>` 으로 바뀌므로 `00-bootstrap` 의 신뢰 정책에 그 형식을 먼저 넣어야 한다.
+
 이전 terraform-deploy.yml plan은 workflow provenance가 다르므로 새 infra.yml plan을 만든다. stage와 ALB는 저장된 binary plan이 결정한다. 원본 plan은
 동일 저장소/workflow의 성공한 main workflow_dispatch여야 하고 apply와 **source SHA가
 같아야** 한다. main이 이동했으면 새 plan을 만든다. apply 경로에는 re-plan이 없다.
