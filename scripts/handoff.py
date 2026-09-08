@@ -188,6 +188,59 @@ def capability_config(data, context, identity):
                                   'rbacRoleMappings': [{'role': 'ADMIN', 'identities': [{'id': identity['admin_id'], 'type': identity['admin_type']}]}]}}}]}
 
 
+BOOTSTRAP_FILES = ('bootstrap-cluster.yaml', 'bootstrap-appproject.yaml', 'bootstrap-root-app.yaml')
+
+
+def bootstrap_manifests(data, context):
+    """The three objects that must exist before the root Application can sync.
+
+    Managed Argo CD does not register the cluster it runs beside, and every
+    Application uses project default, so the cluster Secret and the AppProject
+    have to precede root. Both carry values only Terraform knows - the cluster
+    ARN and the CodeConnections URL - which is why they are rendered here from
+    outputs instead of being hand-filled in the GitOps repository.
+
+    The Secret holds no credential: managed Argo CD reaches the cluster by ARN.
+
+    bitcomputer-gitops keeps reviewed copies under bootstrap/. Once root syncs,
+    argocd/root-app.yaml in git is authoritative and self-heals any difference.
+    """
+    cluster = data['argocd_cluster_arn']
+    return {
+        'bootstrap-cluster.yaml': {
+            'apiVersion': 'v1', 'kind': 'Secret',
+            'metadata': {'name': 'in-cluster', 'namespace': 'argocd',
+                         'labels': {'argocd.argoproj.io/secret-type': 'cluster'}},
+            'type': 'Opaque',
+            'stringData': {'name': 'in-cluster', 'server': cluster, 'project': 'default'},
+        },
+        'bootstrap-appproject.yaml': {
+            'apiVersion': 'argoproj.io/v1alpha1', 'kind': 'AppProject',
+            'metadata': {'name': 'default', 'namespace': 'argocd'},
+            'spec': {
+                'description': f'BitComputer EMR {context["environment"]}',
+                'sourceNamespaces': ['argocd'],
+                'sourceRepos': ['*'],
+                'destinations': [{'server': cluster, 'namespace': '*'},
+                                 {'name': 'in-cluster', 'namespace': '*'}],
+                'clusterResourceWhitelist': [{'group': '*', 'kind': '*'}],
+            },
+        },
+        'bootstrap-root-app.yaml': {
+            'apiVersion': 'argoproj.io/v1alpha1', 'kind': 'Application',
+            'metadata': {'name': 'root', 'namespace': 'argocd',
+                         'finalizers': ['resources-finalizer.argocd.argoproj.io']},
+            'spec': {
+                'project': 'default',
+                'source': {'repoURL': data['argocd_gitops_repo_url'], 'targetRevision': 'main', 'path': 'argocd'},
+                'destination': {'name': 'in-cluster', 'namespace': 'argocd'},
+                'syncPolicy': {'automated': {'selfHeal': True, 'prune': True},
+                               'syncOptions': ['CreateNamespace=true']},
+            },
+        },
+    }
+
+
 def render_handoff(outputs, context, out, settings=None, gitops_dir=None):
     data = validate(outputs, context)
     settings = settings or {}
@@ -214,6 +267,7 @@ def render_handoff(outputs, context, out, settings=None, gitops_dir=None):
         f'cluster-{context["environment"]}.yaml': yaml_text(cluster_config(data, context)),
         'values-infra.yaml': yaml_text(values),
     }
+    files.update({name: yaml_text(document) for name, document in bootstrap_manifests(data, context).items()})
     if 'identity_center' in settings:
         files['argocd-capability.yaml'] = yaml_text(capability_config(data, context, settings['identity_center']))
     if gitops_dir is not None and eligible:
@@ -225,7 +279,7 @@ def render_handoff(outputs, context, out, settings=None, gitops_dir=None):
     requirements = {'gitops_patch_prepared': bool(eligible and gitops_dir is not None), 'required_actions': actions}
     files['requirements.json'] = json.dumps(requirements, indent=2, sort_keys=True) + '\n'
     out = Path(out)
-    allowed = {'outputs.json', 'provenance.json', 'cluster-dev.yaml', 'cluster-prod.yaml', 'values-infra.yaml', 'argocd-capability.yaml', 'requirements.json'}
+    allowed = {'outputs.json', 'provenance.json', 'cluster-dev.yaml', 'cluster-prod.yaml', 'values-infra.yaml', 'argocd-capability.yaml', 'requirements.json', *BOOTSTRAP_FILES}
     if out.exists():
         ensure(all(p.is_file() and not p.is_symlink() and p.name in allowed for p in out.iterdir()), 'Handoff output directory contains unexpected files')
     out.mkdir(parents=True, exist_ok=True)

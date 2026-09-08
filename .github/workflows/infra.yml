@@ -21,6 +21,7 @@ on:
           - export
           - smoke
           - bundle-tools
+          - bootstrap-cluster
           - create-cluster
           - create-capability
       confirm_commit:
@@ -123,7 +124,7 @@ jobs:
           if [[ "$OPERATION" == create-* && "$DEPLOY_ENVIRONMENT" != dev ]]; then
             echo "Cluster/capability automation supports explicit dev only." >&2; exit 1
           fi
-          if [[ "$OPERATION" == apply || "$OPERATION" == create-* ]]; then
+          if [[ "$OPERATION" == apply || "$OPERATION" == create-* || "$OPERATION" == bootstrap-cluster ]]; then
             if [[ ! "$CONFIRM_COMMIT" =~ ^[0-9a-fA-F]{40}$ ]]; then
               echo "Enter the full 40-character commit SHA in confirm_commit for mutating operations." >&2
               exit 1
@@ -141,7 +142,7 @@ jobs:
   # approver opens the linked plan run, which already printed the reviewed
   # addresses and actions.
   approval:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AWS_OPERATIONS_ENABLED == 'true' && inputs.operation == 'apply'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AWS_OPERATIONS_ENABLED == 'true' && (inputs.operation == 'apply' || inputs.operation == 'bootstrap-cluster')
     needs: manual-guard
     runs-on: ubuntu-24.04
     timeout-minutes: 70
@@ -285,6 +286,9 @@ jobs:
             build/handoff/values-infra.yaml
             build/handoff/cluster-${{ inputs.environment }}.yaml
             build/handoff/argocd-capability.yaml
+            build/handoff/bootstrap-cluster.yaml
+            build/handoff/bootstrap-appproject.yaml
+            build/handoff/bootstrap-root-app.yaml
       # Never upload build/deploy, state, plans, raw output, or the GitOps checkout.
 
   verify:
@@ -337,6 +341,58 @@ jobs:
       - name: Build and upload the pinned Bastion tool bundle
         run: |
           python3 scripts/bastion_tools.py --environment "${{ inputs.environment }}"             --region "$AWS_REGION" --upload
+
+  cluster-bootstrap:
+    # Runbook step 14, behind the same two-person approval as an apply. The
+    # Bastion role is a cluster admin, so this is the one read-write path CI has
+    # into the cluster; scripts/cluster_bootstrap.py sends only the three
+    # objects this repository rendered from Terraform outputs and refuses
+    # anything else.
+    if: >-
+      always()
+      && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && vars.AWS_OPERATIONS_ENABLED == 'true'
+      && inputs.operation == 'bootstrap-cluster'
+      && needs.manual-guard.result == 'success' && needs.approval.result == 'success'
+    needs: [manual-guard, approval]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_STATE_REGION: ${{ vars.TF_STATE_REGION }}
+      GH_TOKEN: ${{ github.token }}
+      DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.TF_STATE_REGION }}
+          role-session-name: bootstrap-${{ github.run_id }}
+          role-duration-seconds: 1800
+      - name: Read current state without planning or applying
+        run: python3 scripts/deploy.py export --environment "$DEPLOY_ENVIRONMENT"
+      - name: Install pinned handoff dependency
+        run: python3 -m pip install -r requirements-ci.txt
+      - name: Resolve optional eksctl role using CloudFormation only
+        run: |
+          python3 scripts/handoff_gitops.py resolve-role --context build/deploy/context.json             --settings "deployment/handoff-${DEPLOY_ENVIRONMENT}.json" --out build/deploy/handoff-settings.json
+      - name: Render the bootstrap objects from state
+        run: |
+          python3 scripts/handoff.py --outputs build/deploy/outputs.json --context build/deploy/context.json             --settings build/deploy/handoff-settings.json --out build/handoff
+      - name: Apply the bootstrap objects through the Bastion
+        run: python3 scripts/cluster_bootstrap.py --environment "$DEPLOY_ENVIRONMENT"
 
   mutate:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AWS_OPERATIONS_ENABLED == 'true' && (inputs.operation == 'create-cluster' || inputs.operation == 'create-capability')
