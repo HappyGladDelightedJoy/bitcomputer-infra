@@ -132,10 +132,50 @@ jobs:
             fi
           fi
 
+  # Two-person rule for apply. Required reviewers on a GitHub Environment would be
+  # the obvious mechanism, but deployment protection rules need a paid plan on a
+  # private repository. The decision lives in an issue instead and stays as the
+  # audit trail. This job holds no cloud credentials and never reads the plan; the
+  # approver opens the linked plan run, which already printed the reviewed
+  # addresses and actions.
+  approval:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AWS_OPERATIONS_ENABLED == 'true' && inputs.operation == 'apply'
+    needs: manual-guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      DEPLOY_APPROVERS: ${{ vars.DEPLOY_APPROVERS }}
+      APPROVAL_TIMEOUT_MINUTES: ${{ vars.APPROVAL_TIMEOUT_MINUTES }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the approver list before opening an issue
+        run: |
+          python3 scripts/approval.py --check-only --environment "${{ inputs.environment }}"             --plan-run-id "${{ inputs.plan_run_id }}" --plan-run-attempt "${{ inputs.plan_run_attempt }}"
+      - name: Wait for a second person to approve the apply
+        run: |
+          python3 scripts/approval.py --environment "${{ inputs.environment }}"             --plan-run-id "${{ inputs.plan_run_id }}" --plan-run-attempt "${{ inputs.plan_run_attempt }}"
+
   deploy:
     # Keep main-only OIDC trust; no GitHub Environment changes the subject claim.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AWS_OPERATIONS_ENABLED == 'true' && (inputs.operation == 'plan' || inputs.operation == 'apply' || inputs.operation == 'export')
-    needs: manual-guard
+    #
+    # approval only runs for apply, so plan and export require it to be skipped and
+    # apply requires it to have succeeded. Stating both directions keeps a skipped
+    # gate from ever standing in for an approval.
+    if: >-
+      always()
+      && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && vars.AWS_OPERATIONS_ENABLED == 'true'
+      && needs.manual-guard.result == 'success'
+      && (inputs.operation == 'plan' || inputs.operation == 'apply' || inputs.operation == 'export')
+      && (inputs.operation != 'apply' && needs.approval.result == 'skipped'
+          || inputs.operation == 'apply' && needs.approval.result == 'success')
+    needs: [manual-guard, approval]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
