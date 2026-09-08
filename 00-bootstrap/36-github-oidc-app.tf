@@ -34,12 +34,25 @@ data "aws_iam_policy_document" "github_actions_app_assume_role" {
     #
     # main 만 허용한다. PR 워크플로는 빌드·스캔까지만 하고 push 하지 않으므로
     # 이 역할이 필요 없다(앱 레포 ci.yml 의 build-push 잡은 main 에서만 push).
+    #
+    # environment 를 지정한 잡은 sub 가 `...:environment:<이름>` 으로 바뀐다.
+    # `ref:refs/heads/main` 이 아니라 그 형식이 오므로 따로 적어야 한다. 앱 레포의
+    # GitOps 제안 잡(`gitops-pr`)이 GitHub App private key 를 environment 시크릿으로
+    # 격리하려고 `environment: gitops-prod` 를 쓰는데, 그 잡도 게시한 이미지의
+    # digest 를 `ecr:DescribeImages` 로 재확인하느라 이 역할을 assume 한다.
+    # 이 값이 없으면 그 잡만 AssumeRoleWithWebIdentity 에서 거부된다.
+    #
+    # environment 는 앱 레포에서 main 브랜치로만 배포되도록 제한한다(Deployment
+    # branches = Selected branches → main). 그 제한이 여기서 브랜치를 다시 검사하지
+    # 않는 근거다 - sub 에는 environment 를 쓸 때 ref 가 함께 오지 않는다.
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
       values = [
         "repo:HappyGladDelightedJoy@322084619/bitcomputer-emr@1353378773:ref:refs/heads/main",
         "repo:HappyGladDelightedJoy/bitcomputer-emr:ref:refs/heads/main",
+        "repo:HappyGladDelightedJoy@322084619/bitcomputer-emr@1353378773:environment:gitops-prod",
+        "repo:HappyGladDelightedJoy/bitcomputer-emr:environment:gitops-prod",
       ]
     }
   }
