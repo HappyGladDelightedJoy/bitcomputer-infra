@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 import yaml
-from scripts.handoff import render_handoff, update_values
+from scripts.handoff import render_handoff, update_values, validate_settings
 from scripts.handoff_gitops import check_pr_order, resolve_role
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -160,13 +160,42 @@ class HandoffTests(unittest.TestCase):
                 self.assertEqual(live.findall(text), [], f'{name} must keep REPLACE markers')
                 self.assertIn('vpc-REPLACE', text)
 
+    def test_committed_capability_templates_hold_no_live_identity(self):
+        """The capability role, Identity Center instance and admin id are rendered.
+
+        They live in deployment/handoff-<env>.json; a copy pasted into the
+        template is a second source of truth that silently goes stale.
+        """
+        live = re.compile(r'ssoins-[a-zA-Z0-9]{8,}|role/emr-platform-[a-z]+-argocd-capability'
+                          r'|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}')
+        for name in ('argocd-capability.yaml', 'argocd-capability-dev.yaml'):
+            text = (ROOT / 'eksctl' / name).read_text(encoding='utf-8')
+            with self.subTest(name=name):
+                self.assertEqual(live.findall(text), [], f'{name} must keep REPLACE markers')
+                self.assertIn('ssoins-REPLACE', text)
+
+    def test_the_capability_render_keeps_the_template_guarantees(self):
+        render_handoff(valid_outputs('dev'), context_for('dev'), self.out, settings=settings('dev'))
+        cap = self.read(self.out / 'argocd-capability.yaml')['capabilities'][0]
+        self.assertEqual(cap['deletePropagationPolicy'], 'RETAIN')
+        self.assertEqual(cap['configuration']['argocd']['namespace'], 'argocd')
+        self.assertNotIn('REPLACE', (self.out / 'argocd-capability.yaml').read_text(encoding='utf-8'))
+
+    def test_committed_handoff_settings_are_accepted(self):
+        for environment in ('prod', 'dev'):
+            supplied = json.loads((ROOT / 'deployment' / f'handoff-{environment}.json').read_text(encoding='utf-8'))
+            with self.subTest(environment=environment):
+                validate_settings(supplied, context_for(environment))
+
     def test_ci_creates_the_cluster_from_the_rendered_config(self):
         """CI must not hand eksctl the template, which only holds REPLACE markers."""
         workflow = yaml.load((ROOT / '.github/workflows/infra.yml').read_text(encoding='utf-8'),
                              Loader=yaml.BaseLoader)
         steps = yaml.dump(workflow['jobs']['mutate']['steps'])
         self.assertIn('build/handoff/cluster-dev.yaml', steps)
+        self.assertIn('build/handoff/argocd-capability.yaml', steps)
         self.assertNotIn('eksctl/cluster-dev.yaml', steps)
+        self.assertNotIn('eksctl/argocd-capability-dev.yaml', steps)
 
     def test_rendered_cluster_config_replaces_every_marker(self):
         render_handoff(valid_outputs('dev'), context_for('dev'), self.out, settings=settings('dev'))

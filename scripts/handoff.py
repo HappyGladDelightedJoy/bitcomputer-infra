@@ -180,12 +180,26 @@ def cluster_config(data, context):
 
 
 def capability_config(data, context, identity):
-    return {'apiVersion': 'eksctl.io/v1alpha5', 'kind': 'ClusterConfig',
-            'metadata': {'name': context['cluster_name'], 'region': context['region']},
-            'capabilities': [{'name': 'argocd', 'type': 'ARGOCD', 'roleArn': data['argocd_capability_role_arn'],
-                              'deletePropagationPolicy': 'RETAIN', 'configuration': {'argocd': {
-                                  'namespace': 'argocd', 'awsIdc': {'idcInstanceArn': identity['instance_arn'], 'idcRegion': identity['region']},
-                                  'rbacRoleMappings': [{'role': 'ADMIN', 'identities': [{'id': identity['admin_id'], 'type': identity['admin_type']}]}]}}}]}
+    """Fill the reviewed capability template; never build the structure here.
+
+    Reading the same file the repository documents keeps one shape in one place.
+    Building it inline let the template drift into a file nobody ran.
+    """
+    cfg = yaml.safe_load((ROOT / 'eksctl/argocd-capability.yaml').read_text(encoding='utf-8'))
+    ensure(isinstance(cfg.get('capabilities'), list) and len(cfg['capabilities']) == 1,
+           'Capability template must declare exactly one capability')
+    cfg['metadata'].update(name=context['cluster_name'], region=context['region'])
+    capability = cfg['capabilities'][0]
+    ensure(capability.get('type') == 'ARGOCD', 'Capability template must stay an Argo CD capability')
+    # RETAIN keeps Application CRs when the capability goes; never silently flip it.
+    ensure(capability.get('deletePropagationPolicy') == 'RETAIN',
+           'Capability template must keep deletePropagationPolicy RETAIN')
+    capability['roleArn'] = data['argocd_capability_role_arn']
+    argocd = capability['configuration']['argocd']
+    argocd['awsIdc'] = {'idcInstanceArn': identity['instance_arn'], 'idcRegion': identity['region']}
+    argocd['rbacRoleMappings'] = [{'role': 'ADMIN',
+                                   'identities': [{'id': identity['admin_id'], 'type': identity['admin_type']}]}]
+    return cfg
 
 
 BOOTSTRAP_FILES = ('bootstrap-cluster.yaml', 'bootstrap-appproject.yaml', 'bootstrap-root-app.yaml')
