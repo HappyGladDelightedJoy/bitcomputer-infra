@@ -1,11 +1,21 @@
+# **템플릿이다. 이 파일을 그대로 eksctl 에 넘기지 않는다.**
+#
+# 실제로 실행하는 파일은 handoff 가 렌더한 `build/handoff/argocd-capability.yaml`
+# 이다. roleArn 은 terraform output 에서, Identity Center 인스턴스와 관리자 id 는
+# deployment/handoff-dev.json 의 identity_center 에서 채워진다.
+#
+# 이 파일은 **구조** 를 담는다 - 네임스페이스 · deletePropagationPolicy ·
+# networkConfiguration. handoff 가 이 구조를 읽어 값만 바꾼다.
+#
 # DEV template only. Fill dev VPC/subnets and identity configuration before a future manual cloud operation.
 # EKS Capability for Argo CD. 클러스터가 ACTIVE 인 뒤에 적용한다.
 #
-#   eksctl create capability -f eksctl/argocd-capability.yaml
+#   eksctl create capability -f build/handoff/argocd-capability.yaml
 #   eksctl get capability --cluster emr-platform-dev --name argocd    # ACTIVE 확인
 #
 # eksctl 0.215 이상이 필요하다. cluster-dev.yaml 과 파일을 나눈 이유는 적용
 # 시점이 다르기 때문이다 - 클러스터 생성 뒤, 그리고 아래 세 값이 준비된 뒤.
+# 셋 다 handoff 가 채운다. 손으로 채워 커밋하지 않는다.
 #
 #   roleArn          테라폼 environments/dev output argocd_capability_role_arn
 #   idcInstanceArn   aws sso-admin list-instances --query 'Instances[0].InstanceArn'
@@ -31,7 +41,7 @@ metadata:
 capabilities:
   - name: argocd
     type: ARGOCD
-    roleArn: arn:aws:iam::987622176301:role/emr-platform-dev-argocd-capability
+    roleArn: arn:aws:iam::REPLACE-account:role/REPLACE-capability-role
     # RETAIN: capability 를 지워도 Application CR 과 그것이 배포한 자원은 남긴다.
     # DELETE 로 두면 capability 삭제가 곧 전체 워크로드 삭제다.
     deletePropagationPolicy: RETAIN
@@ -44,13 +54,14 @@ capabilities:
         # gitops 의 argocd/*.yaml 이 전부 namespace: argocd 다.
         namespace: argocd
         awsIdc:
-          idcInstanceArn: arn:aws:sso:::instance/ssoins-7230e547044c1a12
+          idcInstanceArn: arn:aws:sso:::instance/ssoins-REPLACE
           idcRegion: ap-northeast-2
         rbacRoleMappings:
           # 사용자 id 는 UUID 다(사용자 이름 아님). 조회:
           #   aws identitystore list-users --identity-store-id d-9b675dd658 --region ap-northeast-2           #     --query 'Users[].[UserName,UserId]' --output table
-          # 인스턴스 ssoins-7230e547044c1a12 (조직 인스턴스, 2026-09-04 생성). 사용자는 아직 0명.
+          # 조직 인스턴스는 2026-09-04 에 만들었다. 실제 인스턴스와 사용자 id 는
+          # deployment/handoff-<env>.json 에 있고 handoff 가 여기에 채운다.
           - role: ADMIN
             identities:
-              - id: 0488cdbc-60f1-70b2-fab9-81405b359c72
+              - id: REPLACE-identity-store-user-id
                 type: SSO_USER

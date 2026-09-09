@@ -455,20 +455,19 @@ jobs:
       # 여기서 terraform output 으로 렌더한 build/handoff/cluster-dev.yaml 이다.
       # 손으로 채운 id 를 커밋하면 다음 구축에서 죽은 서브넷을 가리킨다.
       - name: Set up Terraform for the state export
-        if: inputs.operation == 'create-cluster'
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
-      - name: Render the cluster configuration from state
-        if: inputs.operation == 'create-cluster'
+      - name: Render the eksctl configuration from state
         shell: bash
         run: |
           set -euo pipefail
           python3 scripts/deploy.py export --environment dev
           python3 -m pip install -r requirements-ci.txt
-          python3 scripts/handoff.py --outputs build/deploy/outputs.json             --context build/deploy/context.json --out build/handoff
+          python3 scripts/handoff_gitops.py resolve-role --context build/deploy/context.json             --settings deployment/handoff-dev.json --out build/deploy/handoff-settings.json
+          python3 scripts/handoff.py --outputs build/deploy/outputs.json             --context build/deploy/context.json --settings build/deploy/handoff-settings.json             --out build/handoff
 
       - name: Validate cluster configuration
         if: inputs.operation == 'create-cluster'
@@ -543,7 +542,7 @@ jobs:
       - name: Validate capability configuration
         if: inputs.operation == 'create-capability'
         env:
-          CONFIG_FILE: eksctl/argocd-capability-dev.yaml
+          CONFIG_FILE: build/handoff/argocd-capability.yaml
         shell: bash
         run: |
           set -euo pipefail
@@ -646,7 +645,7 @@ jobs:
             echo "main moved after this protected run was queued. Refusing to create from obsolete commit $GITHUB_SHA; latest main is ${latest_branch_sha:-unknown}." >&2
             exit 1
           fi
-          eksctl create capability --config-file eksctl/argocd-capability-dev.yaml
+          eksctl create capability --config-file build/handoff/argocd-capability.yaml
           for attempt in {1..60}; do
             status=$(aws eks describe-capability --cluster-name "$EKS_CLUSTER_NAME" --capability-name argocd \
               --region "$AWS_REGION" --query 'capability.status' --output text)
