@@ -401,6 +401,11 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_STATE_REGION: ${{ vars.TF_STATE_REGION }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Check out confirmed source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -446,10 +451,29 @@ jobs:
           chmod 0755 "$RUNNER_TEMP/eksctl-bin/eksctl"
           echo "$RUNNER_TEMP/eksctl-bin" >> "$GITHUB_PATH"
 
+      # eksctl/cluster-dev.yaml 은 템플릿이다(REPLACE 표식). 실제로 넘기는 파일은
+      # 여기서 terraform output 으로 렌더한 build/handoff/cluster-dev.yaml 이다.
+      # 손으로 채운 id 를 커밋하면 다음 구축에서 죽은 서브넷을 가리킨다.
+      - name: Set up Terraform for the state export
+        if: inputs.operation == 'create-cluster'
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Render the cluster configuration from state
+        if: inputs.operation == 'create-cluster'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/deploy.py export --environment dev
+          python3 -m pip install -r requirements-ci.txt
+          python3 scripts/handoff.py --outputs build/deploy/outputs.json             --context build/deploy/context.json --out build/handoff
+
       - name: Validate cluster configuration
         if: inputs.operation == 'create-cluster'
         env:
-          CONFIG_FILE: eksctl/cluster-dev.yaml
+          CONFIG_FILE: build/handoff/cluster-dev.yaml
         shell: bash
         run: |
           set -euo pipefail
@@ -510,7 +534,7 @@ jobs:
             echo "main moved after this protected run was queued. Refusing to create from obsolete commit $GITHUB_SHA; latest main is ${latest_branch_sha:-unknown}." >&2
             exit 1
           fi
-          eksctl create cluster --config-file eksctl/cluster-dev.yaml
+          eksctl create cluster --config-file build/handoff/cluster-dev.yaml
           aws eks wait cluster-active --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
           status=$(aws eks describe-cluster --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION" \
             --query 'cluster.status' --output text)

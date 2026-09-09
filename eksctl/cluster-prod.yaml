@@ -1,3 +1,12 @@
+# **템플릿이다. 이 파일을 그대로 eksctl 에 넘기지 않는다.**
+#
+# 실제로 실행하는 파일은 handoff 가 terraform output 에서 렌더한
+# `build/handoff/cluster-prod.yaml` 이다. VPC·서브넷 id 는 구축마다 바뀌므로
+# 여기에는 REPLACE 표식만 둔다 - 손으로 채워 커밋하면 다음 구축에서 죽은 id 가
+# 남고, 그걸 그대로 돌리면 존재하지 않는 서브넷을 참조한다.
+#
+# 이 파일을 고치는 것은 **구조가 바뀔 때** 다 - 클러스터 버전, 애드온, IRSA,
+# 노드그룹, privateCluster 설정. 그 변경은 렌더 결과에 그대로 반영된다.
 apiVersion: eksctl.io/v1alpha5
 kind: ClusterConfig
 
@@ -10,20 +19,22 @@ kind: ClusterConfig
 # 순서(루트 README "구축 순서" 참고):
 #
 #   1  terraform apply (10·15·20·30·40 계층, enable_karpenter=false)
-#   2  이 파일의 vpc.id · vpc.subnets.private.*.id 를 아래 명령 출력으로 채운다
-#   3  eksctl create cluster -f eksctl/cluster-prod.yaml   (20분쯤 걸린다)
+#   2  handoff 를 돌려 build/handoff/cluster-prod.yaml 을 얻는다(아래 명령)
+#   3  eksctl create cluster -f build/handoff/cluster-prod.yaml   (20분쯤 걸린다)
 #   4  terraform apply (45 계층, enable_karpenter=true)
 #   5  terraform apply (enable_bastion_cluster_access=true) - Bastion 이 kubectl 을 쓸 수 있게
 #   6  eksctl create capability -f eksctl/argocd-capability.yaml (관리형 Argo CD)
 #   7  terraform apply (enable_argocd_cluster_access=true)
 #   8  bitcomputer-gitops: bootstrap/ 셋 apply → Karpenter · 앱 배포
 #
-# 서브넷 id 를 채우는 명령:
+# 렌더하는 명령(CI 로 apply 했다면 handoff 아티팩트에 이미 들어 있다):
 #
-#   terraform -chdir=environments/prod output -json vpc_id
-#   terraform -chdir=environments/prod output -json private_app_subnet_ids
+#   terraform -chdir=environments/prod output -json > build/deploy/outputs.json
+#   python3 scripts/handoff.py --outputs build/deploy/outputs.json --context build/deploy/context.json --out build/handoff
 #
-# private_app_subnet_ids 는 AZ 순서(a·b·c)와 같은 순서로 나온다.
+# handoff 가 이 템플릿을 읽어 metadata.name·region 과 vpc.id·서브넷 id 를
+# output 값으로 바꿔 쓴다. private_app_subnet_ids 는 AZ 순서(a·b·c)로 나오고
+# 그 순서대로 매핑된다.
 
 metadata:
   name: emr-platform-prod
@@ -34,15 +45,15 @@ metadata:
 # **Terraform 이 만든 기존 VPC 를 받는다.** eksctl 이 만들지 않으므로 nat·
 # publicAccessCIDRs 같은 PoC 정의의 항목이 여기는 없다.
 vpc:
-  id: vpc-0dac81ce8f76ad7d5
+  id: vpc-REPLACE
   subnets:
     private:
       ap-northeast-2a:
-        id: subnet-05eafef7277c6d326
+        id: subnet-REPLACE-a
       ap-northeast-2b:
-        id: subnet-07c0df6830a4016e5
+        id: subnet-REPLACE-b
       ap-northeast-2c:
-        id: subnet-010689d163c2fac45
+        id: subnet-REPLACE-c
 
 # **완전 private 클러스터.** 다 만들어지면 컨트롤 플레인 엔드포인트는 VPC 안에서만
 # 열린다 - Bastion 을 거치지 않으면 kubectl 이 닿지 않는다.

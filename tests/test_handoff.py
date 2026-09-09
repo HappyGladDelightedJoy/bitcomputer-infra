@@ -3,6 +3,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -12,6 +13,7 @@ import yaml
 from scripts.handoff import render_handoff, update_values
 from scripts.handoff_gitops import check_pr_order, resolve_role
 
+ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = Path(__file__).parent / 'fixtures/gitops'
 ACCOUNT = '123456789012'
 REGION = 'ap-northeast-2'
@@ -143,6 +145,32 @@ class HandoffTests(unittest.TestCase):
         self.render(environment='dev')
         self.assertFalse((self.out / 'argocd-capability.yaml').exists())
         self.assertNotIn({'name': 'amazon-cloudwatch-observability'}, self.read(self.out / 'cluster-dev.yaml')['addons'])
+
+    def test_committed_eksctl_templates_hold_no_live_identifiers(self):
+        """The templates are inputs to handoff, not files anyone runs.
+
+        A real vpc-/subnet- id committed here dies with the next teardown, and
+        running the stale file points eksctl at subnets that no longer exist.
+        The rendered build/handoff/cluster-<env>.yaml carries the live ids.
+        """
+        live = re.compile(r'(?:vpc|subnet)-[0-9a-f]{8,}')
+        for name in ('cluster-prod.yaml', 'cluster-dev.yaml'):
+            text = (ROOT / 'eksctl' / name).read_text(encoding='utf-8')
+            with self.subTest(name=name):
+                self.assertEqual(live.findall(text), [], f'{name} must keep REPLACE markers')
+                self.assertIn('vpc-REPLACE', text)
+
+    def test_ci_creates_the_cluster_from_the_rendered_config(self):
+        """CI must not hand eksctl the template, which only holds REPLACE markers."""
+        workflow = yaml.load((ROOT / '.github/workflows/infra.yml').read_text(encoding='utf-8'),
+                             Loader=yaml.BaseLoader)
+        steps = yaml.dump(workflow['jobs']['mutate']['steps'])
+        self.assertIn('build/handoff/cluster-dev.yaml', steps)
+        self.assertNotIn('eksctl/cluster-dev.yaml', steps)
+
+    def test_rendered_cluster_config_replaces_every_marker(self):
+        render_handoff(valid_outputs('dev'), context_for('dev'), self.out, settings=settings('dev'))
+        self.assertNotIn('REPLACE', (self.out / 'cluster-dev.yaml').read_text(encoding='utf-8'))
 
     def test_dev_gitops_overlay_is_isolated_repeatable_and_consumed_by_helm(self):
         original_prod = (self.gitops / 'envs/prod/values.yaml').read_bytes()
