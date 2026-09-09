@@ -21,10 +21,10 @@
   "data_alarm_actions": [],
   "enable_cloudwatch_observability": false,
   "existing_rds_log_types": [],
-  "mq_log_group_name": "/aws/amazonmq/broker/b-893e6851-3387-49e0-8a78-0d56651e8dfb/general",
+  "mq_log_group_name": "",
   "bastion_tools_bundle": {
-    "key": "bastion/tools-v1.tar.gz",
-    "sha256": "db03abb993bd907f742141b48ca06c2ddc594e2f6c72e7dc8a39b3ca13a68af3"
+    "key": "bastion/tools-1ba0c8505349.tar.gz",
+    "sha256": "1ba0c85053493c1f8793fd2a97216fd0e90c96e0307e2efec36782d1bd02b2fe"
   },
   "workload_s3_access": {},
   "rds_backup_retention_days": 7,
