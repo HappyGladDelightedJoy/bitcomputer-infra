@@ -64,8 +64,11 @@ modules/
   45-karpenter/        Karpenter 지원 AWS 리소스
   47-argocd/           AWS 관리형 Argo CD 지원 AWS 리소스
   50-app/              선택적 S3 소비자의 ServiceAccount별 IRSA
-eksctl/                EKS 및 Capability 관련 설정
-scripts/               AWS 없이 실행하는 정적 검증과 배포 스크립트
+eksctl/                EKS 및 Capability 설정 템플릿. 실행 파일은 handoff 가 렌더한다
+scripts/               정적 검증과 운영 스크립트. 일부는 AWS 를 호출한다
+                       AWS 없이: validate.py · deploy_contract.py
+                       AWS 호출: deploy.py · handoff*.py · bastion_tools.py
+                       Bastion SSM 으로 클러스터를 읽고 쓴다: smoke.py · cluster_bootstrap.py · dora.py
 deployment/            환경별 배포 계약(JSON)
 docs/                  설계·통합·배포 운영 문서
 .github/workflows/     infra.yml. PR 검증과 saved-plan 배포
