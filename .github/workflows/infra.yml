@@ -7,6 +7,11 @@ on:
     branches:
       - main
       - feat/dev-layers
+  # DORA collection only. Datadog drops series points older than an hour, so the
+  # cadence is a correctness constraint rather than a preference: a slower
+  # schedule would tag every deployment late and graph it at collection time.
+  schedule:
+    - cron: '*/30 * * * *'
   workflow_dispatch:
     inputs:
       operation:
@@ -20,6 +25,7 @@ on:
           - apply
           - export
           - smoke
+          - dora
           - bundle-tools
           - bootstrap-cluster
           - create-cluster
@@ -314,6 +320,56 @@ jobs:
           role-duration-seconds: 1800
       - name: Verify the built environment against the runbook checklist
         run: python3 scripts/smoke.py --environment "${{ inputs.environment }}"
+
+  dora:
+    # Reads the Argo CD Application through the Bastion and publishes deployment
+    # frequency and change lead time. It writes one SSM parameter - the cursor -
+    # and nothing else: no Terraform, no cluster writes, so it does not pass the
+    # apply approval gate. Running on a schedule never reaches manual-guard, so
+    # the enablement and branch checks are inline here instead.
+    if: >-
+      vars.AWS_OPERATIONS_ENABLED == 'true'
+      && (github.event_name == 'schedule'
+          || (github.event_name == 'workflow_dispatch'
+              && github.ref == 'refs/heads/main'
+              && inputs.operation == 'dora'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The authoring time of the application commit lives in another repository,
+      # so GITHUB_TOKEN cannot read it. The App is installed on bitcomputer-emr
+      # alone with contents:read and pull-requests:read - the endpoints that find
+      # the pull request behind a squash merge sit under Pull requests, not
+      # Contents - and the token it mints dies with the job. Without the second
+      # permission the lead time falls back to the squashed commit's own date.
+      - uses: actions/create-github-app-token@v2
+        id: app-token
+        with:
+          app-id: ${{ vars.DORA_APP_ID }}
+          private-key: ${{ secrets.DORA_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: bitcomputer-emr
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: dora-${{ github.run_id }}
+          role-duration-seconds: 900
+
+      - name: Publish deployment frequency and lead time
+        env:
+          DORA_GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          DD_API_KEY: ${{ secrets.DD_API_KEY }}
+          DD_SITE: ${{ vars.DD_SITE }}
+        run: python3 scripts/dora.py --environment "${{ inputs.environment || 'prod' }}"
 
   bundle:
     # Builds the Bastion tool bundle from pinned upstreams and puts it in the
