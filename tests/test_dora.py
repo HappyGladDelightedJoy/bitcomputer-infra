@@ -55,6 +55,7 @@ class FakeAws:
     def canned(self, service, operation):
         stored = ([{'Value': json.dumps(self.cursor)}] if self.cursor is not None else [])
         return {
+            ('eks', 'list-clusters'): {'clusters': ['emr-platform-dev', 'emr-platform-prod']},
             ('ec2', 'describe-instances'): {'Reservations': [{'Instances': [{'InstanceId': 'i-0bastion'}]}]},
             ('ssm', 'send-command'): {'Command': {'CommandId': 'c-1'}},
             ('ssm', 'get-command-invocation'): {'Status': 'Success',
@@ -198,6 +199,29 @@ class ReadingTests(Base):
         reading = self.read(phase='Failed', sync='OutOfSync', health='Degraded')
         self.assertEqual((reading['phase'], reading['sync'], reading['health']),
                          ('Failed', 'OutOfSync', 'Degraded'))
+
+
+class TornDownTests(Base):
+    """prod is torn down between builds; the 30-minute schedule must not fail then."""
+
+    def test_a_missing_cluster_is_skipped_without_touching_anything(self):
+        aws = FakeAws(self.harness.journal, overrides={('eks', 'list-clusters'): {'clusters': ['emr-platform-dev']}})
+        collector = self.harness.collector(aws=aws)
+        self.assertEqual(collector.run(), 0)
+        self.assertIn('torn down', collector.out.getvalue())
+        self.assertEqual([entry[1:3] for entry in self.harness.journal], [('eks', 'list-clusters')])
+
+    def test_a_standing_cluster_without_a_bastion_still_fails(self):
+        aws = FakeAws(self.harness.journal, overrides={('ec2', 'describe-instances'): {'Reservations': []}})
+        with self.assertRaises(dora.DoraError) as caught:
+            self.harness.collector(aws=aws).run()
+        self.assertIn('found 0', str(caught.exception))
+
+    def test_a_cluster_with_a_similar_name_does_not_count(self):
+        aws = FakeAws(self.harness.journal,
+                      overrides={('eks', 'list-clusters'): {'clusters': ['emr-platform-prod-old']}})
+        self.assertEqual(self.harness.collector(aws=aws).run(), 0)
+        self.assertEqual(aws.calls('ec2', 'describe-instances'), [])
 
 
 class GateTests(Base):

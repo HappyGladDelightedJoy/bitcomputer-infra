@@ -190,6 +190,17 @@ class Dora:
         print(message, file=self.out)
 
     # --- observation ------------------------------------------------------
+    def standing(self):
+        """Whether the cluster exists at all. prod is torn down between builds.
+
+        The schedule runs every 30 minutes whether or not anything is deployed. A
+        missing cluster is the normal state between builds, not a failure - without
+        this the job fails 48 times a day while prod is down. Only the absence of the
+        cluster is excused: a cluster without exactly one running Bastion still fails.
+        """
+        clusters = self.aws('eks', 'list-clusters').get('clusters', [])
+        return self.cluster in clusters
+
     def bastion(self):
         reservations = self.aws('ec2', 'describe-instances',
                                 '--filters', f'Name=tag:Name,Values={self.prefix}-bastion',
@@ -378,6 +389,9 @@ class Dora:
 
     # --- entry point ------------------------------------------------------
     def run(self, dry_run=False):
+        if not self.standing():
+            self.say(f'cluster {self.cluster} does not exist; the environment is torn down, nothing to observe')
+            return 0
         reading = self.observe()
         self.say(f'observed {self.application} applied {reading["revision"][:12]} '
                  f'image sha-{reading["commit"]} {reading["phase"]}/{reading["sync"]}/{reading["health"]}')
