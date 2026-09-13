@@ -23,6 +23,7 @@
   "enable_cloudwatch_observability": false,
   "existing_rds_log_types": [],
   "mq_log_group_name": "",
+  "bastion_ami_id": "ami-07f41e52140877de2",
   "workload_s3_access": {},
   "rds_backup_retention_days": 7,
   "backup_retention_days": 7,
