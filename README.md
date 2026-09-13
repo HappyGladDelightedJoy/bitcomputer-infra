@@ -67,7 +67,7 @@ modules/
 eksctl/                EKS 및 Capability 설정 템플릿. 실행 파일은 handoff 가 렌더한다
 scripts/               정적 검증과 운영 스크립트. 일부는 AWS 를 호출한다
                        AWS 없이: validate.py · deploy_contract.py
-                       AWS 호출: deploy.py · handoff*.py · bastion_tools.py
+                       AWS 호출: deploy.py · handoff*.py · bake_bastion_ami.py
                        Bastion SSM 으로 클러스터를 읽고 쓴다: smoke.py · cluster_bootstrap.py · dora.py
 deployment/            환경별 배포 계약(JSON)
 docs/                  설계·통합·배포 운영 문서
@@ -293,9 +293,9 @@ plan/apply로 진행한다. 환경당 하나의 실행과 하나의 state lock�
 
 `eksctl privateCluster`의 최초 생성은 인터넷이 있는 실행 영역에서 수행한다.
 이후 Kubernetes API는 private이므로 bootstrap 명령에는 Bastion/SSM 또는 내부
-runner가 필요하다. Bastion user_data는 SSM Agent만 시작한다. 도구 번들을
-업로드하고 `bastion_tools_bundle`의 key/SHA를 입력하면 SSM이 private S3 경로로
-설치한다.
+runner가 필요하다. Bastion user_data는 SSM Agent만 시작한다. 도구(kubectl ·
+helm · eksctl · AWS CLI)는 `00-bootstrap` 의 Image Builder 가 AMI 에 구워 두고,
+`deployment/<env>.json` 의 `bastion_ami_id` 로 그 AMI 를 고정한다.
 
 ## 정적 검증과 배포 파이프라인
 

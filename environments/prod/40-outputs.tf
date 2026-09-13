@@ -39,16 +39,6 @@ output "bastion_role_arn" {
   value       = module.security.bastion_role_arn
 }
 
-output "bastion_tools_bucket" {
-  description = "오프라인 도구 번들 업로드 버킷"
-  value       = module.platform.bastion_tools_bucket
-}
-
-output "bastion_tools_document" {
-  description = "Bastion 도구 설치 SSM 문서"
-  value       = module.platform.bastion_tools_document
-}
-
 # Data
 output "rds_address" {
   description = "RDS MySQL 엔드포인트 주소"

@@ -2,8 +2,8 @@
 mock_provider "aws" {
   override_during = plan
 
-  mock_data "aws_ssm_parameter" {
-    defaults = { value = "ami-0123456789abcdef0" }
+  mock_data "aws_ami" {
+    defaults = { id = "ami-0123456789abcdef0", tags = { Role = "bastion" } }
   }
   mock_resource "aws_instance" {
     defaults = {
@@ -26,6 +26,7 @@ mock_provider "aws" {
 }
 
 variables {
+  bastion_ami_id                = "ami-0123456789abcdef0"
   name_prefix                   = "emr-test"
   common_tags                   = { Environment = "test" }
   bastion_subnet_id             = "subnet-0123456789abcdef0"
@@ -78,24 +79,12 @@ run "connection_output_returns_private_ip_not_instance_id" {
   }
 }
 
-run "offline_bastion_bundle_is_verified_before_installation" {
+run "bastion_boots_the_pinned_baked_image" {
   command = plan
   module { source = "../../modules/40-platform" }
-  variables {
-    bastion_tools_bundle = {
-      key    = "bastion/tools-v1.tar.gz"
-      sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    }
-  }
   assert {
-    condition = (
-      length(aws_ssm_association.bastion_tools) == 1 &&
-      jsondecode(aws_ssm_document.bastion_tools.content).mainSteps[0].action == "aws:downloadContent" &&
-      jsondecode(aws_ssm_document.bastion_tools.content).mainSteps[0].inputs.sourceType == "S3" &&
-      endswith(jsondecode(aws_ssm_document.bastion_tools.content).mainSteps[0].inputs.destinationPath, "/") &&
-      strcontains(join("\n", jsondecode(aws_ssm_document.bastion_tools.content).mainSteps[1].inputs.runCommand), "sha256sum -c")
-    )
-    error_message = "Bastion must download its bundle from S3 and verify the pinned digest before running installers."
+    condition     = aws_instance.bastion.ami == "ami-0123456789abcdef0" && data.aws_ami.bastion.owners == tolist(["self"])
+    error_message = "Bastion must boot the pinned AMI from this account, not the latest public AL2023."
   }
 }
 
@@ -131,11 +120,21 @@ run "edge_delivers_selected_access_fields_to_s3_in_us_east_1" {
   }
 }
 
-run "invalid_bundle_digest_cannot_trigger_installation" {
+run "a_malformed_ami_id_is_rejected" {
   command = plan
   module { source = "../../modules/40-platform" }
   variables {
-    bastion_tools_bundle = { key = "bastion/tools.tar.gz", sha256 = "missing" }
+    bastion_ami_id = "al2023-latest"
   }
-  expect_failures = [var.bastion_tools_bundle]
+  expect_failures = [var.bastion_ami_id]
+}
+
+run "an_image_not_baked_for_the_bastion_is_refused" {
+  command = plan
+  module { source = "../../modules/40-platform" }
+  override_data {
+    target = data.aws_ami.bastion
+    values = { id = "ami-0123456789abcdef0", tags = { Role = "eks-node" } }
+  }
+  expect_failures = [data.aws_ami.bastion]
 }

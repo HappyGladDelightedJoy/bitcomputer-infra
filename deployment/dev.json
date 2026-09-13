@@ -22,7 +22,6 @@
   "enable_cloudwatch_observability": false,
   "existing_rds_log_types": [],
   "mq_log_group_name": "",
-  "bastion_tools_bundle": null,
   "workload_s3_access": {},
   "rds_backup_retention_days": 7,
   "backup_retention_days": 7,

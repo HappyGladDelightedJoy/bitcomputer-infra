@@ -132,25 +132,14 @@ variable "manage_alb_ingress" {
   nullable    = false
 }
 
-variable "bastion_role_arn" {
-  description = "20-security가 만든 Bastion IAM Role ARN. 도구 번들 S3 읽기 정책을 붙일 대상"
+variable "bastion_ami_id" {
+  description = "00-bootstrap Image Builder 가 구운 Bastion AMI ID. scripts/bake_bastion_ami.py 가 출력한다."
   type        = string
-  default     = ""
   nullable    = false
-}
-
-variable "bastion_tools_bundle" {
-  description = "업로드한 Linux x86_64 tar.gz의 S3 key와 SHA-256. null이면 자동 설치하지 않는다."
-  type        = object({ key = string, sha256 = string })
-  default     = null
 
   validation {
-    condition = var.bastion_tools_bundle == null ? true : (
-      can(regex("^bastion/[a-zA-Z0-9._/-]+\\.tar\\.gz$", var.bastion_tools_bundle.key)) &&
-      !strcontains(var.bastion_tools_bundle.key, "..") &&
-      can(regex("^[a-f0-9]{64}$", var.bastion_tools_bundle.sha256))
-    )
-    error_message = "bastion/ 아래의 tar.gz key와 소문자 64자리 SHA-256을 입력한다."
+    condition     = can(regex("^ami-[0-9a-f]{8}([0-9a-f]{9})?$", var.bastion_ami_id))
+    error_message = "ami- 로 시작하는 AMI ID 를 입력한다."
   }
 }
 

@@ -13,8 +13,8 @@ mock_provider "aws" {
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
   }
-  mock_data "aws_ssm_parameter" {
-    defaults = { value = "ami-0123456789abcdef0" }
+  mock_data "aws_ami" {
+    defaults = { id = "ami-0123456789abcdef0", tags = { Role = "bastion" } }
   }
   mock_data "aws_eks_cluster" {
     defaults = {
@@ -33,6 +33,7 @@ mock_provider "aws" { alias = "us_east_1" }
 mock_provider "random" {}
 
 variables {
+  bastion_ami_id                  = "ami-0123456789abcdef0"
   project_name                    = "emr-test"
   environment                     = "prod"
   region                          = "ap-northeast-2"
