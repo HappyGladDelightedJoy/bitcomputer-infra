@@ -1,6 +1,7 @@
 {
   "comment": [
-    "Bastion 도구 번들의 고정 목록. scripts/bastion_tools.py 가 이 파일만 보고 번들을 만든다.",
+    "Bastion 도구의 고정 목록. 00-bootstrap/70-bastion-image.tf 가 이 파일로 AMI 를 굽고,",
+    "scripts/bastion_tools.py 가 같은 파일로 S3 번들을 만든다.",
     "sha256 은 받은 바이트를 검증하는 값이다. 버전을 올릴 때는 업스트림이 게시한 체크섬을",
     "그대로 옮겨 적는다 - kubectl 은 <url>.sha256, helm 은 .sha256sum, eksctl 은 릴리스의",
     "eksctl_checksums.txt, AWS CLI 는 게시된 체크섬이 없어 받은 파일의 sha256 을 기록한다.",
