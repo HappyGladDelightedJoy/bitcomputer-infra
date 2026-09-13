@@ -188,9 +188,11 @@ class DocumentationTests(unittest.TestCase):
     def test_the_docstring_names_where_the_default_inputs_come_from(self):
         doc = gitops_values.__doc__
         for phrase in ('build/deploy/outputs.json', 'build/deploy/context.json',
-                       'scripts/local_inputs.py handoff-inputs', 'infra PR #46', 'deploy.py export',
+                       'scripts/local_inputs.py handoff-inputs', 'deploy.py export',
                        '--outputs', '--context'):
             self.assertIn(phrase, doc)
+        # The named producer has to exist, or the docstring sends the operator nowhere.
+        self.assertTrue((Path(gitops_values.ROOT) / 'scripts/local_inputs.py').is_file())
 
 
 class CliTests(Base):
