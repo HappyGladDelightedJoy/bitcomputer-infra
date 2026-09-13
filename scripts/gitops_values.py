@@ -14,21 +14,28 @@ every browser request into a 403. This rewrites exactly those lines and nothing 
 
 Values come from handoff.update_values, the same mapping the CI handoff renders. Edits
 are line-level so comments and layout survive; after editing, every file is parsed
-again and must equal the original with only those values changed.
+again and must equal the original with only those values changed. argocd/ and
+bootstrap/ belong to the prod cluster alone, so a context naming any other cluster is
+refused before anything is staged.
 
     python scripts/gitops_values.py --gitops-dir ../bitcomputer-gitops            # show
     python scripts/gitops_values.py --gitops-dir ../bitcomputer-gitops --write    # write
     python scripts/gitops_values.py --gitops-dir ../bitcomputer-gitops --pr       # branch, commit, PR
 
---pr works in a temporary worktree off origin/main, pushes a branch and opens a pull
-request. Merging stays with a person: that click is the moment prod changes.
+--pr works in a detached temporary worktree off origin/main, pushes a new branch named
+for the build and the current UTC time, and opens a pull request; no local branch is
+created, so the same build can open another pull request later. Merging stays with a
+person: that click is the moment prod changes.
 
-Inputs default to build/deploy/outputs.json and context.json from local_inputs.py
-handoff-inputs, and deployment/handoff-<env>.json. The llm-gateway role is read from the
+Inputs default to build/deploy/outputs.json and build/deploy/context.json. Locally
+scripts/local_inputs.py handoff-inputs produces them (added in infra PR #46); in CI
+deploy.py export or apply does. --outputs and --context override either path. Settings
+default to deployment/handoff-<env>.json, and the llm-gateway role is read from the
 eksctl stack when the settings do not name it.
 """
 import argparse
 import copy
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
@@ -197,7 +204,17 @@ class Plan:
         ensure(yaml.safe_load(after) == target, f'{relative}: the edit changed more than the intended values')
         self.texts[relative] = after
 
+    def cluster(self):
+        # argocd/ and bootstrap/ are not per environment: rewriting them for a dev context
+        # would point the prod load balancer controller at the dev VPC.
+        path = ('spec', 'source', 'helm', 'valuesObject', 'clusterName')
+        name = dig(yaml.safe_load(self.read(LBC)), path)
+        ensure(name == self.context['cluster_name'],
+               f'{LBC} is for {name}, not {self.context["cluster_name"]}; argocd/ and bootstrap/ serve that cluster only')
+
     def build(self):
+        # Refuse a foreign cluster before values() and repository_urls() stage anything.
+        self.cluster()
         self.values()
         self.repository_urls()
         self.vpc()
@@ -225,43 +242,45 @@ def git(*args, cwd):
     return subprocess.run(['git', *args], cwd=cwd, capture_output=True, text=True, encoding='utf-8', check=True).stdout
 
 
-def open_pull_request(plan, gitops, command=subprocess.run):
+def open_pull_request(plan, gitops, command=subprocess.run, now=None):
     context = plan.context
-    branch = f'infra-values/{context["environment"]}-{context["stage"]}-{context["source_sha"][:7]}'
+    # The GitOps repository keeps merged head branches, and a squash merge leaves main
+    # off that branch's history, so reusing a name would be rejected as non-fast-forward.
+    # The UTC time makes every run push a branch of its own.
+    stamp = (now or datetime.now(timezone.utc)).strftime('%Y%m%d%H%M%S')
+    branch = f'infra-values/{context["environment"]}-{context["stage"]}-{context["source_sha"][:7]}-{stamp}'
     git('fetch', 'origin', 'main', cwd=gitops)
     folder = Path(tempfile.mkdtemp(prefix='gitops-values-'))
     worktree = folder / 'checkout'
-    git('worktree', 'add', str(worktree), '-b', branch, 'origin/main', cwd=gitops)
-    pushed = False
     try:
-        # The plan was made against the given checkout; rebuild it on origin/main so a
-        # stale local checkout cannot produce a pull request against old content.
-        fresh = Plan(worktree, plan.outputs, plan.context, plan.settings).build()
-        if not fresh.changes:
-            print('origin/main already matches this build; no pull request opened.')
-            return None
-        fresh.write()
-        git('add', *fresh.texts, cwd=worktree)
-        title = f'chore({context["environment"]}): {context["stage"]} 단계 인프라 식별자로 값을 맞춘다'
-        body = ('infra `scripts/gitops_values.py` 가 terraform output 으로 만든 변경이다.\n\n'
-                f'- 기준: infra `{context["source_sha"]}`, stage `{context["stage"]}`\n\n'
-                '```\n' + fresh.summary() + '\n```\n')
-        git('commit', '-m', title, cwd=worktree)
-        git('push', '-u', 'origin', branch, cwd=worktree)
-        pushed = True
-        result = command(['gh', 'pr', 'create', '--repo', REPOSITORY, '--base', 'main', '--head', branch,
-                          '--title', title, '--body', body], cwd=worktree, capture_output=True, text=True,
-                         encoding='utf-8', check=True)
-        url = result.stdout.strip()
-        print(fresh.summary())
-        print(f'pull request {url}')
-        return url
+        # Detached: no local branch exists to collide with the next run or be left behind.
+        git('worktree', 'add', '--detach', str(worktree), 'origin/main', cwd=gitops)
+        try:
+            # The plan was made against the given checkout; rebuild it on origin/main so a
+            # stale local checkout cannot produce a pull request against old content.
+            fresh = Plan(worktree, plan.outputs, plan.context, plan.settings).build()
+            if not fresh.changes:
+                print('origin/main already matches this build; no pull request opened.')
+                return None
+            fresh.write()
+            git('add', *fresh.texts, cwd=worktree)
+            title = f'chore({context["environment"]}): {context["stage"]} 단계 인프라 식별자로 값을 맞춘다'
+            body = ('infra `scripts/gitops_values.py` 가 terraform output 으로 만든 변경이다.\n\n'
+                    f'- 기준: infra `{context["source_sha"]}`, stage `{context["stage"]}`\n\n'
+                    '```\n' + fresh.summary() + '\n```\n')
+            git('commit', '-m', title, cwd=worktree)
+            git('push', 'origin', f'HEAD:refs/heads/{branch}', cwd=worktree)
+            result = command(['gh', 'pr', 'create', '--repo', REPOSITORY, '--base', 'main', '--head', branch,
+                              '--title', title, '--body', body], cwd=worktree, capture_output=True, text=True,
+                             encoding='utf-8', check=True)
+            url = result.stdout.strip()
+            print(fresh.summary())
+            print(f'pull request {url}')
+            return url
+        finally:
+            git('worktree', 'remove', '--force', str(worktree), cwd=gitops)
     finally:
-        git('worktree', 'remove', '--force', str(worktree), cwd=gitops)
         shutil.rmtree(folder, ignore_errors=True)
-        if not pushed:
-            # Nothing reached origin; leave no local branch that would block the next run.
-            git('branch', '-D', branch, cwd=gitops)
 
 
 def main(argv=None):

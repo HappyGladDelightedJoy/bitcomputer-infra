@@ -1,4 +1,5 @@
 """The GitOps value writer against a snapshot of bitcomputer-gitops main (5th prod build)."""
+from datetime import datetime, timezone
 import io
 import json
 import os
@@ -22,10 +23,12 @@ URL_FILES = ['argocd/platform-bitcomputer.yaml', 'argocd/platform-external-secre
              'argocd/platform-gateway-api-crds.yaml', 'argocd/platform-karpenter-resources.yaml',
              'argocd/root-app.yaml', 'bootstrap/root-app.yaml']
 VALUES = 'envs/prod/values.yaml'
+FIRST = datetime(2026, 9, 13, 1, 2, 3, tzinfo=timezone.utc)
+SECOND = datetime(2026, 9, 14, 4, 5, 6, tzinfo=timezone.utc)
 
 
-def role_settings():
-    return {key: value for key, value in settings().items() if key != 'identity_center'}
+def role_settings(environment='prod'):
+    return {key: value for key, value in settings(environment).items() if key != 'identity_center'}
 
 
 class Base(unittest.TestCase):
@@ -154,12 +157,40 @@ class RefusalTests(Base):
             self.plan()
         self.assertIn('found 0', str(caught.exception))
 
+    def test_a_dev_context_does_not_touch_the_prod_argocd_files(self):
+        # envs/dev exists, but argocd/ and bootstrap/ are prod's: a dev build must not
+        # point the prod load balancer controller at the dev VPC.
+        (self.gitops / 'envs/dev').mkdir()
+        shutil.copyfile(self.gitops / VALUES, self.gitops / 'envs/dev/values.yaml')
+        files = sorted(p for p in self.gitops.rglob('*') if p.is_file())
+        before = {p: p.read_bytes() for p in files}
+        with self.assertRaises(ValueError) as caught:
+            gitops_values.Plan(self.gitops, valid_outputs('dev', 'cluster'), context_for('dev', 'cluster'),
+                               role_settings('dev')).build().write()
+        self.assertIn('emr-platform-prod, not emr-platform-dev', str(caught.exception))
+        self.assertEqual(sorted(p for p in self.gitops.rglob('*') if p.is_file()), files)
+        self.assertEqual({p: p.read_bytes() for p in files}, before)
+
     def test_nothing_is_written_when_any_file_is_refused(self):
-        (self.gitops / gitops_values.LBC).write_text('spec: {}\n', encoding='utf-8')
+        # The last file is refused after values.yaml and the repoURLs were already staged.
+        lbc = self.gitops / gitops_values.LBC
+        lbc.write_text(self.text(gitops_values.LBC).replace('vpcId:', 'vpcIdOld:'), encoding='utf-8')
         before = self.text(VALUES)
-        with self.assertRaises(ValueError):
-            gitops_values.Plan(self.gitops, valid_outputs(), context_for(), role_settings()).build().write()
+        plan = gitops_values.Plan(self.gitops, valid_outputs(), context_for(), role_settings())
+        with self.assertRaises(ValueError) as caught:
+            plan.build().write()
+        self.assertIn('vpcId', str(caught.exception))
+        self.assertIn(VALUES, plan.texts)
         self.assertEqual(self.text(VALUES), before)
+
+
+class DocumentationTests(unittest.TestCase):
+    def test_the_docstring_names_where_the_default_inputs_come_from(self):
+        doc = gitops_values.__doc__
+        for phrase in ('build/deploy/outputs.json', 'build/deploy/context.json',
+                       'scripts/local_inputs.py handoff-inputs', 'infra PR #46', 'deploy.py export',
+                       '--outputs', '--context'):
+            self.assertIn(phrase, doc)
 
 
 class CliTests(Base):
@@ -217,35 +248,99 @@ class PullRequestTests(Base):
         self.gh.append(argv)
         return subprocess.CompletedProcess(argv, 0, stdout='https://github.com/example/pull/1\n', stderr='')
 
-    def test_a_branch_is_pushed_from_origin_main_and_a_pr_opened(self):
-        plan = self.plan()
+    def open(self, plan=None, now=FIRST, command=None):
         with redirect_stdout(io.StringIO()):
-            url = gitops_values.open_pull_request(plan, self.gitops, command=self.fake_gh)
+            return gitops_values.open_pull_request(plan or self.plan(), self.gitops,
+                                                   command=command or self.fake_gh, now=now)
+
+    def local_branches(self):
+        return self.git('branch', '--list', 'infra-values/*', cwd=self.gitops)
+
+    def worktrees(self):
+        return len(self.git('worktree', 'list', cwd=self.gitops).strip().splitlines())
+
+    def test_a_branch_is_pushed_from_origin_main_and_a_pr_opened(self):
+        url = self.open()
         self.assertEqual(url, 'https://github.com/example/pull/1')
-        branch = 'infra-values/prod-cluster-aaaaaaa'
+        branch = 'infra-values/prod-cluster-aaaaaaa-20260913010203'
         self.assertIn(branch, self.git('branch', '--list', cwd=self.origin))
         shown = self.git('show', f'{branch}:{VALUES}', cwd=self.origin)
         self.assertIn('fs-123abc', shown)
         self.assertEqual(self.gh[0][:3], ['gh', 'pr', 'create'])
         self.assertIn('HappyGladDelightedJoy/bitcomputer-gitops', self.gh[0])
+        self.assertEqual(self.gh[0][self.gh[0].index('--head') + 1], branch)
+
+    def test_no_local_branch_is_left_after_a_pull_request(self):
+        self.open()
+        self.assertEqual(self.local_branches(), '')
+        self.assertEqual(self.worktrees(), 1)
+
+    def test_the_same_build_opens_a_second_pull_request_after_the_first_is_merged(self):
+        self.open(now=FIRST)
+        first = self.gh[0][self.gh[0].index('--head') + 1]
+        # A squash merge: main gets the same change as a new commit, not the branch's history,
+        # so the merged branch left on origin cannot be fast-forwarded from the new main.
+        self.git('fetch', 'origin', cwd=self.gitops)
+        self.git('merge', '--squash', f'origin/{first}', cwd=self.gitops)
+        self.git('commit', '-m', 'squash merge', cwd=self.gitops)
+        self.git('push', 'origin', 'main', cwd=self.gitops)
+        outputs = valid_outputs('prod', 'cluster')
+        outputs['efs_id']['value'] = 'fs-456def'
+        url = self.open(self.plan(outputs=outputs), now=SECOND)
+        self.assertEqual(url, 'https://github.com/example/pull/1')
+        second = self.gh[1][self.gh[1].index('--head') + 1]
+        self.assertEqual(second, 'infra-values/prod-cluster-aaaaaaa-20260914040506')
+        self.assertNotEqual(first, second)
+        remote = self.git('branch', '--list', cwd=self.origin)
+        self.assertIn(first, remote)
+        self.assertIn(second, remote)
+        self.assertIn('fs-456def', self.git('show', f'{second}:{VALUES}', cwd=self.origin))
+        self.assertEqual(self.local_branches(), '')
+        self.assertEqual(self.worktrees(), 1)
+
+    def test_a_failed_gh_after_the_push_leaves_no_branch_or_worktree(self):
+        def failing_gh(argv, **kwargs):
+            raise subprocess.CalledProcessError(1, argv, stderr='gh: not logged in')
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.open(command=failing_gh)
+        self.assertIn('infra-values/prod-cluster-aaaaaaa-20260913010203', self.git('branch', '--list', cwd=self.origin))
+        self.assertEqual(self.local_branches(), '')
+        self.assertEqual(self.worktrees(), 1)
+
+    def test_the_temporary_folder_is_removed_when_worktree_add_fails(self):
+        real, made = tempfile.mkdtemp, []
+
+        def blocked_mkdtemp(**kwargs):
+            # A leftover checkout directory makes git worktree add refuse the path.
+            folder = Path(real(dir=self.temp.name, **kwargs))
+            (folder / 'checkout').mkdir()
+            (folder / 'checkout/stray').write_text('x', encoding='utf-8')
+            made.append(folder)
+            return str(folder)
+        with patch.object(gitops_values.tempfile, 'mkdtemp', blocked_mkdtemp):
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                self.open()
+        self.assertIn('worktree', caught.exception.cmd)
+        self.assertEqual(len(made), 1)
+        self.assertFalse(made[0].exists())
+        self.assertEqual(self.local_branches(), '')
+        self.assertEqual(self.worktrees(), 1)
 
     def test_the_local_checkout_is_left_as_it_was(self):
         before = self.text(VALUES)
-        with redirect_stdout(io.StringIO()):
-            gitops_values.open_pull_request(self.plan(), self.gitops, command=self.fake_gh)
+        self.open()
         self.assertEqual(self.text(VALUES), before)
         self.assertEqual(self.git('status', '--porcelain', cwd=self.gitops), '')
-        self.assertEqual(len(self.git('worktree', 'list', cwd=self.gitops).strip().splitlines()), 1)
+        self.assertEqual(self.worktrees(), 1)
 
     def test_no_pr_when_origin_main_already_matches(self):
         self.plan().write()
         self.git('commit', '-am', 'already applied', cwd=self.gitops)
         self.git('push', 'origin', 'main', cwd=self.gitops)
-        with redirect_stdout(io.StringIO()):
-            url = gitops_values.open_pull_request(self.plan(), self.gitops, command=self.fake_gh)
+        url = self.open()
         self.assertIsNone(url)
         self.assertEqual(self.gh, [])
-        self.assertEqual(self.git('branch', '--list', 'infra-values/*', cwd=self.gitops), '')
+        self.assertEqual(self.local_branches(), '')
 
 
 if __name__ == '__main__':
