@@ -83,7 +83,16 @@ run "bastion_boots_the_pinned_baked_image" {
   command = plan
   module { source = "../../modules/40-platform" }
   assert {
-    condition     = aws_instance.bastion.ami == "ami-0123456789abcdef0" && data.aws_ami.bastion.owners == tolist(["self"])
+    # mock 의 id 가 변수와 같아서 ami 값만 비교하면 image-id 필터가 빠져도 통과한다.
+    # 조회 조건이 변수로 고정한 ID 인지 필터를 직접 확인한다.
+    condition = (
+      aws_instance.bastion.ami == data.aws_ami.bastion.id &&
+      data.aws_ami.bastion.owners == tolist(["self"]) &&
+      anytrue([
+        for f in data.aws_ami.bastion.filter :
+        f.name == "image-id" && tolist(f.values) == tolist([var.bastion_ami_id])
+      ])
+    )
     error_message = "Bastion must boot the pinned AMI from this account, not the latest public AL2023."
   }
 }

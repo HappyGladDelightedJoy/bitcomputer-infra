@@ -5,7 +5,7 @@
 # CI(scripts/deploy.py)는 이 파일이 아니라 deployment/prod.json 을 읽고, 네 단계
 # 플래그와 alb_arn 은 stage 에서 만든다. 아래 값 중 그 여섯을 뺀 나머지는
 # prod.json 과 같아야 한다 - 둘 중 하나만 고치면 CI 와 로컬 plan 이 갈린다.
-# 비밀은 없다(계정 ID·ARN·로그 그룹 이름·번들 해시뿐).
+# 비밀은 없다(계정 ID·ARN·로그 그룹 이름뿐).
 #
 # prod: 독립 VPC/state. NAT/인터넷 경로 없이 VPC Endpoint를 사용한다.
 environment               = "prod"
@@ -37,8 +37,8 @@ existing_rds_log_types = []
 # foundation apply 후 output mq_general_log_group의 값을 넣으면 import + retention 관리.
 mq_log_group_name = "/aws/amazonmq/broker/b-6e461f55-9ea1-4932-8d8d-9805e340566e/general"
 
-# 도구 번들을 bastion/ 아래 업로드한 후 { key = "bastion/tools-v1.tar.gz", sha256 = "64자리 실제 해시" } 입력.
-bastion_tools_bundle = { key = "bastion/tools-v1.tar.gz", sha256 = "db03abb993bd907f742141b48ca06c2ddc594e2f6c72e7dc8a39b3ca13a68af3" }
+# scripts/bake_bastion_ami.py 가 출력한 Bastion AMI ID. deployment/prod.json 의 값과 같아야 한다.
+bastion_ami_id = "ami-07f41e52140877de2"
 # 현재 차트는 X-ray 파일을 EFS/이미지에서 사용한다. S3 소비자가 생길 때만 SA 계약을 추가한다.
 workload_s3_access = {}
 

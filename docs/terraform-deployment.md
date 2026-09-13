@@ -238,8 +238,9 @@ kubectl apply -f clusters/prod/bootstrap/appproject-default.yaml
 kubectl apply -f clusters/prod/bootstrap/root-app.yaml
 ```
 
-Bastion에는 인터넷 연결 실행기에서 만든 검증된 도구/manifest 번들을 S3로 반입한다.
-[도구 번들 절차](2026-09-06-data-completion.md#nat-없는-bastion-도구-설치)를 따른다.
+Bastion 도구(kubectl/Helm/eksctl/AWS CLI)는 00-bootstrap의 Image Builder 파이프라인이 AMI에 구워 둔다.
+`python scripts/bake_bastion_ami.py`(이미 구운 이미지는 `--latest`)가 출력한 ID를
+`deployment/<env>.json`의 `bastion_ami_id`에 고정한다. [Bastion AMI 절차](../00-bootstrap/README.md#bastion-ami)를 따른다.
 VPC 안에서 GitHub·공개 registry에 접속할 수 있다고 가정하지 않는다. 이미지·차트는 ECR에
 먼저 미러하고, managed Argo CD는 CodeConnections로 Git 소스를 읽는다. IRSA는 regional STS
 endpoint를 사용해야 하며 해당 VPC endpoint와 workload 설정을 검증한다. 앱 이미지 CI와
