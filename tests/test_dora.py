@@ -29,10 +29,11 @@ IMAGES = [f'{REGISTRY}/emr/spring-boot:sha-{COMMIT}',
 def bastion_output(applied=(f'0.3.0 {GITOPS}',), compared=(f'0.3.0 {GITOPS}',), ready=True,
                    applied_scalar='', compared_scalar='',
                    phase='Succeeded', sync='Synced', health='Healthy', finished=FINISHED,
-                   images=None):
+                   images=None, absent=False):
     """Both jsonpaths print under the same prefix: the multi-source range first,
     then the single-source scalar. Exactly one of them carries a value."""
     lines = [dora.READY] if ready else []
+    lines.extend([dora.ABSENT] if absent else [])
     for key, values, scalar in (('compared', compared, compared_scalar),
                                 ('applied', applied, applied_scalar)):
         lines.append((f'{key} ' + ' '.join(values)).rstrip())
@@ -56,6 +57,10 @@ class FakeAws:
         stored = ([{'Value': json.dumps(self.cursor)}] if self.cursor is not None else [])
         return {
             ('eks', 'list-clusters'): {'clusters': ['emr-platform-dev', 'emr-platform-prod']},
+            ('eks', 'describe-cluster'): {'cluster': {'name': 'emr-platform-prod', 'status': 'ACTIVE'}},
+            ('eks', 'list-access-entries'): {'accessEntries': [
+                'arn:aws:iam::123456789012:role/emr-platform-prod-node',
+                'arn:aws:iam::123456789012:role/emr-platform-prod-bastion']},
             ('ec2', 'describe-instances'): {'Reservations': [{'Instances': [{'InstanceId': 'i-0bastion'}]}]},
             ('ssm', 'send-command'): {'Command': {'CommandId': 'c-1'}},
             ('ssm', 'get-command-invocation'): {'Status': 'Success',
@@ -200,6 +205,20 @@ class ReadingTests(Base):
         self.assertEqual((reading['phase'], reading['sync'], reading['health']),
                          ('Failed', 'OutOfSync', 'Degraded'))
 
+    def test_the_absent_marker_wins_over_every_other_check(self):
+        # Without it the empty fields would be refused as a sync that never happened.
+        self.assertIn('has not been created yet', self.read(absent=True, applied=(), compared=(), images=[]))
+        # Even ahead of the READY check: the marker is the more specific explanation.
+        self.assertIn('has not been created yet', self.read(absent=True, ready=False))
+
+    def test_the_remote_script_marks_a_missing_application_right_after_ready(self):
+        script = dora.REMOTE.substitute(region='ap-northeast-2', cluster='emr-platform-prod',
+                                        ready=dora.READY, absent=dora.ABSENT,
+                                        application='bitcomputer', namespace='bitcomputer').splitlines()
+        marker = script[script.index(f'echo {dora.READY}') + 1]
+        self.assertIn('kubectl -n argocd get application bitcomputer -o name', marker)
+        self.assertTrue(marker.endswith(f'|| echo {dora.ABSENT}'), marker)
+
 
 class TornDownTests(Base):
     """prod is torn down between builds; the 30-minute schedule must not fail then."""
@@ -212,16 +231,90 @@ class TornDownTests(Base):
         self.assertEqual([entry[1:3] for entry in self.harness.journal], [('eks', 'list-clusters')])
 
     def test_a_standing_cluster_without_a_bastion_still_fails(self):
+        # ACTIVE and the access entry granted: past the build window, so this is a fault.
         aws = FakeAws(self.harness.journal, overrides={('ec2', 'describe-instances'): {'Reservations': []}})
         with self.assertRaises(dora.DoraError) as caught:
             self.harness.collector(aws=aws).run()
         self.assertIn('found 0', str(caught.exception))
+        self.assertEqual(len(aws.calls('eks', 'describe-cluster')), 1)
+        self.assertEqual(len(aws.calls('eks', 'list-access-entries')), 1)
 
     def test_a_cluster_with_a_similar_name_does_not_count(self):
         aws = FakeAws(self.harness.journal,
                       overrides={('eks', 'list-clusters'): {'clusters': ['emr-platform-prod-old']}})
         self.assertEqual(self.harness.collector(aws=aws).run(), 0)
         self.assertEqual(aws.calls('ec2', 'describe-instances'), [])
+
+    def test_a_cluster_that_is_not_active_is_skipped_without_touching_the_bastion(self):
+        # CREATING during a build, DELETING during a teardown: the cluster is
+        # listed but nothing on it can be read yet.
+        for status in ('CREATING', 'DELETING'):
+            harness = Harness()
+            self.addCleanup(harness.close)
+            aws = FakeAws(harness.journal, overrides={('eks', 'describe-cluster'): {
+                'cluster': {'name': 'emr-platform-prod', 'status': status}}})
+            collector = harness.collector(aws=aws)
+            self.assertEqual(collector.run(), 0)
+            self.assertIn(status, collector.out.getvalue())
+            self.assertEqual([entry[1:3] for entry in harness.journal],
+                             [('eks', 'list-clusters'), ('eks', 'describe-cluster')])
+            self.assertIn('emr-platform-prod', aws.calls('eks', 'describe-cluster')[0])
+
+    def test_an_updating_cluster_is_still_observed(self):
+        aws = FakeAws(self.harness.journal, overrides={('eks', 'describe-cluster'): {
+            'cluster': {'name': 'emr-platform-prod', 'status': 'UPDATING'}}})
+        collector = self.harness.collector(aws=aws)
+        self.assertEqual(collector.run(), 0)
+        self.assertEqual(len(aws.calls('ssm', 'send-command')), 1)
+        self.assertIn('observed', collector.out.getvalue())
+
+    def test_a_failed_or_unknown_cluster_status_is_a_fault(self):
+        for status in ('FAILED', ''):
+            harness = Harness()
+            self.addCleanup(harness.close)
+            aws = FakeAws(harness.journal, overrides={('eks', 'describe-cluster'): {
+                'cluster': {'name': 'emr-platform-prod', 'status': status}}})
+            with self.assertRaises(dora.DoraError) as caught:
+                harness.collector(aws=aws).run()
+            self.assertIn(status or '(no status)', str(caught.exception))
+            self.assertEqual(aws.calls('ssm', 'send-command'), [])
+
+    def test_an_application_before_its_first_sync_is_skipped(self):
+        output = bastion_output(applied=(), phase='', sync='OutOfSync', health='Missing', finished='')
+        aws = FakeAws(self.harness.journal, output=output)
+        collector = self.harness.collector(aws=aws)
+        self.assertEqual(collector.run(), 0)
+        self.assertIn('has not finished its first sync yet', collector.out.getvalue())
+        self.assertEqual(self.harness.http.posts('datadoghq.com'), [])
+        self.assertEqual(aws.calls('ssm', 'put-parameter'), [])
+
+    def test_a_cluster_without_the_bastion_access_entry_is_skipped(self):
+        # enable_bastion_cluster_access comes after the cluster in a build and
+        # before it in a teardown. The node role and another environment's
+        # Bastion do not count, nor does a role whose name only starts the same.
+        aws = FakeAws(self.harness.journal, overrides={('eks', 'list-access-entries'): {'accessEntries': [
+            'arn:aws:iam::123456789012:role/emr-platform-prod-node',
+            'arn:aws:iam::123456789012:role/emr-platform-dev-bastion',
+            'arn:aws:iam::123456789012:role/emr-platform-prod-bastion-old']}})
+        collector = self.harness.collector(aws=aws)
+        self.assertEqual(collector.run(), 0)
+        self.assertIn('not granted yet', collector.out.getvalue())
+        self.assertIn('emr-platform-prod', aws.calls('eks', 'list-access-entries')[0])
+        self.assertEqual(aws.calls('ec2', 'describe-instances'), [])
+        self.assertEqual([entry for entry in self.harness.journal if entry[1] == 'ssm'], [])
+
+    def test_an_application_that_does_not_exist_yet_is_skipped(self):
+        # Access granted, Argo CD not bootstrapped: every field is empty and the
+        # namespace holds no deployment, which must not read as a failed sync.
+        output = bastion_output(absent=True, applied=(), compared=(), phase='', sync='', health='',
+                                finished='', images=[])
+        aws = FakeAws(self.harness.journal, output=output)
+        collector = self.harness.collector(aws=aws)
+        self.assertEqual(collector.run(), 0)
+        self.assertIn('has not been created yet', collector.out.getvalue())
+        self.assertEqual(self.harness.http.posts('datadoghq.com'), [])
+        self.assertEqual(self.harness.http.gets(), [])
+        self.assertEqual(aws.calls('ssm', 'put-parameter'), [])
 
 
 class GateTests(Base):

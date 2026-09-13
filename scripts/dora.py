@@ -50,6 +50,7 @@ TERMINAL = {'Success', 'Cancelled', 'TimedOut', 'Failed'}
 SHA = re.compile(r'[0-9a-f]{40}')
 IMAGE_TAG = re.compile(r'sha-([0-9a-f]{7,40})')
 READY = 'ready'
+ABSENT = 'absent'
 # Datadog rejects series points more than one hour old. Stay well inside it:
 # the run itself takes minutes, and the margin is what keeps a normal run honest.
 LATE_AFTER = 3000
@@ -66,7 +67,9 @@ DEFAULTS = {
 # own prefix. update-kubeconfig is the exception: without it every later line
 # would fail for the same hidden reason, so it exits and the caller reports the
 # captured stderr. The READY marker separates "kubectl never ran" from "the
-# Application has no such field".
+# Application has no such field". The ABSENT marker separates "the Application
+# has not been created yet" - a build that granted the Bastion access but has not
+# bootstrapped Argo CD - from "the Application has never synced".
 REMOTE = string.Template(r'''set -u
 export HOME=/root
 export PATH=/usr/local/bin:$$PATH
@@ -75,6 +78,7 @@ aws eks update-kubeconfig --region $region --name $cluster >/dev/null || {
   exit 1
 }
 echo $ready
+kubectl -n argocd get application $application -o name >/dev/null || echo $absent
 printf 'compared '; kubectl -n argocd get application $application -o jsonpath='{range .status.sync.revisions[*]}{@} {end}'; printf '\n'
 printf 'compared '; kubectl -n argocd get application $application -o jsonpath='{.status.sync.revision}'; printf '\n'
 printf 'applied '; kubectl -n argocd get application $application -o jsonpath='{range .status.operationState.syncResult.revisions[*]}{@} {end}'; printf '\n'
@@ -191,15 +195,42 @@ class Dora:
 
     # --- observation ------------------------------------------------------
     def standing(self):
-        """Whether the cluster exists at all. prod is torn down between builds.
+        """Whether the cluster exists and is ACTIVE. prod is torn down between builds.
 
         The schedule runs every 30 minutes whether or not anything is deployed. A
         missing cluster is the normal state between builds, not a failure - without
-        this the job fails 48 times a day while prod is down. Only the absence of the
-        cluster is excused: a cluster without exactly one running Bastion still fails.
+        this the job fails 48 times a day while prod is down. A cluster that is still
+        CREATING or already DELETING is the same window seen from inside, so it is
+        excused too. UPDATING keeps serving the API and is observed. Any other status,
+        FAILED above all, is a fault and still fails. Says why when it answers no.
         """
         clusters = self.aws('eks', 'list-clusters').get('clusters', [])
-        return self.cluster in clusters
+        if self.cluster not in clusters:
+            self.say(f'cluster {self.cluster} does not exist; the environment is torn down, nothing to observe')
+            return False
+        status = self.aws('eks', 'describe-cluster', '--name', self.cluster).get('cluster', {}).get('status', '')
+        if status in ('CREATING', 'PENDING', 'DELETING'):
+            self.say(f'cluster {self.cluster} is {status}; a build or teardown is in progress, nothing to observe')
+            return False
+        require(status in ('ACTIVE', 'UPDATING'),
+                f'cluster {self.cluster} is {status or "(no status)"}; it is neither being built nor usable')
+        return True
+
+    def granted(self):
+        """Whether the Bastion role holds an access entry on the cluster.
+
+        enable_bastion_cluster_access is a later build stage than the cluster and an
+        earlier teardown stage, so an ACTIVE cluster without the entry is still that
+        window. Checked before the Bastion lookup: only past this point is a cluster
+        without exactly one running Bastion a failure.
+        """
+        entries = self.aws('eks', 'list-access-entries', '--cluster-name', self.cluster).get('accessEntries', [])
+        role = f':role/{self.prefix}-bastion'
+        if any(str(entry).endswith(role) for entry in entries):
+            return True
+        self.say(f'Bastion cluster access is not granted yet on {self.cluster}; '
+                 'a build or teardown is in progress, nothing to observe')
+        return False
 
     def bastion(self):
         reservations = self.aws('ec2', 'describe-instances',
@@ -211,7 +242,7 @@ class Dora:
 
     def observe(self):
         instance = self.bastion()
-        script = REMOTE.substitute(region=self.region, cluster=self.cluster, ready=READY,
+        script = REMOTE.substitute(region=self.region, cluster=self.cluster, ready=READY, absent=ABSENT,
                                    application=self.application, namespace=self.namespace)
         command = self.aws('ssm', 'send-command', '--instance-ids', instance,
                            '--document-name', 'AWS-RunShellScript',
@@ -238,7 +269,15 @@ class Dora:
         return self.reading(invocation.get('StandardOutputContent', ''), problem)
 
     def reading(self, output, problem=''):
-        """Turn the Bastion output into the facts a deployment is made of."""
+        """Turn the Bastion output into the facts a deployment is made of.
+
+        Returns a reason string instead when there is nothing to observe yet: the
+        Application has not been created, or it has not finished its first sync.
+        """
+        # Looked for first: every field after it failed for the same reason, and
+        # the parsing below would report that as a sync that never happened.
+        if any(line.split()[:1] == [ABSENT] for line in output.splitlines()):
+            return 'has not been created yet; the build has not bootstrapped Argo CD'
         fields, images, ready = {}, [], False
         for line in output.splitlines():
             parts = line.split()
@@ -252,6 +291,11 @@ class Dora:
                 fields.setdefault(parts[0], []).extend(parts[1:])
         require(ready, 'The Bastion never reached kubectl'
                 + (f': {problem}' if problem else '; the kubeconfig step did not report'))
+        # A freshly bootstrapped Application syncs for about fifteen minutes before it
+        # records any operation. No operation phase and no applied commit is that
+        # window; an operation that ran without a commit is still a fault below.
+        if not fields.get('phase') and not commits_of(fields.get('applied', [])):
+            return 'has not finished its first sync yet'
 
         def single(key, what):
             found = commits_of(fields.get(key, []))
@@ -389,10 +433,12 @@ class Dora:
 
     # --- entry point ------------------------------------------------------
     def run(self, dry_run=False):
-        if not self.standing():
-            self.say(f'cluster {self.cluster} does not exist; the environment is torn down, nothing to observe')
+        if not self.standing() or not self.granted():
             return 0
         reading = self.observe()
+        if isinstance(reading, str):
+            self.say(f'Application {self.application} {reading}; nothing to observe')
+            return 0
         self.say(f'observed {self.application} applied {reading["revision"][:12]} '
                  f'image sha-{reading["commit"]} {reading["phase"]}/{reading["sync"]}/{reading["health"]}')
 
