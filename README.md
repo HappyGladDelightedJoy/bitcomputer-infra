@@ -93,21 +93,29 @@ stage 가 만든다. CI 는 `deploy.py` 로, 로컬은 `local_inputs.py` 로 **�
 python scripts/local_inputs.py tfvars --environment prod --stage foundation
 terraform -chdir=environments/prod plan -out foundation.tfplan
 terraform -chdir=environments/prod apply foundation.tfplan
-python scripts/local_inputs.py tfvars --environment prod --stage foundation   # MQ 로그 그룹 import
+python scripts/local_inputs.py tfvars --environment prod --stage foundation   # MQ 로그 그룹이 생겼으면 넣을 줄을 보여 주고 거부한다
 ```
 
 | 명령 | 하는 일 |
 |---|---|
-| `tfvars --stage <단계>` | `environments/<env>/terraform.tfvars.json` 을 쓴다(자동 로드, `-var-file` 불필요). 쓰기 전에 그 단계의 전제를 CI 와 같게 확인한다 - 클러스터 ACTIVE, OIDC, capability, CodeConnections AVAILABLE, ALB. edge 는 `elbv2.k8s.aws/cluster` 태그로 ALB 를 찾는다. MQ general 로그 그룹은 브로커가 만든 뒤에 채운다 |
-| `tfvars --stage <단계> --teardown` | 철거용. 전제 확인을 건너뛰고 플래그를 내린다 |
-| `handoff-inputs` | `build/deploy/outputs.json`·`context.json` 을 BOM 없는 UTF-8 로 쓴다. 추적 파일에 커밋 안 된 변경이 있으면 거부한다 |
+| `tfvars --stage <단계>` | `environments/<env>/terraform.tfvars.json` 을 쓴다(자동 로드, `-var-file` 불필요). 쓰기 전에 그 단계의 전제를 CI 와 같게 확인한다 - 클러스터 ACTIVE, OIDC, capability, CodeConnections AVAILABLE, ALB. edge 는 `elbv2.k8s.aws/cluster` 태그로 ALB 를 찾는다. MQ general 로그 그룹은 채우지 않는다(아래) |
+| `tfvars --stage <단계> --teardown` | 철거용. 전제 확인을 건너뛰고 플래그를 내린다. state 의 단계와 같거나 낮은 단계만 받는다 |
+| `handoff-inputs` | `build/deploy/outputs.json`·`context.json` 을 BOM 없는 UTF-8 로 쓴다. 커밋 안 된 변경이나 추적되지 않은 파일이 있으면 거부한다 |
 | `check-cluster-config` | 렌더된 eksctl 파일에 CI 와 같은 검사(REPLACE, 이름·리전, `privateCluster`, 서브넷 3개) 후 `eksctl create cluster --dry-run` |
 
 `-out foundation.tfplan` 처럼 `=` 없이 띄어 쓴다. PowerShell 5.1 은 `-out=foundation.tfplan` 을
 `-out=foundation` 과 `.tfplan` 두 인자로 쪼갠다.
 
-손으로 만든 `terraform.tfvars` 가 남아 있으면 거부한다. 둘 다 로드되어 어느 값이
-이겼는지 알 수 없게 된다.
+MQ general 로그 그룹은 브로커가 만든다. 그룹이 생기면 `tfvars` 는 파일을 쓰지 않고
+`deployment/<env>.json` 에 넣을 `"mq_log_group_name": "<이름>"` 줄을 보여 준다. 그 줄을
+넣어 구축과 함께 커밋해야 CI plan 도 같은 import 를 계획한다. 로컬 파일에만 채우면 이후
+CI plan 이 인수한 로그 그룹을 지우려 해서 막힌다. 철거 뒤 재구축하면 남아 있는 옛 이름이
+state 와 달라지므로 `""` 로 되돌리라고 거부한다.
+
+`terraform.tfvars`·`*.auto.tfvars`·`*.auto.tfvars.json` 이 루트에 있으면 이름을 나열하고
+거부한다. 생성된 `terraform.tfvars.json` 과 함께 로드되어 어느 값이 이겼는지 알 수 없게 된다.
+`init -backend=false`(validate.py 방식)로만 초기화된 루트도 거부한다. 빈 로컬 state 를
+기준으로 plan 하게 된다.
 
 ## Terraform이 직접 만들지 않는 것
 

@@ -1,7 +1,9 @@
 """Local deployment inputs. Only AWS, Terraform, git and eksctl process boundaries are fake."""
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -13,6 +15,7 @@ import test_deploy  # noqa: E402
 from test_deploy import ACCOUNT, ALB, CLUSTER, ENV, REGION  # noqa: E402
 
 MQ_LOG = '/aws/amazonmq/broker/b-1234/general'
+OLD_MQ_LOG = '/aws/amazonmq/broker/b-old/general'
 OTHER_ALB = f'arn:aws:elasticloadbalancing:{REGION}:{ACCOUNT}:loadbalancer/app/other/456'
 SHA = 'b' * 40
 
@@ -27,7 +30,7 @@ class FakeCommands(test_deploy.FakeCommands):
     def __init__(self):
         super().__init__()
         self.terraform_outputs = state('foundation')
-        self.log_groups = [MQ_LOG]
+        self.log_groups = []  # the broker has not written its general log group yet
         self.lbs = [dict(self.lb), dict(self.lb, LoadBalancerArn=OTHER_ALB)]
         self.tags = {ALB: [{'Key': 'elbv2.k8s.aws/cluster', 'Value': CLUSTER}],
                      OTHER_ALB: [{'Key': 'elbv2.k8s.aws/cluster', 'Value': 'emr-platform-dev'}]}
@@ -37,7 +40,12 @@ class FakeCommands(test_deploy.FakeCommands):
     def __call__(self, argv, cwd=None):
         if argv[0] == 'git':
             self.calls.append(list(argv))
-            return SHA + '\n' if argv[1] == 'rev-parse' else self.dirty
+            if argv[1] == 'rev-parse':
+                return SHA + '\n'
+            lines = self.dirty.splitlines(keepends=True)
+            if '--untracked-files=no' in argv:
+                lines = [line for line in lines if not line.startswith('??')]
+            return ''.join(lines)
         if argv[0] == 'eksctl':
             self.calls.append(list(argv))
             return ''
@@ -76,6 +84,9 @@ class Base(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / 'environments/prod/.terraform').mkdir(parents=True)
+        # What terraform init writes once 00-backend.tf is in place.
+        (self.root / 'environments/prod/.terraform/terraform.tfstate').write_text(
+            json.dumps({'version': 3, 'backend': {'type': 's3', 'config': {}}}), encoding='utf-8')
         (self.root / 'deployment').mkdir()
         self.config = dict(environment='prod', region=REGION, cluster_name=CLUSTER, project_name='emr-platform',
                            vpc_cidr='10.0.0.0/16', mq_log_group_name='',
@@ -89,8 +100,10 @@ class Base(unittest.TestCase):
         (self.root / 'deployment/prod.json').write_text(json.dumps(self.config), encoding='utf-8')
 
     def written(self):
-        path = self.root / 'environments/prod/terraform.tfvars.json'
-        return json.loads(path.read_text(encoding='utf-8'))
+        return json.loads(self.target().read_text(encoding='utf-8'))
+
+    def target(self):
+        return self.root / 'environments/prod/terraform.tfvars.json'
 
 
 class TfvarsTests(Base):
@@ -106,7 +119,6 @@ class TfvarsTests(Base):
         self.assertIn('describe-cluster', self.fake.operations())
 
     def test_the_file_matches_what_ci_would_plan_with(self):
-        self.fake.log_groups = []
         self.inputs.tfvars('prod', 'cluster')
         ci = Deployment(self.root, dict(ENV), self.fake)
         ci.load_config('prod')
@@ -122,14 +134,38 @@ class TfvarsTests(Base):
         (self.root / 'environments/prod/terraform.tfvars').write_text('enable_karpenter = true\n')
         with self.assertRaises(DeploymentError) as caught:
             self.inputs.tfvars('prod', 'cluster')
-        self.assertIn('Delete it', str(caught.exception))
+        self.assertIn('Delete terraform.tfvars in', str(caught.exception))
+        self.assertEqual(self.fake.calls, [])
+
+    def test_auto_loaded_variable_files_are_refused_before_any_call(self):
+        tfroot = self.root / 'environments/prod'
+        (tfroot / 'terraform.tfvars.json').write_text('{}\n', encoding='utf-8')
+        (tfroot / 'karpenter.auto.tfvars').write_text('enable_karpenter = true\n', encoding='utf-8')
+        (tfroot / 'edge.auto.tfvars.json').write_text('{"enable_cloudfront": true}\n', encoding='utf-8')
+        with self.assertRaises(DeploymentError) as caught:
+            self.inputs.tfvars('prod', 'cluster')
+        # Both auto variants are named; the generated terraform.tfvars.json is not.
+        self.assertIn('Delete edge.auto.tfvars.json, karpenter.auto.tfvars in', str(caught.exception))
         self.assertEqual(self.fake.calls, [])
 
     def test_an_uninitialised_root_is_refused_before_any_call(self):
-        (self.root / 'environments/prod/.terraform').rmdir()
+        shutil.rmtree(self.root / 'environments/prod/.terraform')
         with self.assertRaises(DeploymentError) as caught:
             self.inputs.tfvars('prod', 'foundation')
         self.assertIn('terraform init', str(caught.exception))
+        self.assertEqual(self.fake.calls, [])
+
+    def test_a_root_initialised_without_the_s3_backend_is_refused_before_any_call(self):
+        # validate.py runs init -backend=false: .terraform exists but records no backend.
+        metadata = self.root / 'environments/prod/.terraform/terraform.tfstate'
+        metadata.unlink()
+        with self.assertRaises(DeploymentError) as caught:
+            self.inputs.tfvars('prod', 'foundation')
+        self.assertIn('Copy 00-backend.tf.example to 00-backend.tf', str(caught.exception))
+        self.assertIn('terraform init', str(caught.exception))
+        metadata.write_text(json.dumps({'version': 3, 'backend': {'type': 'local'}}), encoding='utf-8')
+        with self.assertRaises(DeploymentError):
+            self.inputs.tfvars('prod', 'foundation')
         self.assertEqual(self.fake.calls, [])
 
     def test_expired_credentials_say_how_to_recover(self):
@@ -177,21 +213,41 @@ class TfvarsTests(Base):
         with self.assertRaises(DeploymentError):
             self.inputs.tfvars('prod', 'edge', alb_arn=ALB)
 
-    def test_the_mq_log_group_is_imported_once_the_broker_created_it(self):
-        self.inputs.tfvars('prod', 'foundation')
-        self.assertEqual(self.written()['mq_log_group_name'], MQ_LOG)
+    def test_a_created_mq_log_group_must_be_committed_to_the_config_first(self):
+        self.fake.log_groups = [MQ_LOG]
+        with self.assertRaises(DeploymentError) as caught:
+            self.inputs.tfvars('prod', 'foundation')
+        self.assertIn(f'"mq_log_group_name": "{MQ_LOG}"', str(caught.exception))
+        self.assertIn('deployment/prod.json', str(caught.exception))
+        self.assertFalse(self.target().exists())
 
     def test_the_mq_log_group_stays_empty_before_the_broker_writes_it(self):
         self.fake.log_groups = []
         self.inputs.tfvars('prod', 'foundation')
         self.assertEqual(self.written()['mq_log_group_name'], '')
 
-    def test_a_configured_mq_log_group_that_disagrees_is_refused(self):
-        self.config['mq_log_group_name'] = '/aws/amazonmq/broker/b-old/general'
+    def test_a_stale_configured_mq_log_group_is_refused(self):
+        self.config['mq_log_group_name'] = OLD_MQ_LOG
         self.write_config()
-        with self.assertRaises(DeploymentError) as caught:
-            self.inputs.tfvars('prod', 'foundation')
-        self.assertIn('disagrees', str(caught.exception))
+        for expected in (MQ_LOG, ''):
+            with self.subTest(expected=expected):
+                self.fake.terraform_outputs['mq_general_log_group'] = {'value': expected}
+                with self.assertRaises(DeploymentError) as caught:
+                    self.inputs.tfvars('prod', 'foundation')
+                self.assertIn('not the broker log group in state', str(caught.exception))
+                self.assertIn('set it back to ""', str(caught.exception))
+                self.assertFalse(self.target().exists())
+
+    def test_a_configured_mq_log_group_that_matches_state_is_what_ci_plans(self):
+        self.config['mq_log_group_name'] = MQ_LOG
+        self.write_config()
+        self.fake.log_groups = [MQ_LOG]
+        self.inputs.tfvars('prod', 'cluster')
+        ci = Deployment(self.root, dict(ENV), self.fake)
+        ci.load_config('prod')
+        self.assertEqual(self.written(), ci.terraform_variables(
+            local_inputs.stage_variables('cluster', None, '')))
+        self.assertEqual(self.written()['mq_log_group_name'], MQ_LOG)
 
     def test_stepping_back_a_stage_needs_teardown(self):
         self.fake.terraform_outputs = state('edge')
@@ -208,6 +264,37 @@ class TfvarsTests(Base):
         self.assertEqual(values['alb_arn'], '')
         self.assertNotIn('describe-cluster', self.fake.operations())
         self.assertIn('TEARDOWN', self.inputs.out.getvalue())
+
+    def test_teardown_leaves_the_mq_log_group_to_the_config(self):
+        self.fake.terraform_outputs = state('edge')
+        self.fake.log_groups = [MQ_LOG]
+        for configured in (OLD_MQ_LOG, '', MQ_LOG):
+            with self.subTest(configured=configured):
+                self.config['mq_log_group_name'] = configured
+                self.write_config()
+                self.inputs.tfvars('prod', 'delivery', teardown=True)
+                self.assertEqual(self.written()['mq_log_group_name'], configured)
+        self.assertNotIn('describe-log-groups', self.fake.operations())
+
+    def test_teardown_cannot_step_up_from_the_stage_in_state(self):
+        self.fake.terraform_outputs = state('foundation')
+        with self.assertRaises(DeploymentError) as caught:
+            self.inputs.tfvars('prod', 'delivery', teardown=True)
+        self.assertIn('state is at foundation', str(caught.exception))
+        self.assertFalse(self.target().exists())
+
+    def test_teardown_to_the_same_stage_is_allowed(self):
+        # Re-running a teardown step after a failed apply lands on the stage already in state.
+        self.fake.terraform_outputs = state('delivery')
+        self.inputs.tfvars('prod', 'delivery', teardown=True)
+        self.assertTrue(self.written()['enable_argocd_cluster_access'])
+
+    def test_teardown_needs_applied_state(self):
+        self.fake.terraform_outputs = {}
+        with self.assertRaises(DeploymentError) as caught:
+            self.inputs.tfvars('prod', 'foundation', teardown=True)
+        self.assertIn('state is empty', str(caught.exception))
+        self.assertFalse(self.target().exists())
 
 
 class HandoffInputsTests(Base):
@@ -232,6 +319,16 @@ class HandoffInputsTests(Base):
         with self.assertRaises(DeploymentError) as caught:
             self.inputs.handoff_inputs('prod')
         self.assertIn('uncommitted', str(caught.exception))
+        self.assertFalse((self.root / 'build/deploy/context.json').exists())
+
+    def test_untracked_files_are_refused(self):
+        self.fake.dirty = '?? modules/x.tf\n'
+        with self.assertRaises(DeploymentError) as caught:
+            self.inputs.handoff_inputs('prod')
+        self.assertIn('untracked files', str(caught.exception))
+        status = [call for call in self.fake.calls if call[:2] == ['git', 'status']]
+        self.assertEqual(len(status), 1)
+        self.assertNotIn('--untracked-files=no', status[0])
         self.assertFalse((self.root / 'build/deploy/context.json').exists())
 
     def test_empty_state_is_refused(self):
@@ -293,6 +390,20 @@ class ClusterConfigTests(Base):
     def test_two_subnets_are_refused(self):
         self.refused(CLUSTER_YAML.replace('      ap-northeast-2c: {id: subnet-c}\n', ''), 'three private subnets')
 
+    def test_a_relative_config_is_passed_to_eksctl_as_the_file_that_was_checked(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        checked = Path(outside.name).resolve() / 'cluster.yaml'
+        checked.write_text(CLUSTER_YAML, encoding='utf-8')
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(outside.name)
+        self.inputs.check_cluster_config('prod', 'cluster.yaml')
+        eksctl = [call for call in self.fake.calls if call[0] == 'eksctl']
+        self.assertEqual(len(eksctl), 1)
+        given = Path(eksctl[0][eksctl[0].index('--config-file') + 1])
+        self.assertTrue(given.is_absolute())
+        self.assertEqual(given, checked)
+
     def test_a_missing_render_points_at_handoff(self):
         with self.assertRaises(DeploymentError) as caught:
             self.inputs.check_cluster_config('prod')
@@ -308,7 +419,7 @@ class CliTests(Base):
 
     def test_ci_still_refuses_a_generated_tfvars_file(self):
         self.inputs.tfvars('prod', 'foundation')
-        (self.root / 'environments/prod/.terraform').rmdir()
+        shutil.rmtree(self.root / 'environments/prod/.terraform')
         with self.assertRaises(DeploymentError) as caught:
             Deployment(self.root, dict(ENV), self.fake).guard('prod')
         self.assertIn('fresh checkout', str(caught.exception))

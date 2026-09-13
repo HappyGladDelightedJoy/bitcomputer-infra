@@ -15,15 +15,19 @@ tfvars           deployment/<env>.json + stage flags -> environments/<env>/terra
                  Before writing, the live prerequisites of the stage are checked exactly as
                  CI checks them (cluster ACTIVE, OIDC, capability, CodeConnections, ALB).
                  edge finds the controller-owned ALB when --alb-arn is omitted. The MQ
-                 general log group is filled in once the broker has created it.
+                 general log group is never filled in here: deployment/<env>.json stays the
+                 only input, so once the broker has created the group this refuses and prints
+                 the line to commit there. --teardown only steps down from the stage in state.
 handoff-inputs   terraform output + the stage recorded in state -> build/deploy/outputs.json
                  and context.json, the two files scripts/handoff.py reads. The working tree
-                 must be clean: source_sha has to name the code that was applied.
+                 must be clean, untracked files included: source_sha has to name the code
+                 that was applied.
 check-cluster-config
                  The rendered eksctl file gets the checks the CI create-cluster job runs,
                  then eksctl create cluster --dry-run.
 
-Requires AWS credentials and `terraform init` in environments/<env>.
+Requires AWS credentials and `terraform init` with the S3 backend (00-backend.tf) in
+environments/<env>.
 """
 import argparse
 import json
@@ -67,11 +71,15 @@ class LocalInputs(Deployment):
         """Config first, then local prerequisites, then the only credentialed call."""
         self.load_config(environment)
         self.build.mkdir(parents=True, exist_ok=True)
-        require((self.tfroot / '.terraform').is_dir(),
-                f'Run terraform init in environments/{environment} first')
-        legacy = self.tfroot / 'terraform.tfvars'
-        require(not legacy.exists(),
-                f'{legacy.relative_to(self.root).as_posix()} exists. Delete it: Terraform loads it together with '
+        # validate.py runs init -backend=false. Its .terraform would plan against empty local state.
+        require(self.backend_type() == 's3',
+                f'environments/{environment} is not initialised with the S3 backend. Copy 00-backend.tf.example '
+                f'to 00-backend.tf, fill in <ACCOUNT_ID>, and run terraform init in environments/{environment}')
+        # terraform.tfvars.json is the generated file. Anything else Terraform loads on its own is hand-written.
+        hand = sorted({path.name for pattern in ('terraform.tfvars', '*.auto.tfvars', '*.auto.tfvars.json')
+                       for path in self.tfroot.glob(pattern)})
+        require(not hand,
+                f'Delete {", ".join(hand)} in environments/{environment}: Terraform loads them together with '
                 'terraform.tfvars.json, so a hand-edited value would silently win or lose')
         try:
             caller = self.aws('sts', 'get-caller-identity')
@@ -80,6 +88,14 @@ class LocalInputs(Deployment):
         account = caller.get('Account', '')
         require(re.fullmatch(r'\d{12}', account) is not None, 'AWS did not return an account ID')
         self.env['AWS_ACCOUNT_ID'] = account
+
+    def backend_type(self):
+        """terraform init records the backend it configured in .terraform/terraform.tfstate."""
+        try:
+            metadata = json.loads((self.tfroot / '.terraform' / 'terraform.tfstate').read_text(encoding='utf-8'))
+            return (metadata.get('backend') or {}).get('type')
+        except (OSError, ValueError, AttributeError):
+            return None
 
     def outputs(self):
         raw = json.loads(self.tf('output', '-json') or '{}')
@@ -106,12 +122,26 @@ class LocalInputs(Deployment):
         return tagged[0]
 
     def discover_mq_log_group(self, prior):
-        """Amazon MQ creates its general log group itself; import it once it exists."""
+        """Amazon MQ creates its general log group itself; return its name once it exists."""
         name = prior.get('mq_general_log_group') or ''
         if not name:
             return ''
         groups = self.aws('logs', 'describe-log-groups', '--log-group-name-prefix', name).get('logGroups', [])
         return name if any(group.get('logGroupName') == name for group in groups) else ''
+
+    def check_mq_log_group(self, environment, prior):
+        """CI plans from deployment/<env>.json alone. A name found only here would make CI delete the import."""
+        configured = self.config.get('mq_log_group_name') or ''
+        expected = prior.get('mq_general_log_group') or ''
+        require(not configured or configured == expected,
+                f'deployment/{environment}.json names mq_log_group_name {configured}, which is not the broker log '
+                f'group in state ({expected or "none"}). It is left over from before a teardown and rebuild; '
+                'set it back to ""')
+        if not configured and self.discover_mq_log_group(prior):
+            raise DeploymentError(
+                f'The broker has created its general log group. Put this line into deployment/{environment}.json '
+                f'and commit it with the build, so CI plans the same import:\n'
+                f'    "mq_log_group_name": {json.dumps(expected)}')
 
     # --- tfvars -----------------------------------------------------------
     def tfvars(self, environment, stage, alb_arn='', teardown=False):
@@ -119,6 +149,11 @@ class LocalInputs(Deployment):
         raw, prior = self.outputs()
         if teardown:
             require(stage != 'edge', 'Teardown steps down to delivery or below; edge is never a teardown target')
+            contract = prior.get('deployment_contract')
+            require(isinstance(contract, dict), 'Teardown needs applied state to step down from; state is empty')
+            current = infer_stage(contract)
+            require(STAGES.index(stage) <= STAGES.index(current),
+                    f'Teardown only steps down: state is at {current}, {stage} is above it')
             values = stage_variables(stage, None, '')
             self.say(f'TEARDOWN: stage checks skipped; flags step down to {stage}. The plan will delete resources.')
         else:
@@ -126,14 +161,8 @@ class LocalInputs(Deployment):
                 alb_arn = self.discover_alb(prior)
                 self.say(f'discovered alb_arn {alb_arn}')
             values = self.readiness(stage, prior, alb_arn)
+            self.check_mq_log_group(environment, prior)
         variables = self.terraform_variables(values)
-        configured = self.config.get('mq_log_group_name') or ''
-        discovered = self.discover_mq_log_group(prior)
-        require(not configured or not discovered or configured == discovered,
-                f'mq_log_group_name in deployment/{environment}.json disagrees with the broker ({discovered})')
-        if discovered and not configured:
-            variables['mq_log_group_name'] = discovered
-            self.say(f'discovered mq_log_group_name {discovered}')
         target = self.tfroot / 'terraform.tfvars.json'
         write_json(target, variables)
         flags = ' '.join(f'{key}={str(values[key]).lower()}' for key in sorted(values) if key != 'alb_arn')
@@ -144,8 +173,10 @@ class LocalInputs(Deployment):
     def source_sha(self):
         sha = self.command(['git', 'rev-parse', 'HEAD'], cwd=self.root).strip()
         require(re.fullmatch(r'[a-f0-9]{40}', sha) is not None, 'git did not return a commit')
-        changed = self.command(['git', 'status', '--porcelain', '--untracked-files=no'], cwd=self.root).strip()
-        require(not changed, 'Tracked files have uncommitted changes; source_sha would not name the applied code')
+        # Untracked files count: a new .tf that was applied but never committed is not in source_sha either.
+        changed = self.command(['git', 'status', '--porcelain'], cwd=self.root).strip()
+        require(not changed, 'The working tree has uncommitted changes or untracked files; '
+                'source_sha would not name the applied code')
         return sha
 
     def handoff_inputs(self, environment):
@@ -169,7 +200,8 @@ class LocalInputs(Deployment):
         import yaml
 
         self.load_config(environment)
-        path = Path(path) if path else self.root / 'build' / 'handoff' / f'cluster-{environment}.yaml'
+        # eksctl runs from the repository root, so a path relative to this shell must be made absolute first.
+        path = Path(path).resolve() if path else self.root / 'build' / 'handoff' / f'cluster-{environment}.yaml'
         require(path.is_file(), f'{path} is missing; run scripts/handoff.py first')
         config = yaml.safe_load(path.read_text(encoding='utf-8'))
         require(isinstance(config, dict), f'{path} is not a mapping')
@@ -196,7 +228,7 @@ def main(argv=None, inputs=None):
     tfvars.add_argument('--stage', required=True, choices=STAGES)
     tfvars.add_argument('--alb-arn', default='', help='edge only; discovered when omitted')
     tfvars.add_argument('--teardown', action='store_true',
-                        help='Step flags down for a teardown; skips stage checks and allows regression')
+                        help='Step flags down to or below the stage in state; skips stage checks')
     handoff = sub.add_parser('handoff-inputs', help='Write build/deploy/outputs.json and context.json')
     handoff.add_argument('--environment', required=True, choices=('dev', 'prod'))
     check = sub.add_parser('check-cluster-config', help='Check the rendered eksctl file and dry-run it')
