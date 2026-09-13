@@ -67,7 +67,7 @@ modules/
 eksctl/                EKS 및 Capability 설정 템플릿. 실행 파일은 handoff 가 렌더한다
 scripts/               정적 검증과 운영 스크립트. 일부는 AWS 를 호출한다
                        AWS 없이: validate.py · deploy_contract.py
-                       AWS 호출: deploy.py · local_inputs.py · handoff*.py · bake_bastion_ami.py
+                       AWS 호출: deploy.py · local_inputs.py · handoff*.py · gitops_values.py · bake_bastion_ami.py
                        Bastion SSM 으로 클러스터를 읽고 쓴다: smoke.py · cluster_bootstrap.py · dora.py
 deployment/            환경별 배포 계약(JSON)
 docs/                  설계·통합·배포 운영 문서

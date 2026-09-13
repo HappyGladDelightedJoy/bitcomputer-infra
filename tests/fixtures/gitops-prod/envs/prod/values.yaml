@@ -1,0 +1,68 @@
+# ArgoCD 의 bitcomputer Application(multi-source) 이 차트 values 위에 이 파일을
+# ref 로 겹쳐 읽는다(설계 문서 2.3 절, envs/prod/values.yaml 행). helm 기본값은
+# charts/bitcomputer/values.yaml 이 갖고, 여기는 **테라폼 output 값과 이미지
+# 태그만** 담는다 - 그 둘은 이 레포 밖(테라폼 apply, 이미지 빌드)에서 정해지고
+# 자주 바뀌어서다.
+#
+# 2026-09-07 prod 1·2차 apply 출력과 앱 main(b16471d3) 이미지 태그로 채웠다.
+# 값이 바뀌면 `terraform -chdir=environments/prod output` 으로 다시 맞춘다.
+
+config:
+  # 테라폼 output rds_address
+  MYSQL_HOST: "emr-platform-prod-rds.cdmawa6egx1q.ap-northeast-2.rds.amazonaws.com"
+  # 테라폼 output redis_primary_endpoint
+  REDIS_HOST: "emr-platform-prod-redis.zh4abd.ng.0001.apn2.cache.amazonaws.com"
+  # 테라폼 output mq_amqps_endpoint (호스트만, 포트는 5671 고정 - values.yaml)
+  RABBITMQ_HOST: "b-dcf2ba34-5d23-45ed-8f37-ae4793d9e365.mq.ap-northeast-2.on.aws"
+  SPRING_RABBITMQ_HOST: "b-dcf2ba34-5d23-45ed-8f37-ae4793d9e365.mq.ap-northeast-2.on.aws"
+  # 테라폼 output cloudfront_domain_name. 차트 기본값 "*" 는 allowCredentials=true 와
+  # 조합이 안 된다(Spring 이 예외를 던져 브라우저 요청이 전부 401). 파드는 ALB 에서
+  # http 로 받으므로 https Origin 을 교차 출처로 보기 때문에 명시가 필요하다.
+  # 쉼표로 여러 개를 준다(SecurityConfig 가 "\s*,\s*" 로 자른다). 와일드카드
+  # 서브도메인은 못 쓴다 - setAllowedOrigins 는 정확히 일치만 본다. 새 서브도메인을
+  # 쓰려면 여기에 그 호스트를 그대로 적는다.
+  CORS_ALLOWED_ORIGINS: "https://d331wlkjtbnsw.cloudfront.net,https://www.bespin-global.cloud"
+
+externalSecrets:
+  rds:
+    # 테라폼 output rds_master_user_secret_arn
+    secretArn: "arn:aws:secretsmanager:ap-northeast-2:987622176301:secret:rds!db-43713a68-607a-4ef8-9ac8-5e1e5c233a07-E2PBK9"
+  mq:
+    # 테라폼 output mq_secret_arn
+    secretArn: "arn:aws:secretsmanager:ap-northeast-2:987622176301:secret:emr-platform-prod/amazonmq-E63BDq"
+
+storage:
+  efs:
+    # 테라폼 output efs_id
+    fileSystemId: "fs-0ead07f1826b1dcff"
+
+serviceAccounts:
+  llmGateway:
+    # eksctl cluster-prod.yaml 의 llm-gateway serviceAccounts 블록이 만드는
+    # 역할의 ARN. 계정 987622176301 고정(설계 문서 1.10 절).
+    roleArn: "arn:aws:iam::987622176301:role/eksctl-emr-platform-prod-addon-iamserviceacco-Role1-V4J56M2BwV9P"
+
+# 이미지 태그. 지금은 손으로 올린다(설계 문서 2.5 절 - 앱 레포 CI 가 이 파일을
+# 자동으로 bump 하는 것은 이번 범위 밖). sha-<커밋7> 형식을 쓴다 - latest 는
+# bitcomputer.image 헬퍼가 막는다.
+apps:
+  spring-boot:
+    image: { tag: "sha-9249391" }
+  frontend:
+    image: { tag: "sha-9249391" }
+  llm-gateway:
+    image: { tag: "sha-9249391" }
+  prescription-api:
+    image: { tag: "sha-9249391" }
+  certificate-api:
+    image: { tag: "sha-9249391" }
+  validation-agent:
+    image: { tag: "sha-9249391" }
+  xraygraph:
+    image: { tag: "sha-9249391" }
+  flask-radiology:
+    image: { tag: "sha-9249391" }
+
+seed:
+  data:
+    image: { tag: "sha-9249391" }
