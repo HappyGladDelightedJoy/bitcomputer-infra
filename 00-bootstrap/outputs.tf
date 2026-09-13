@@ -45,3 +45,9 @@ output "ecr_repository_urls" {
     name => repository.repository_url
   }
 }
+
+# scripts/bake_bastion_ami.py 는 이름으로 찾는다. 이 값은 확인용이다.
+output "bastion_image_pipeline_arn" {
+  description = "ARN of the Image Builder pipeline that bakes the Bastion AMI"
+  value       = aws_imagebuilder_image_pipeline.bastion.arn
+}
