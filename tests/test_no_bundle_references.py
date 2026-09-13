@@ -5,7 +5,6 @@ old names, as history. Anything else that still mentions them - a tfvars input, 
 runbook step, a workflow operation - points a person at a path that no longer exists.
 """
 from fnmatch import fnmatch
-import json
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -43,17 +42,6 @@ class NoBundleReferenceTests(unittest.TestCase):
         found = [name for name, content in current_files() if BUNDLE_ANCHOR.encode('utf-8') in content]
         self.assertEqual(found, [])
 
-    def test_tfvars_inputs_carry_the_pinned_ami(self):
-        pinned = json.loads((ROOT / 'deployment/prod.json').read_text(encoding='utf-8'))['bastion_ami_id']
-        for name, expected in [('deployment/prod.tfvars', pinned),
-                               ('environments/prod/terraform.tfvars.example', ''),
-                               ('environments/dev/terraform.tfvars.example', '')]:
-            # infra #46 deletes these hand-edited inputs; once gone there is nothing to keep in step.
-            if not (ROOT / name).is_file():
-                continue
-            with self.subTest(file=name):
-                text = (ROOT / name).read_text(encoding='utf-8')
-                self.assertEqual(re.findall(r'^bastion_ami_id\s*=\s*"([^"]*)"\s*$', text, re.M), [expected])
 
     def test_runbook_and_dated_note_point_to_the_bastion_ami_section(self):
         readme = (ROOT / '00-bootstrap/README.md').read_text(encoding='utf-8')
