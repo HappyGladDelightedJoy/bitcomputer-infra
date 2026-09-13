@@ -129,6 +129,22 @@ class Deployment:
         }
         for key, pattern in patterns.items():
             require(re.fullmatch(pattern, self.env[key]) is not None, f'Invalid configuration: {key}')
+        self.load_config(environment)
+        self.backend = dict(bucket=self.env['TF_STATE_BUCKET'], key=f'{environment}/main/terraform.tfstate',
+                            region=self.env['TF_STATE_REGION'], encrypt=True, use_lockfile=True)
+        # CI creates this backend only in a fresh checkout. Never migrate state.
+        forbidden = ['.terraform', 'terraform.tfstate*', '*.tfvars', '*.tfvars.json']
+        require(not any(list(self.tfroot.glob(pattern)) for pattern in forbidden),
+                'Existing local state, backend data, or variable files require a fresh checkout')
+        for tf in self.tfroot.glob('*.tf'):
+            require(not re.search(r'\bbackend\s+"', tf.read_text(encoding='utf-8')),
+                    'Existing backend configuration requires a fresh checkout')
+        require(not (self.tfroot / '00-backend.tf').exists(), 'Existing backend configuration')
+        self.build.mkdir(parents=True, exist_ok=True)
+
+    def load_config(self, environment):
+        """Read and check deployment/<env>.json. CI's guard and scripts/local_inputs.py share it."""
+        require(environment in ('dev', 'prod'), 'Unknown environment')
         self.environment = environment
         self.tfroot = self.root / 'environments' / environment
         require(self.tfroot.is_dir(), 'Environment root is missing')
@@ -158,17 +174,6 @@ class Deployment:
                     f'Invalid environment input: {key}')
         require(re.fullmatch(r'[a-z]{2}(?:-[a-z]+)+-\d', self.config['region']) is not None,
                 'Invalid environment region')
-        self.backend = dict(bucket=self.env['TF_STATE_BUCKET'], key=f'{environment}/main/terraform.tfstate',
-                            region=self.env['TF_STATE_REGION'], encrypt=True, use_lockfile=True)
-        # CI creates this backend only in a fresh checkout. Never migrate state.
-        forbidden = ['.terraform', 'terraform.tfstate*', '*.tfvars', '*.tfvars.json']
-        require(not any(list(self.tfroot.glob(pattern)) for pattern in forbidden),
-                'Existing local state, backend data, or variable files require a fresh checkout')
-        for tf in self.tfroot.glob('*.tf'):
-            require(not re.search(r'\bbackend\s+"', tf.read_text(encoding='utf-8')),
-                    'Existing backend configuration requires a fresh checkout')
-        require(not (self.tfroot / '00-backend.tf').exists(), 'Existing backend configuration')
-        self.build.mkdir(parents=True, exist_ok=True)
 
     def aws(self, service, operation, *args, state_region=False, outfile=None):
         argv = ['aws', service, operation, '--region',

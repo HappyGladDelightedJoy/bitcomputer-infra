@@ -67,7 +67,7 @@ modules/
 eksctl/                EKS 및 Capability 설정 템플릿. 실행 파일은 handoff 가 렌더한다
 scripts/               정적 검증과 운영 스크립트. 일부는 AWS 를 호출한다
                        AWS 없이: validate.py · deploy_contract.py
-                       AWS 호출: deploy.py · handoff*.py · bake_bastion_ami.py
+                       AWS 호출: deploy.py · local_inputs.py · handoff*.py · bake_bastion_ami.py
                        Bastion SSM 으로 클러스터를 읽고 쓴다: smoke.py · cluster_bootstrap.py · dora.py
 deployment/            환경별 배포 계약(JSON)
 docs/                  설계·통합·배포 운영 문서
@@ -80,15 +80,34 @@ Terraform은 리소스 참조를 기준으로 의존성을 계산한다.
 prod는 하나의 루트 State를 사용한다.
 모듈 번호는 State 경계가 아니라 코드 분류다.
 
-`environments/prod/terraform.tfvars`, `00-backend.tf`, State, 저장된 plan은
+`environments/prod/terraform.tfvars.json`, `00-backend.tf`, State, 저장된 plan은
 Git에 추가하지 않는다(CI 배포 스크립트가 fresh checkout 을 요구한다).
 prod의 `.terraform.lock.hcl`은 버전 관리한다.
 
-prod 입력값 자체는 레포에 있다. CI 는 `deployment/prod.json` 을 읽고 단계
-플래그와 `alb_arn` 은 stage 가 만든다. 로컬에서 apply 하려면
-`deployment/prod.tfvars`(2026-09-07 실측, 플래그 포함) 를
-`environments/prod/terraform.tfvars` 로 복사하고, `00-backend.tf.example` 의
-`<ACCOUNT_ID>` 를 채워 `00-backend.tf` 로 둔다. 두 파일의 공통 값은 같아야 한다.
+prod 입력값은 `deployment/prod.json` 한 곳에만 있다. 단계 플래그와 `alb_arn` 은
+stage 가 만든다. CI 는 `deploy.py` 로, 로컬은 `local_inputs.py` 로 **같은 함수**를
+거쳐 Terraform 변수를 만든다 - 손으로 고치는 tfvars 는 없다.
+
+```bash
+# 00-backend.tf.example 의 <ACCOUNT_ID> 를 채워 00-backend.tf 로 두고 init 한 뒤
+python scripts/local_inputs.py tfvars --environment prod --stage foundation
+terraform -chdir=environments/prod plan -out foundation.tfplan
+terraform -chdir=environments/prod apply foundation.tfplan
+python scripts/local_inputs.py tfvars --environment prod --stage foundation   # MQ 로그 그룹 import
+```
+
+| 명령 | 하는 일 |
+|---|---|
+| `tfvars --stage <단계>` | `environments/<env>/terraform.tfvars.json` 을 쓴다(자동 로드, `-var-file` 불필요). 쓰기 전에 그 단계의 전제를 CI 와 같게 확인한다 - 클러스터 ACTIVE, OIDC, capability, CodeConnections AVAILABLE, ALB. edge 는 `elbv2.k8s.aws/cluster` 태그로 ALB 를 찾는다. MQ general 로그 그룹은 브로커가 만든 뒤에 채운다 |
+| `tfvars --stage <단계> --teardown` | 철거용. 전제 확인을 건너뛰고 플래그를 내린다 |
+| `handoff-inputs` | `build/deploy/outputs.json`·`context.json` 을 BOM 없는 UTF-8 로 쓴다. 추적 파일에 커밋 안 된 변경이 있으면 거부한다 |
+| `check-cluster-config` | 렌더된 eksctl 파일에 CI 와 같은 검사(REPLACE, 이름·리전, `privateCluster`, 서브넷 3개) 후 `eksctl create cluster --dry-run` |
+
+`-out foundation.tfplan` 처럼 `=` 없이 띄어 쓴다. PowerShell 5.1 은 `-out=foundation.tfplan` 을
+`-out=foundation` 과 `.tfplan` 두 인자로 쪼갠다.
+
+손으로 만든 `terraform.tfvars` 가 남아 있으면 거부한다. 둘 다 로드되어 어느 값이
+이겼는지 알 수 없게 된다.
 
 ## Terraform이 직접 만들지 않는 것
 
