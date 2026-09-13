@@ -1,7 +1,9 @@
 """Offline checks for the first-sync waiter. Only the AWS CLI boundary is fake."""
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,6 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import wait_sync  # noqa: E402
 
 CHILDREN = ['bitcomputer', 'platform-aws-load-balancer-controller', 'platform-karpenter']
+HINT = 'kubectl get applications failed; is the Argo CD capability installed?'
+BASH = 'C:/Program Files/Git/bin/bash.exe' if os.name == 'nt' else shutil.which('bash')
+
+
+def shell_path(path):
+    # Git Bash splits PATH on colons, so C:/x has to be written /c/x there.
+    posix = Path(path).resolve().as_posix()
+    return f'/{posix[0].lower()}{posix[2:]}' if os.name == 'nt' else posix
 
 
 def app(name, sync='Synced', health='Healthy', children=(), phase='Succeeded', message='', conditions=()):
@@ -76,6 +86,13 @@ class Base(unittest.TestCase):
         return wait_sync.Waiter('prod', root=self.root, command=fake, sleep=clock.sleep, now=clock.now,
                                 out=io.StringIO())
 
+    def script(self):
+        """The shell script exactly as send-command hands it to the Bastion."""
+        fake = FakeAws([green()])
+        self.waiter(fake).run()
+        sent = fake.sent()[0]
+        return '\n'.join(json.loads(sent[sent.index('--parameters') + 1])['commands'])
+
 
 class WaitTests(Base):
     def test_everything_green_returns_at_once(self):
@@ -124,13 +141,11 @@ class WaitTests(Base):
         self.assertIn('Nothing was changed', out)
 
     def test_only_read_only_kubectl_is_sent(self):
-        fake = FakeAws([green()])
-        self.waiter(fake).run()
-        sent = fake.sent()[0]
-        commands = '\n'.join(json.loads(sent[sent.index('--parameters') + 1])['commands'])
-        kubectl = [line for line in commands.splitlines() if line.startswith('kubectl')]
+        kubectl = [line for line in self.script().splitlines() if line.lstrip().startswith('kubectl')]
         self.assertEqual(len(kubectl), 1)
         self.assertIn('kubectl -n argocd get applications -o json', kubectl[0])
+        # A pipe would hand a failed kubectl to python3 as empty input and lose the hint.
+        self.assertNotIn('|', kubectl[0].split('||')[0])
 
     def test_the_bastion_reducer_runs_on_a_real_application_list(self):
         listing = {'items': [
@@ -173,11 +188,73 @@ class FailureTests(Base):
             self.waiter(FakeAws(['something else\n'])).run()
         self.assertIn('never reached kubectl', str(caught.exception))
 
-    def test_unreadable_kubectl_output_is_refused(self):
-        fake = FakeAws([f'{wait_sync.READY}\nerror: the server does not have a resource type "applications"\n'])
+    def test_a_failed_kubectl_names_the_argo_cd_capability(self):
+        fake = FakeAws([f'{wait_sync.READY}\n'], status='Failed',
+                       stderr=f'error: the server does not have a resource type "applications"\n{HINT}\n')
         with self.assertRaises(wait_sync.SyncError) as caught:
             self.waiter(fake).run()
-        self.assertIn('capability installed', str(caught.exception))
+        self.assertIn('ended as Failed', str(caught.exception))
+        self.assertIn(HINT, str(caught.exception))
+
+    def test_the_hint_survives_long_kubectl_stderr(self):
+        noise = '\n'.join(f'E0913 memcache.go:265] couldn\'t get current server API group list: i/o timeout {n}'
+                          for n in range(8))
+        fake = FakeAws([f'{wait_sync.READY}\n'], status='Failed', stderr=f'{noise}\n{HINT}\n')
+        with self.assertRaises(wait_sync.SyncError) as caught:
+            self.waiter(fake).run()
+        self.assertIn(HINT, str(caught.exception))
+
+    def test_a_cut_off_listing_is_blamed_on_the_ssm_output_limit(self):
+        fake = FakeAws([f'{wait_sync.READY}\n{json.dumps(green())[:40]}'])
+        with self.assertRaises(wait_sync.SyncError) as caught:
+            self.waiter(fake).run()
+        self.assertIn('cut short', str(caught.exception))
+        self.assertIn('first 24,000 characters', str(caught.exception))
+
+
+@unittest.skipUnless(BASH and Path(BASH).is_file(), 'bash is not available')
+class RemoteScriptTests(Base):
+    """Runs the Bastion script under bash with aws, kubectl and python3 stubbed on PATH."""
+
+    def remote(self, kubectl):
+        folder = Path(self.temp.name)
+        stubs, scratch = folder / 'bin', folder / 'tmp'
+        stubs.mkdir()
+        scratch.mkdir()
+        bodies = {'aws': 'exit 0', 'kubectl': kubectl,
+                  'python3': f'exec "{Path(sys.executable).as_posix()}" "$@"'}
+        for name, body in bodies.items():
+            (stubs / name).write_text(f'#!/bin/sh\n{body}\n', encoding='utf-8', newline='\n')
+            (stubs / name).chmod(0o755)
+        script = self.script()
+        # Stubs go ahead of /usr/local/bin so a runner's real aws or kubectl is never reached.
+        self.assertIn('export PATH=/usr/local/bin:', script)
+        script = script.replace('export PATH=/usr/local/bin:', f'export PATH="{shell_path(stubs)}":')
+        result = subprocess.run([BASH, '--noprofile', '--norc', '-c', script],
+                                env=dict(os.environ, TMPDIR=shell_path(scratch)),
+                                capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(list(scratch.iterdir()), [], 'the kubectl listing was left behind')
+        return result
+
+    def test_a_listing_reaches_the_reducer(self):
+        listing = {'items': [{'metadata': {'name': 'root'}, 'status': {
+            'sync': {'status': 'Synced'}, 'health': {'status': 'Healthy'},
+            'resources': [{'kind': 'Application', 'name': 'bitcomputer'}]}}]}
+        result = self.remote(f"cat <<'EOF'\n{json.dumps(listing)}\nEOF")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        _, body = result.stdout.split(wait_sync.READY, 1)
+        self.assertEqual(json.loads(body)[0]['children'], ['bitcomputer'])
+
+    def test_a_failed_kubectl_says_so_instead_of_a_json_error(self):
+        result = self.remote('echo "error: the server does not have a resource type applications" >&2\nexit 1')
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout.strip(), wait_sync.READY)
+        self.assertIn(HINT, result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+
+    def test_a_failing_reducer_fails_the_command(self):
+        result = self.remote('echo not-json')
+        self.assertNotEqual(result.returncode, 0)
 
 
 if __name__ == '__main__':

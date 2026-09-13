@@ -46,6 +46,8 @@ REDUCE = (
     '            "children":sorted(r["name"] for r in s.get("resources") or [] if r.get("kind")=="Application")}\n'
     'print(json.dumps([row(a) for a in items]))\n'
 )
+# kubectl writes to a file rather than a pipe: piped, a failed kubectl reached python3 as
+# empty input and the command failed on a JSON error that hid what was actually missing.
 REMOTE = string.Template('''set -u
 export HOME=/root
 export PATH=/usr/local/bin:$$PATH
@@ -54,7 +56,16 @@ aws eks update-kubeconfig --region $region --name $cluster >/dev/null || {
   exit 1
 }
 echo $ready
-kubectl -n argocd get applications -o json | python3 -c '$reduce'
+listing=$$(mktemp) || exit 1
+kubectl -n argocd get applications -o json >"$$listing" || {
+  rm -f "$$listing"
+  echo "kubectl get applications failed; is the Argo CD capability installed?" >&2
+  exit 1
+}
+python3 -c '$reduce' <"$$listing"
+reduced=$$?
+rm -f "$$listing"
+exit $$reduced
 ''')
 
 
@@ -135,7 +146,8 @@ class Waiter:
                 break
         else:
             raise SyncError('The Bastion command did not finish within two minutes')
-        problem = ' '.join((invocation.get('StandardErrorContent') or '').split())[:300]
+        # The tail, not the head: the remote script's own explanation is the last line it writes.
+        problem = ' '.join((invocation.get('StandardErrorContent') or '').split())[-300:]
         require(invocation.get('Status') == 'Success',
                 f'The Bastion command ended as {invocation.get("Status")}' + (f': {problem}' if problem else ''))
         output = invocation.get('StandardOutputContent', '')
@@ -144,7 +156,8 @@ class Waiter:
         try:
             apps = json.loads(body) if body else []
         except ValueError:
-            raise SyncError('kubectl output could not be read; is the Argo CD capability installed?') from None
+            raise SyncError('kubectl output was cut short; SSM keeps only the first 24,000 characters '
+                            'of standard output') from None
         require(isinstance(apps, list), 'kubectl output could not be read')
         return apps
 
