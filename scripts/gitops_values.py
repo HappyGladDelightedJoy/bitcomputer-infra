@@ -28,7 +28,7 @@ created, so the same build can open another pull request later. Merging stays wi
 person: that click is the moment prod changes.
 
 Inputs default to build/deploy/outputs.json and build/deploy/context.json. Locally
-scripts/local_inputs.py handoff-inputs produces them (added in infra PR #46); in CI
+scripts/local_inputs.py handoff-inputs produces them; in CI
 deploy.py export or apply does. --outputs and --context override either path. Settings
 default to deployment/handoff-<env>.json, and the llm-gateway role is read from the
 eksctl stack when the settings do not name it.
