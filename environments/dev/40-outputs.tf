@@ -110,16 +110,6 @@ output "mq_general_log_group" {
   value       = module.data.mq_general_log_group
 }
 
-output "bastion_tools_bucket" {
-  description = "오프라인 도구 번들 업로드 버킷."
-  value       = module.platform.bastion_tools_bucket
-}
-
-output "bastion_tools_document" {
-  description = "Bastion 도구 설치 SSM 문서."
-  value       = module.platform.bastion_tools_document
-}
-
 output "s3_service_accounts" {
   description = "GitOps ServiceAccount에 연결할 IRSA ARN과 이름."
   value       = module.app.s3_service_accounts

@@ -10,7 +10,6 @@ ALB 자체는 생성하지 않는다.
 20-cloudfront.tf             조건부 CloudFront Distribution · VPC Origin
 21-cloudfront-alb-access.tf  선택적 CloudFront → ALB 접근 규칙
 30-waf-association.tf        WAF 연결 방식 설명. 리소스 없음
-50-bastion-tools.tf          Bastion 도구 번들 버킷 · SSM 설치 문서
 60-access-logs.tf            조건부 CloudFront v2 Access Log 전달
 variables.tf                모듈 입력
 outputs.tf                  모듈 출력
@@ -149,8 +148,7 @@ manage_alb_ingress
 alb_security_group_id
 domain_name
 acm_certificate_arn
-bastion_role_arn
-bastion_tools_bundle
+bastion_ami_id
 enable_access_logs
 logs_bucket_arn
 ```
@@ -169,8 +167,6 @@ bastion_availability_zone
 cloudfront_domain_name
 cloudfront_distribution_id
 cloudfront_vpc_origin_id
-bastion_tools_bucket
-bastion_tools_document
 cloudfront_log_delivery_id
 ```
 
@@ -187,17 +183,19 @@ CloudFront 활성화 후에는 Origin 접근, Target 상태, Viewer 요청 및 W
 삭제할 때는 CloudFront와 VPC Origin의 의존성을 해소한 뒤 ALB를 정리한다.
 컨트롤러 소유 ALB를 Terraform에서 별도로 생성하거나 중복 관리하지 않는다.
 
-## Bastion 도구 번들
+## Bastion AMI
 
-NAT가 없어 Bastion이 인터넷에서 직접 도구를 받을 수 없다.
-`50-bastion-tools.tf`는 도구 번들 전용 S3 버킷과 SSM 설치 문서를 만든다.
+NAT가 없어 Bastion이 인터넷에서 직접 도구를 받을 수 없다. 도구(kubectl · Helm ·
+eksctl · AWS CLI)는 `00-bootstrap`의 Image Builder 파이프라인이 AMI에 구워 둔다.
+이 모듈은 `bastion_ami_id`로 받은 그 AMI로 Bastion을 띄울 뿐이다.
 
-`bastion_tools_bundle=null`이면 버킷과 문서만 만들고 설치는 하지 않는다.
-Linux x86_64 tar.gz를 `bastion/` 아래에 올린 뒤 그 key와 SHA-256을 넣으면
-SSM Association이 다운로드·해시 검증 후 kubectl·Helm·eksctl·AWS CLI를 설치한다.
+plan 단계에서 AMI가 이 계정 소유이고(`owners = ["self"]`), `available` 상태이며,
+Bastion 파이프라인이 붙인 `Role=bastion` 태그가 있는지 확인한다. 셋 중 하나라도
+아니면 plan이 실패한다.
 
-버킷에 대한 읽기 권한은 `bastion_role_arn`으로 받은 Bastion Role에 이 모듈에서
-직접 붙인다. 버킷을 소유한 쪽이 정책을 관리한다.
+최신 AL2023을 따라가지 않는 이유: AMI가 갱신될 때마다 Bastion 교체 계획이 나와
+삭제를 막는 CI apply가 멈췄다. 새 AMI로 바꾸는 것은 사람이 ID를 바꿀 때만 일어난다.
+굽는 방법은 `00-bootstrap/README.md`의 "Bastion AMI"를 본다.
 
 Bastion의 EKS 접근(access entry·Cluster SG ingress)은 이 모듈이 아니라
 `20-security`의 `enable_bastion_cluster_access`가 담당한다.

@@ -3,12 +3,13 @@ mock_provider "aws" {
   mock_data "aws_partition" { defaults = { partition = "aws", dns_suffix = "amazonaws.com" } }
   mock_data "aws_region" { defaults = { name = "ap-northeast-2", region = "ap-northeast-2" } }
   mock_data "aws_iam_policy_document" { defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" } }
-  mock_data "aws_ssm_parameter" { defaults = { value = "ami-0123456789abcdef0" } }
+  mock_data "aws_ami" { defaults = { id = "ami-0123456789abcdef0", tags = { Role = "bastion" } } }
 }
 mock_provider "aws" { alias = "us_east_1" }
 mock_provider "random" {}
 
 variables {
+  bastion_ami_id            = "ami-0123456789abcdef0"
   vpc_cidr                  = "10.1.0.0/16"
   private_app_subnet_cidrs  = ["10.1.10.0/24", "10.1.11.0/24", "10.1.12.0/24"]
   private_data_subnet_cidrs = ["10.1.20.0/24", "10.1.21.0/24", "10.1.22.0/24"]

@@ -108,6 +108,8 @@ terraform -chdir=environments/prod output -raw mq_general_log_group
 
 ## NAT 없는 Bastion 도구 설치
 
+> 이 번들 경로는 Bastion AMI로 대체되어 삭제됐다(`bastion_tools_bucket` output과 `bastion_tools_bundle` 변수가 더는 없다). [Bastion AMI](../00-bootstrap/README.md#bastion-ami)를 따른다.
+
 인터넷이 있는 **Linux x86_64 실행기**에서 검증한 kubectl/Helm/eksctl 바이너리와
 압축 해제한 공식 AWS CLI v2 `aws/` 디렉터리를 한 tar.gz로 만든다. kubectl 버전은
 클러스터 지원 범위에 맞춘다. AWS CLI 설치 파일까지 포함하므로 Bastion에서

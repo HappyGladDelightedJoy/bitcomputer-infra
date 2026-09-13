@@ -26,7 +26,6 @@ on:
           - export
           - smoke
           - dora
-          - bundle-tools
           - bootstrap-cluster
           - create-cluster
           - create-capability
@@ -370,33 +369,6 @@ jobs:
           DD_API_KEY: ${{ secrets.DD_API_KEY }}
           DD_SITE: ${{ vars.DD_SITE }}
         run: python3 scripts/dora.py --environment "${{ inputs.environment || 'prod' }}"
-
-  bundle:
-    # Builds the Bastion tool bundle from pinned upstreams and puts it in the
-    # tools bucket. It writes one S3 object and nothing else - no Terraform, no
-    # cluster access - so it does not pass the apply approval gate. Installing
-    # the bundle is still a separate apply: a person moves the printed key and
-    # sha256 into deployment/<env>.json and terraform.tfvars.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AWS_OPERATIONS_ENABLED == 'true' && inputs.operation == 'bundle-tools'
-    needs: manual-guard
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-          role-session-name: bundle-tools-${{ github.run_id }}
-          role-duration-seconds: 1800
-      - name: Build and upload the pinned Bastion tool bundle
-        run: |
-          python3 scripts/bastion_tools.py --environment "${{ inputs.environment }}"             --region "$AWS_REGION" --upload
 
   cluster-bootstrap:
     # Runbook step 14, behind the same two-person approval as an apply. The

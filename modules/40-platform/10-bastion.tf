@@ -1,10 +1,30 @@
-# AWS가 게시하는 최신 x86_64 Amazon Linux 2023 AMI를 조회
-data "aws_ssm_parameter" "al2023_ami" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+# 00-bootstrap 의 Image Builder 가 도구(kubectl · helm · eksctl · AWS CLI)를 구워 둔 AMI.
+# 최신 AL2023 을 따라가지 않고 고정한 ID 를 쓴다 - AMI 가 갱신될 때마다 Bastion 교체
+# 계획이 나와 삭제를 막는 CI apply 가 멈추던 문제를 없앤다. 이 계정 소유이고 Bastion
+# 파이프라인이 구운 이미지인지 plan 에서 확인한다.
+data "aws_ami" "bastion" {
+  owners = ["self"]
+
+  filter {
+    name   = "image-id"
+    values = [var.bastion_ami_id]
+  }
+
+  filter {
+    name   = "state"
+    values = ["available"]
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = lookup(self.tags, "Role", "") == "bastion"
+      error_message = "bastion_ami_id must be an image baked by the 00-bootstrap Bastion pipeline (tag Role=bastion)."
+    }
+  }
 }
 
 resource "aws_instance" "bastion" {
-  ami           = data.aws_ssm_parameter.al2023_ami.value
+  ami           = data.aws_ami.bastion.id
   instance_type = "t3.medium"
   subnet_id     = var.bastion_subnet_id
 

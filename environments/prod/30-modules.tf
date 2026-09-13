@@ -143,9 +143,8 @@ module "platform" {
   bastion_subnet_id             = module.network.private_app_subnet_ids[0]
   bastion_security_group_id     = module.security.bastion_security_group_id
   bastion_instance_profile_name = module.security.bastion_instance_profile_name
-  bastion_role_arn              = module.security.bastion_role_arn
 
-  bastion_tools_bundle = var.bastion_tools_bundle
+  bastion_ami_id = var.bastion_ami_id
 
   enable_access_logs = var.enable_access_logs
   logs_bucket_arn    = module.data.logs_bucket_arn

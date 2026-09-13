@@ -1,12 +1,10 @@
 {
   "comment": [
-    "Bastion 도구의 고정 목록. 00-bootstrap/70-bastion-image.tf 가 이 파일로 AMI 를 굽고,",
-    "scripts/bastion_tools.py 가 같은 파일로 S3 번들을 만든다.",
+    "Bastion 도구의 고정 목록. 00-bootstrap/70-bastion-image.tf 가 이 파일만 보고 AMI 를 굽는다.",
     "sha256 은 받은 바이트를 검증하는 값이다. 버전을 올릴 때는 업스트림이 게시한 체크섬을",
     "그대로 옮겨 적는다 - kubectl 은 <url>.sha256, helm 은 .sha256sum, eksctl 은 릴리스의",
     "eksctl_checksums.txt, AWS CLI 는 게시된 체크섬이 없어 받은 파일의 sha256 을 기록한다.",
-    "layout 은 modules/40-platform/50-bastion-tools.tf 의 SSM 문서가 기대하는 배치를 만든다:",
-    "kubectl · helm · eksctl 은 아카이브 루트에, AWS CLI 는 aws/install 을 포함한 aws/ 아래."
+    "layout 은 받은 파일의 형태다: file 은 그대로, tar 는 member 를 꺼내고, zip 은 aws/install 을 포함한다."
   ],
   "tools": {
     "kubectl": {
