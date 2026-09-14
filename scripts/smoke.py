@@ -12,7 +12,9 @@ SSM. Only read-only AWS calls and read-only kubectl are issued.
 
 This is a snapshot, not a wait. After a GitOps change lands (a merge, a first
 bootstrap), run ``wait_sync.py`` first: until the new pods are Ready the CORS
-check can still meet an old pod and answer 403.
+check can still meet an old pod and answer 403. Right after a merge, make sure
+Argo CD has read the new commit first; until it does, the Applications are
+Synced and Healthy against the old one and ``wait_sync.py`` returns at once.
 
     python scripts/wait_sync.py --environment prod
     python scripts/smoke.py --environment prod
