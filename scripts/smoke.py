@@ -9,8 +9,16 @@ wrong. That is how a broken ``CORS_ALLOWED_ORIGINS`` survived verification on
 
 The cluster endpoint is private, so workload checks run on the Bastion through
 SSM. Only read-only AWS calls and read-only kubectl are issued.
+
+This is a snapshot, not a wait. After a GitOps change lands (a merge, a first
+bootstrap), run ``wait_sync.py`` first: until the new pods are Ready the CORS
+check can still meet an old pod and answer 403.
+
+    python scripts/wait_sync.py --environment prod
+    python scripts/smoke.py --environment prod
 """
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -28,6 +36,10 @@ EXPECTED_APPLICATIONS = 8
 EXPECTED_TITLE = 'BitComputer EMR'
 TAGGING_REGION = 'us-east-1'  # CloudFront tags are global and live here.
 TERMINAL = {'Success', 'Cancelled', 'TimedOut', 'Failed'}
+# A rolling restart or Karpenter consolidation leaves old pod IPs draining for the
+# 300s deregistration delay and new ones initial while health checks start. Both
+# are harmless while the group still has a healthy target to serve.
+TRANSITIONAL = ('draining', 'initial')
 
 # Runs on the Bastion. jsonpath keeps the output small: SSM truncates a large
 # invocation body, and full -o json for every object would cross that limit.
@@ -50,6 +62,11 @@ class SmokeError(ValueError):
 def require(condition, message):
     if not condition:
         raise SmokeError(message)
+
+
+def transitional(counts):
+    """'2 draining, 1 initial' - empty when no target is between states."""
+    return ', '.join(f'{counts[state]} {state}' for state in TRANSITIONAL if counts[state])
 
 
 def run_command(argv):
@@ -181,18 +198,24 @@ class Smoke:
         require(len(owned) == 1, f'Expected exactly one cluster-owned internal ALB, found {len(owned)}')
         groups = self.aws('elbv2', 'describe-target-groups', '--load-balancer-arn', owned[0]).get('TargetGroups', [])
         require(groups, 'The ALB has no target group')
-        unhealthy, total = [], 0
+        problems, counts = [], Counter()
         for group in groups:
+            name = group['TargetGroupName']
             health = self.aws('elbv2', 'describe-target-health', '--target-group-arn',
                               group['TargetGroupArn']).get('TargetHealthDescriptions', [])
-            require(health, f"Target group {group['TargetGroupName']} has no registered target")
-            for entry in health:
-                total += 1
-                state = entry.get('TargetHealth', {}).get('State')
-                if state != 'healthy':
-                    unhealthy.append(f"{group['TargetGroupName']}={state}")
-        return self.record('alb targets', not unhealthy,
-                           f'{total} targets healthy' if not unhealthy else ', '.join(unhealthy))
+            require(health, f'Target group {name} has no registered target')
+            states = [entry.get('TargetHealth', {}).get('State') for entry in health]
+            counts.update(states)
+            bad = [f'{name}={state}' for state in states if state != 'healthy' and state not in TRANSITIONAL]
+            if bad:
+                problems += bad
+            elif 'healthy' not in states:
+                problems.append(f'{name} has no healthy target ({transitional(Counter(states))})')
+        if problems:
+            return self.record('alb targets', False, ', '.join(problems))
+        waiting = transitional(counts)
+        return self.record('alb targets', True,
+                           f"{counts['healthy']} targets healthy" + (f', {waiting}' if waiting else ''))
 
     def entrypoint(self, domain):
         status, _, headers = self._http(f'https://{domain}/')

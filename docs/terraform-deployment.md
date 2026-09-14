@@ -262,6 +262,25 @@ exit code를 유지하고 `build/deploy/failure-logs/`에 제한된 권한으로
 runner가 살아 있는 동안만 사용할 수 있다. 진단 업로드 실패는 원래 오류를 가리거나 재귀하지 않는다.
 raw `build/`, state, private plan 또는 failure logs 전체를 artifact로 올리지 않는다.
 
+## 구축 뒤 확인
+
+```sh
+python scripts/wait_sync.py --environment prod
+python scripts/smoke.py --environment prod
+```
+
+`smoke.py` 는 기다리지 않고 한 시점을 읽는다. bootstrap 직후나 GitOps PR 병합 직후처럼
+변경이 막 반영된 때에는 `wait_sync.py` 가 모든 Application 의 Synced·Healthy 를 확인한 뒤
+돌린다. Argo CD 는 Deployment rollout 이 끝나야 Healthy 로 본다. 먼저 기다리지 않으면
+`/api/csrf with Origin` 요청이 아직 옛 설정으로 떠 있는 pod 에 닿아 403 으로 실패한다
+(2026-09-14 prod 구축에서 CORS PR 병합 직후). CI 의 `operation=smoke` 도 기다리지 않는다.
+
+`alb targets` 는 `draining`·`initial` target 을 실패로 보지 않는다. checksum annotation 에 따른
+rolling restart 나 Karpenter 노드 통합으로 pod 가 옮겨지면 옛 IP 가 deregistration delay(300초)
+동안 `draining` 으로 남는다. target group 마다 `healthy` target 이 하나 이상 있고 그 밖의 상태
+(`unhealthy`·`unused` 등)가 없으면 통과하며, ok 줄에 `draining`·`initial` 개수를 함께 적는다.
+`healthy` 가 하나도 없는 target group 은 여전히 실패다.
+
 ## 오프라인 검증
 
 ```sh
