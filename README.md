@@ -318,6 +318,9 @@ plan/apply로 진행한다. 환경당 하나의 실행과 하나의 state lock�
 적용 단계마다 새 plan을 만들어 검토한 그 plan을 apply한다. 실행 중 apply를
 자동 취소하거나 `-target`으로 모듈 순서를 강제하지 않는다.
 
+구축을 마친 뒤나 GitOps 변경이 반영된 뒤에는 `wait_sync.py` 로 sync 를 기다린 다음
+`smoke.py` 를 돌린다([구축 뒤 확인](docs/terraform-deployment.md#구축-뒤-확인)).
+
 `eksctl privateCluster`의 최초 생성은 인터넷이 있는 실행 영역에서 수행한다.
 이후 Kubernetes API는 private이므로 bootstrap 명령에는 Bastion/SSM 또는 내부
 runner가 필요하다. Bastion user_data는 SSM Agent만 시작한다. 도구(kubectl ·

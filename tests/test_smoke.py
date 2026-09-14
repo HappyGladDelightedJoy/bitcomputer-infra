@@ -61,7 +61,13 @@ class FakeAws:
         service, operation = argv[1], argv[2]
         self.calls.append(argv)
         response = self.overrides.get((service, operation), self.canned(service, operation))
+        if callable(response):
+            response = response(argv)
         return json.dumps(response)
+
+
+def target_health(*states):
+    return {'TargetHealthDescriptions': [{'TargetHealth': {'State': state}} for state in states]}
 
 
 def message(**headers):
@@ -135,6 +141,52 @@ class SmokeTests(unittest.TestCase):
         self.assertEqual(runner.run(), 1)
         detail = dict((name, detail) for name, ok, detail in runner.results if not ok)['alb targets']
         self.assertIn('k8s-spring=unhealthy', detail)
+
+    def alb_result(self, aws):
+        runner = build(aws=aws)
+        runner.run(skip_workloads=True)
+        return next((ok, detail) for name, ok, detail in runner.results if name == 'alb targets')
+
+    def test_draining_and_initial_targets_beside_a_healthy_one_pass_and_are_counted(self):
+        # A rolling restart or Karpenter consolidation leaves the old pod IPs draining
+        # for the 300s deregistration delay while the new pods already serve.
+        # 2026-09-14 prod build: smoke failed twice on this and had to be rerun.
+        aws = FakeAws({('elbv2', 'describe-target-health'):
+                       target_health('healthy', 'draining', 'healthy', 'draining', 'initial')})
+        ok, detail = self.alb_result(aws)
+        self.assertTrue(ok, detail)
+        self.assertEqual(detail, '2 targets healthy, 2 draining, 1 initial')
+
+    def test_an_unhealthy_target_fails_even_beside_a_healthy_one(self):
+        aws = FakeAws({('elbv2', 'describe-target-health'): target_health('healthy', 'draining', 'unhealthy')})
+        ok, detail = self.alb_result(aws)
+        self.assertFalse(ok)
+        self.assertEqual(detail, 'k8s-spring=unhealthy')
+
+    def test_a_group_left_with_only_draining_targets_fails(self):
+        aws = FakeAws({('elbv2', 'describe-target-health'): target_health('draining', 'initial')})
+        ok, detail = self.alb_result(aws)
+        self.assertFalse(ok)
+        self.assertEqual(detail, 'k8s-spring has no healthy target (1 draining, 1 initial)')
+
+    def test_an_unused_group_fails(self):
+        aws = FakeAws({('elbv2', 'describe-target-health'): target_health('unused')})
+        ok, detail = self.alb_result(aws)
+        self.assertFalse(ok)
+        self.assertIn('k8s-spring=unused', detail)
+
+    def test_every_target_group_needs_its_own_healthy_target(self):
+        # Healthy targets in one group do not cover a group that has none.
+        groups = {'tg-1': target_health('healthy', 'draining'), 'tg-2': target_health('draining')}
+        aws = FakeAws({
+            ('elbv2', 'describe-target-groups'): {'TargetGroups': [
+                {'TargetGroupArn': 'tg-1', 'TargetGroupName': 'k8s-spring'},
+                {'TargetGroupArn': 'tg-2', 'TargetGroupName': 'k8s-frontend'}]},
+            ('elbv2', 'describe-target-health'): lambda argv: groups[argv[argv.index('--target-group-arn') + 1]],
+        })
+        ok, detail = self.alb_result(aws)
+        self.assertFalse(ok)
+        self.assertEqual(detail, 'k8s-frontend has no healthy target (1 draining)')
 
     def test_an_ambiguous_alb_fails_only_that_check(self):
         aws = FakeAws({('elbv2', 'describe-load-balancers'): {'LoadBalancers': [
