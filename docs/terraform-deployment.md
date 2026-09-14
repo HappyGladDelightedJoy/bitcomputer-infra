@@ -275,6 +275,10 @@ python scripts/smoke.py --environment prod
 `/api/csrf with Origin` 요청이 아직 옛 설정으로 떠 있는 pod 에 닿아 403 으로 실패한다
 (2026-09-14 prod 구축에서 CORS PR 병합 직후). CI 의 `operation=smoke` 도 기다리지 않는다.
 
+병합 직후에는 `wait_sync.py` 도 너무 일찍 끝날 수 있다. Argo CD 가 새 커밋을 아직 읽지
+않았으면 Application 은 옛 커밋 기준으로 Synced·Healthy 다. Argo CD 에서 대상 Application 의
+sync 커밋이 병합 커밋인지 먼저 보고, 아니면 `HARD REFRESH` 한 뒤 기다린다.
+
 `alb targets` 는 `draining`·`initial` target 을 실패로 보지 않는다. checksum annotation 에 따른
 rolling restart 나 Karpenter 노드 통합으로 pod 가 옮겨지면 옛 IP 가 deregistration delay(300초)
 동안 `draining` 으로 남는다. target group 마다 `healthy` target 이 하나 이상 있고 그 밖의 상태
