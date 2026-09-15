@@ -9,8 +9,9 @@ every browser request into a 403. This rewrites exactly those lines and nothing 
                              externalSecrets rds/mq secretArn, storage efs fileSystemId,
                              serviceAccounts llmGateway roleArn,
                              CORS_ALLOWED_ORIGINS' CloudFront entry (edge only)
-    argocd/*, bootstrap/*    the CodeConnections repoURL
+    argocd/*, argocd/staged/*, bootstrap/*   the CodeConnections repoURL
     argocd/platform-aws-load-balancer-controller.yaml   vpcId
+    platform/observability/otel-db.yaml   data.OTEL_DB_HOST (only once the observability layout is on main)
 
 Values come from handoff.update_values, the same mapping the CI handoff renders. Edits
 are line-level so comments and layout survive; after editing, every file is parsed
@@ -59,6 +60,8 @@ REPO_URL = re.compile(r'https://codeconnections\.[a-z0-9-]+\.amazonaws\.com/git-
                       r'[A-Za-z0-9-]+/HappyGladDelightedJoy/bitcomputer-gitops\.git')
 CLOUDFRONT = re.compile(r'https://[a-z0-9]+\.cloudfront\.net')
 LBC = 'argocd/platform-aws-load-balancer-controller.yaml'
+OTEL_DB = 'platform/observability/otel-db.yaml'
+OTEL_DB_HOST = ('data', 'OTEL_DB_HOST')
 VALUE_PATHS = (
     ('config', 'MYSQL_HOST'),
     ('config', 'REDIS_HOST'),
@@ -168,7 +171,7 @@ class Plan:
     def repository_urls(self):
         new = self.data['argocd_gitops_repo_url']
         files = sorted(p.relative_to(self.root).as_posix()
-                       for directory in ('argocd', 'bootstrap') for p in (self.root / directory).glob('*.yaml'))
+                       for directory in ('argocd', 'argocd/staged', 'bootstrap') for p in (self.root / directory).glob('*.yaml'))
         found = {relative: set(REPO_URL.findall(self.read(relative))) for relative in files}
         olds = set().union(*found.values())
         ensure(len(olds) == 1, f'Expected one CodeConnections URL across argocd/ and bootstrap/, found {len(olds)}')
@@ -198,6 +201,24 @@ class Plan:
         self.stage(LBC, text, '\n'.join(lines), target)
         self.changes.append((LBC, 'vpcId', old, new))
 
+    def observability(self):
+        # The cluster Collector's sql_query receiver reads the database host from this ConfigMap.
+        # A checkout from before the observability layout has no such file; there is nothing to align.
+        if not (self.root / OTEL_DB).is_file():
+            return
+        text = self.read(OTEL_DB)
+        original = yaml.safe_load(text)
+        old, new = dig(original, OTEL_DB_HOST), self.data['rds_address']
+        if old == new:
+            return
+        lines = text.split('\n')
+        index = locate(lines, OTEL_DB_HOST)
+        lines[index] = rewrite_scalar(lines[index], new)
+        target = copy.deepcopy(original)
+        place(target, OTEL_DB_HOST, new)
+        self.stage(OTEL_DB, text, '\n'.join(lines), target)
+        self.changes.append((OTEL_DB, '.'.join(OTEL_DB_HOST), old, new))
+
     def stage(self, relative, before, after, target):
         if after == before:
             return
@@ -218,6 +239,7 @@ class Plan:
         self.values()
         self.repository_urls()
         self.vpc()
+        self.observability()
         return self
 
     def write(self, root=None):

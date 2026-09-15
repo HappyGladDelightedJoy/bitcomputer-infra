@@ -34,7 +34,6 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMESPACE = 'bitcomputer'
-EXPECTED_APPLICATIONS = 8
 EXPECTED_TITLE = 'BitComputer EMR'
 TAGGING_REGION = 'us-east-1'  # CloudFront tags are global and live here.
 TERMINAL = {'Success', 'Cancelled', 'TimedOut', 'Failed'}
@@ -51,6 +50,7 @@ export HOME=/root
 export PATH=/usr/local/bin:$$PATH
 aws eks update-kubeconfig --region $region --name $cluster >/dev/null
 kubectl -n argocd get applications -o jsonpath='{range .items[*]}application {.metadata.name} {.status.sync.status} {.status.health.status}{"\n"}{end}'
+kubectl -n argocd get application root -o jsonpath='{range .status.resources[?(@.kind=="Application")]}child {.name}{"\n"}{end}'
 kubectl get nodes -o jsonpath='{range .items[*]}node {.metadata.name} {.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}'
 kubectl -n $namespace get pods -o jsonpath='{range .items[*]}pod {.metadata.name} {.status.phase}{"\n"}{end}'
 kubectl -n $namespace get jobs -o jsonpath='{range .items[*]}job {.metadata.name} {.status.succeeded}{"\n"}{end}'
@@ -264,9 +264,15 @@ class Smoke:
         rows = [line.split() for line in output.splitlines() if line.strip()]
         applications = [row for row in rows if row[0] == 'application']
         synced = [row for row in applications if row[2:4] == ['Synced', 'Healthy']]
+        # The expected set comes from root's child list, as in wait_sync.py: a number written
+        # here goes stale the moment bitcomputer-gitops adds or removes an Application.
+        children = {row[1] for row in rows if row[0] == 'child' and len(row) > 1}
+        expected = {'root', *children}
+        missing = sorted(expected - {row[1] for row in applications})
         self.record('argocd applications',
-                    len(applications) == EXPECTED_APPLICATIONS and len(synced) == len(applications),
-                    f'{len(synced)}/{len(applications)} Synced+Healthy, expected {EXPECTED_APPLICATIONS}')
+                    bool(children) and not missing and len(synced) == len(applications),
+                    f'{len(synced)}/{len(applications)} Synced+Healthy, expected {len(expected)}'
+                    + (f'; missing {", ".join(missing)}' if missing else ''))
         nodes = [row for row in rows if row[0] == 'node']
         ready = [row for row in nodes if row[2:3] == ['True']]
         self.record('nodes', nodes and len(ready) == len(nodes), f'{len(ready)}/{len(nodes)} Ready')
