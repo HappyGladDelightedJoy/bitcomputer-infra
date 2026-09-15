@@ -186,14 +186,22 @@ Datadog 콘솔 설정(AWS 통합 등록 등)은 이 저장소의 범위 밖이�
    - `aws cloudtrail describe-trails --include-shadow-trails`: 관리 이벤트 trail 이 이미 있으면 사본이 두 개가 되어 과금된다
    - `aws ssm describe-document --name SSM-SessionManagerRunShell --region ap-northeast-2`: 문서가 있으면 `import_session_manager_preferences=true`
    - `aws ec2 describe-availability-zones --region ap-northeast-2 --query 'AvailabilityZones[].[ZoneName,ZoneId]'`: AZ 이름→ID 대응
-3. `deployment/prod.json` 에 `enable_datadog_privatelink=true` 를 넣는 PR → plan·apply
+3. `deployment/prod.json` 에 `enable_datadog_privatelink=true` 를 넣는 PR → plan·apply.
+   같은 PR 에서 `tests/test_deploy.py` 의 `test_prod_keeps_the_observability_flags_off` 가
+   `enable_datadog_privatelink` 를 `True` 로 단언하게 고친다. 커밋된 prod.json 이 false 인지 고정하는
+   테스트라 prod.json 만 바꾸면 CI validate 가 실패한다.
 4. Datadog 화면의 External ID 를 `datadog_external_id` 로 넣고, `enable_observability_pipeline=true` 와
    `redis_apply_immediately=true` 를 같은 PR 에 커밋 → plan 에서 replication group 변경이
-   `log_delivery_configuration`·`apply_immediately` 뿐인지 확인 → apply. 다음 PR 에서
-   `redis_apply_immediately` 키를 지운다.
+   `log_delivery_configuration`·`apply_immediately` 뿐인지 확인 → apply. 이 PR 에서도
+   `test_prod_keeps_the_observability_flags_off` 의 `enable_observability_pipeline` 단언을 `True` 로 고친다.
+   다음 PR 에서 `redis_apply_immediately` 키를 지운다.
 5. `datadog_secret_name`·`observability_db_secret_name`·`datadog_firehose_secret_arns` 출력이 가리키는
    시크릿에 값을 손으로 넣는다(값이 들어가기 전에는 Firehose 전달 경보가 울린다).
-6. `observability_alarm_topic_arn` 구독을 손으로 만든다.
+6. 경보 토픽 두 개에 구독을 손으로 만든다. 경보는 같은 리전 토픽으로만 가서 한쪽만 구독하면 다른 쪽 경보는 받는 사람이 없다.
+   - 서울(`--region ap-northeast-2`): `observability_alarm_topic_arn` 출력. 서울 Firehose 전달·CloudTrail AccessDenied·EKS audit 403·데이터 경보
+   - us-east-1(`--region us-east-1`): 같은 이름 `emr-platform-prod-observability-alarms`
+     (`arn:aws:sns:us-east-1:<account-id>:emr-platform-prod-observability-alarms`). CloudFront·WAFV2 지표 Firehose 전달 경보.
+     루트 출력이 없으니 `aws sns list-topics --region us-east-1` 로 ARN 을 확인한다
 7. 떠 있는 클러스터에서 `eksctl utils update-cluster-logging --config-file build/handoff/cluster-prod.yaml --approve` 를 실행한다.
 8. emr `scripts/observability/create-reader.sql` 로 계정을 만든 뒤
    `python scripts/gitops_values.py --gitops-dir ... --pr` 로 otel-db 호스트를 맞춘다.

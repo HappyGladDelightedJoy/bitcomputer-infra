@@ -41,5 +41,7 @@ replication group plan이 지금과 같다.
    `cloudtrail_log_retention_days`(기본 30일)를 따른다.
 3. slow-log를 켤 때는 같은 PR에서 `deployment/prod.json`에 `redis_apply_immediately=true`를 넣는다.
    plan에서 replication group이 `log_delivery_configuration`·`apply_immediately`만 update인지
-   확인한 뒤 apply하고, 다음 PR에서 키를 지운다.
+   확인한 뒤 apply하고, 다음 PR에서 키를 지운다. `enable_observability_pipeline=true`도 이 PR에
+   들어가므로 `tests/test_deploy.py`의 `test_prod_keeps_the_observability_flags_off` 단언도 같은 PR에서
+   `True`로 고친다. 커밋된 prod.json이 false인지 고정하는 테스트라 그대로 두면 CI validate가 실패한다.
 4. 켠 뒤 다시 끄면 trail·로그 그룹·역할 삭제가 계획되어 CI가 거부한다.
