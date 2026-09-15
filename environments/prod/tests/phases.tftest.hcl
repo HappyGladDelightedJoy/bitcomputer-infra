@@ -216,4 +216,26 @@ run "pipeline_sends_data_alarms_to_its_topic" {
     )
     error_message = "Data alarms and the observability topic must plan together without a cycle."
   }
+  assert {
+    # override 값이 루트 출력으로 돌아오는 것만으로는 배선을 보지 못한다. module.data 가
+    # 받은 목록에 입력 ARN 과 관측 토픽이 둘 다 있는지 직접 본다.
+    condition = (
+      length(module.data.data_alarm_actions) == 2 &&
+      contains(module.data.data_alarm_actions, "arn:aws:sns:ap-northeast-2:123456789012:ops") &&
+      contains(module.data.data_alarm_actions, "arn:aws:sns:ap-northeast-2:123456789012:emr-test-prod-observability-alarms")
+    )
+    error_message = "With the pipeline on, data alarms must notify both the given actions and the observability topic."
+  }
+}
+
+run "data_alarms_keep_their_actions_without_the_pipeline" {
+  command = plan
+  variables {
+    enable_data_alarms = true
+    data_alarm_actions = ["arn:aws:sns:ap-northeast-2:123456789012:ops"]
+  }
+  assert {
+    condition     = module.data.data_alarm_actions == tolist(["arn:aws:sns:ap-northeast-2:123456789012:ops"])
+    error_message = "With the pipeline off, data alarms must notify exactly the given actions."
+  }
 }
