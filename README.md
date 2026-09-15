@@ -43,6 +43,7 @@ dev 환경은 별도의 구성과 검증이 필요하다.
 | Karpenter 지원 | IAM · Instance Profile · Access Entry · SQS · EventBridge |
 | Argo CD 지원 | Capability IAM Role · CodeConnections · 조건부 접근 정책 |
 | CloudFront/WAF | Private ALB 준비 후 조건부 생성 |
+| 관측(선택) | Datadog AP1 PrivateLink · Metric Streams→Firehose · 로그 필터·경보. 플래그 두 개 기본 false |
 
 Redis는 현재 앱 호환성에 맞춰 전송 암호화와 인증을 사용하지 않는다.
 저장 데이터 암호화는 활성화하며, 접근은 전용 Security Group으로 제한한다.
@@ -57,13 +58,14 @@ environments/
   dev/                 Development 환경 구성
 modules/
   10-network/          VPC · Subnet · Route Table · IGW
-  15-vpc-endpoints/    S3 Gateway · Interface Endpoint · Endpoint SG
+  15-vpc-endpoints/    S3 Gateway · Interface Endpoint · Endpoint SG · Datadog PrivateLink(선택)
   20-security/         Data/Bastion SG · Bastion IAM/EKS 접근 · RDS KMS · WAF · 조건부 ACM
   30-data/             RDS · EFS · S3 · ElastiCache · Amazon MQ · AWS Backup
   40-platform/         Bastion · CloudFront/VPC Origin · 선택적 ALB 접근 규칙
   45-karpenter/        Karpenter 지원 AWS 리소스
   47-argocd/           AWS 관리형 Argo CD 지원 AWS 리소스
   50-app/              선택적 S3 소비자의 ServiceAccount별 IRSA
+  60-observability/    Metric Streams·Firehose(Datadog AP1) · 로그 메트릭 필터 · 전달 경보 · 빈 시크릿 · 통합 역할
 eksctl/                EKS 및 Capability 설정 템플릿. 실행 파일은 handoff 가 렌더한다
 scripts/               정적 검증과 운영 스크립트. 일부는 AWS 를 호출한다
                        AWS 없이: validate.py · deploy_contract.py
@@ -145,6 +147,8 @@ EKS나 ALB가 아직 없는 초기 환경에서는 해당 리소스에 의존하
 | enable_karpenter | false | EKS와 OIDC Provider 생성 후 |
 | enable_argocd_cluster_access | false | Capability와 해당 Access Entry 준비 후 |
 | enable_cloudfront | false | Private ALB 및 접근 조건 준비 후 |
+| enable_datadog_privatelink | false | 단계 플래그가 아닌 deployment/<env>.json 입력. 클러스터와 무관하게 켠다. 켜기 전 AZ 이름→ID 대응과 실행 주체의 vpce:AllowMultiRegion 확인 |
+| enable_observability_pipeline | false | deployment/<env>.json 입력. Datadog API 키 준비 후. foundation 에서 켜도 되고 EKS 로그 필터는 cluster 단계(enable_karpenter)에서 붙는다 |
 | manage_alb_ingress | false | ALB 접근 규칙을 Terraform이 관리하기로 결정한 경우 |
 
 이미 활성화해 적용한 값을 단순히 초기 값으로 되돌리면 관련 리소스의 삭제가
@@ -171,6 +175,29 @@ Argo CD 지원 모듈을 적용하는 것만으로 Argo CD Capability나 애플�
 
 Karpenter 지원 모듈을 적용하는 것만으로 Controller나 자동 확장 노드가
 생성되는 것도 아니다.
+
+## 관측 활성화
+
+위 두 관측 플래그를 켜는 순서다. 단계마다 별도 PR·명령이고 사람이 실행한다.
+Datadog 콘솔 설정(AWS 통합 등록 등)은 이 저장소의 범위 밖이다.
+
+1. `00-bootstrap` 을 로컬에서 apply 한다([00-bootstrap/README.md '관측 준비'](00-bootstrap/README.md#관측-준비)).
+2. 켜기 전에 세 가지를 확인한다.
+   - `aws cloudtrail describe-trails --include-shadow-trails`: 관리 이벤트 trail 이 이미 있으면 사본이 두 개가 되어 과금된다
+   - `aws ssm describe-document --name SSM-SessionManagerRunShell --region ap-northeast-2`: 문서가 있으면 `import_session_manager_preferences=true`
+   - `aws ec2 describe-availability-zones --region ap-northeast-2 --query 'AvailabilityZones[].[ZoneName,ZoneId]'`: AZ 이름→ID 대응
+3. `deployment/prod.json` 에 `enable_datadog_privatelink=true` 를 넣는 PR → plan·apply
+4. Datadog 화면의 External ID 를 `datadog_external_id` 로 넣고, `enable_observability_pipeline=true` 와
+   `redis_apply_immediately=true` 를 같은 PR 에 커밋 → plan 에서 replication group 변경이
+   `log_delivery_configuration`·`apply_immediately` 뿐인지 확인 → apply. 다음 PR 에서
+   `redis_apply_immediately` 키를 지운다.
+5. `datadog_secret_name`·`observability_db_secret_name`·`datadog_firehose_secret_arns` 출력이 가리키는
+   시크릿에 값을 손으로 넣는다(값이 들어가기 전에는 Firehose 전달 경보가 울린다).
+6. `observability_alarm_topic_arn` 구독을 손으로 만든다.
+7. 떠 있는 클러스터에서 `eksctl utils update-cluster-logging --config-file build/handoff/cluster-prod.yaml --approve` 를 실행한다.
+8. emr `scripts/observability/create-reader.sql` 로 계정을 만든 뒤
+   `python scripts/gitops_values.py --gitops-dir ... --pr` 로 otel-db 호스트를 맞춘다.
+9. 끄는 plan 은 삭제를 포함하므로 CI `review_actions` 가 거부한다. `local_inputs.py` 로컬 철거 경로로 처리한다.
 
 ## 실행 및 검증
 
@@ -215,6 +242,7 @@ terraform -chdir=environments/prod plan -lock-timeout=5m
 - CloudFront·WAF·ACM 식별자와 로그 대상
 - GitOps에 옮겨 적을 IRSA·백업 태그·ALB 로그 속성
 - CI와 handoff가 읽는 `deployment_contract`
+- Datadog 통합 역할 ARN·관측 경보 토픽·손으로 채울 시크릿 이름(관측 플래그가 꺼져 있으면 출력 없음)
 
 출력 이름은 bitcomputer-gitops 계약을 기준으로 한다
 (`mq_amqps_endpoint`·`mq_secret_arn`·`logs_bucket`·`xray_bucket`).
@@ -360,3 +388,5 @@ init/validate, dev/prod의 provider 모의 plan 테스트를 실행한다. 실�
 있을 때 Gateway/ALB와 Karpenter NodeClaim을 정리한다. 클러스터에 의존하는
 Terraform access/tag 자원도 클러스터 삭제 전에 정리한다. 데이터 보존·삭제 보호와
 최종 snapshot 정책을 확인한 뒤 클러스터와 기반 자원을 정리한다.
+
+관측 로그 소스(Flow Logs·CloudTrail·Redis slow-log·세션 로그)는 enable_observability_pipeline 하나로 켠다 - 절차는 '관측 활성화'.
