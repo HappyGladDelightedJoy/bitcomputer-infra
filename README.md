@@ -148,7 +148,7 @@ EKS나 ALB가 아직 없는 초기 환경에서는 해당 리소스에 의존하
 | enable_argocd_cluster_access | false | Capability와 해당 Access Entry 준비 후 |
 | enable_cloudfront | false | Private ALB 및 접근 조건 준비 후 |
 | enable_datadog_privatelink | false | 단계 플래그가 아닌 deployment/<env>.json 입력. 클러스터와 무관하게 켠다. 켜기 전 AZ 이름→ID 대응과 실행 주체의 vpce:AllowMultiRegion 확인 |
-| enable_observability_pipeline | false | deployment/<env>.json 입력. Datadog API 키 준비 후. foundation 에서 켜도 되고 EKS 로그 필터는 cluster 단계(enable_karpenter)에서 붙는다 |
+| enable_observability_pipeline | false | deployment/<env>.json 입력. Datadog API 키 준비 후. foundation 에서 켜도 되고 EKS 로그 필터와 Karpenter 노드 세션 로그 권한은 cluster 단계(enable_karpenter)에서 붙는다 |
 | manage_alb_ingress | false | ALB 접근 규칙을 Terraform이 관리하기로 결정한 경우 |
 
 이미 활성화해 적용한 값을 단순히 초기 값으로 되돌리면 관련 리소스의 삭제가

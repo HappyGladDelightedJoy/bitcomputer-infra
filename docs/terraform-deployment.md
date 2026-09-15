@@ -56,7 +56,7 @@ handoff artifact를 검토한 사람이 GitOps PR을 작성·검토·병합한�
 단계를 낮추지 말고 상태를 조사한 뒤 새 plan을 검토한다. `enable_app_s3_access`는
 EKS/OIDC 생성 이후에만 켠다.
 `enable_datadog_privatelink`·`enable_observability_pipeline` 은 단계 플래그가 아니라 `deployment/<env>.json` 입력이라
-stage 가 덮어쓰지 않는다. EKS 로그 그룹 필터만 cluster 단계(enable_karpenter)부터 계획된다.
+stage 가 덮어쓰지 않는다. EKS 로그 그룹 필터와 Karpenter 노드 역할의 세션 로그 쓰기 정책은 cluster 단계(enable_karpenter)부터 계획된다.
 켠 뒤 datadog·datadog-firehose(서울·us-east-1)·observability-db 시크릿 값을 손으로 넣는다. 값이 들어가기 전에는
 Firehose 전달 경보가 울린다. 켠 뒤 false 로 되돌리는 plan 은 삭제를 포함하므로 CI 가 거부한다.
 Secrets Manager의 실제 값과 MQ 로그 import는 운영자가 처리한다.
