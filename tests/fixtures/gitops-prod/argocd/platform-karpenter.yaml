@@ -24,6 +24,8 @@ spec:
           # Karpenter 관례: 인터럽션 큐 이름 = 클러스터 이름
           # (테라폼 modules/45-karpenter/40-interruption.tf).
           interruptionQueue: emr-platform-prod
+          # NAT 없는 VPC라 pricing/IAM API 호출을 건너뛴다.
+          isolatedVPC: true
         serviceAccount:
           annotations:
             eks.amazonaws.com/role-arn: arn:aws:iam::987622176301:role/emr-platform-prod-karpenter-controller
