@@ -14,6 +14,9 @@ module "network" {
 
   private_app_subnet_cidrs  = var.private_app_subnet_cidrs
   private_data_subnet_cidrs = var.private_data_subnet_cidrs
+
+  # 거부된 흐름만 CloudWatch Logs 로 보낸다. 켜는 스위치는 관측 파이프라인과 같다.
+  enable_flow_logs = var.enable_observability_pipeline
 }
 
 # NAT 없이 AWS 서비스에 접근하기 위한 VPC Endpoint 구성
@@ -30,6 +33,10 @@ module "vpc_endpoints" {
   private_app_subnet_cidrs = module.network.private_app_subnet_cidrs
 
   enable_cloudwatch_observability = var.enable_cloudwatch_observability
+
+  # Datadog 교차 리전 PrivateLink 는 AZ ID 로 서브넷을 고른다. 이름 순서는 network 와 같다.
+  enable_datadog_privatelink = var.enable_datadog_privatelink
+  private_app_subnet_azs     = local.azs
 
   private_app_route_table_id  = module.network.private_app_route_table_id
   private_data_route_table_id = module.network.private_data_route_table_id
@@ -127,7 +134,16 @@ module "data" {
   backup_selection_tag_key          = var.backup_selection_tag_key
   backup_selection_tag_value        = var.backup_selection_tag_value
   enable_data_alarms                = var.enable_data_alarms
-  data_alarm_actions                = var.data_alarm_actions
+  # 관측 파이프라인을 켜면 데이터 경보도 같은 SNS 토픽으로 보낸다. 꺼져 있으면 입력 그대로다.
+  data_alarm_actions = (
+    var.enable_observability_pipeline
+    ? distinct(concat(var.data_alarm_actions, [module.observability.alarm_topic_arn]))
+    : var.data_alarm_actions
+  )
+
+  enable_cloudtrail       = var.enable_observability_pipeline
+  enable_redis_slow_log   = var.enable_observability_pipeline
+  redis_apply_immediately = var.redis_apply_immediately
 }
 
 # Bastion과 CloudFront.
@@ -145,6 +161,10 @@ module "platform" {
   bastion_instance_profile_name = module.security.bastion_instance_profile_name
 
   bastion_ami_id = var.bastion_ami_id
+
+  # 세션 기록을 CloudWatch Logs 로 보낸다. 쓰기 정책은 20-security 의 Bastion 역할에 붙는다.
+  enable_session_logging = var.enable_observability_pipeline
+  bastion_role_name      = module.security.bastion_role_name
 
   enable_access_logs = var.enable_access_logs
   logs_bucket_arn    = module.data.logs_bucket_arn
@@ -209,4 +229,34 @@ module "app" {
   xray_bucket_arn      = module.data.xray_bucket_arn
   enable_app_s3_access = var.enable_app_s3_access
   workload_s3_access   = var.workload_s3_access
+}
+
+# Datadog 으로 가는 AWS 쪽 관측 경로 - Metric Streams·Firehose(서울·us-east-1),
+# EMR/Logs 지표 필터·쿼리, 전달 경보, 값이 비어 있는 시크릿, 통합 역할.
+#
+# EKS 컨트롤 플레인 로그 그룹은 eksctl 이 만들므로 그 그룹에 붙는 필터는 cluster
+# 단계(enable_karpenter)와 함께 켠다. us-east-1 자원은 모듈 안에서 region 인자로
+# 만든다(40-platform 60-access-logs.tf 와 같다) - provider alias 를 넘기지 않는다.
+module "observability" {
+  source = "../../modules/60-observability"
+
+  name_prefix        = local.name_prefix
+  common_tags        = local.common_tags
+  cluster_name       = var.eks_cluster_name
+  secret_path_prefix = "${var.project_name}/${var.environment}"
+
+  enable_observability_pipeline = var.enable_observability_pipeline
+  enable_cluster_log_filters    = var.enable_observability_pipeline && var.enable_karpenter
+  datadog_external_id           = var.datadog_external_id
+
+  logs_bucket_arn = module.data.logs_bucket_arn
+
+  log_group_names = {
+    cloudtrail    = module.data.cloudtrail_log_group_name
+    vpc_flow      = module.network.flow_log_group_name
+    rds_error     = module.data.rds_log_groups["error"]
+    rds_slowquery = module.data.rds_log_groups["slowquery"]
+    mq_general    = var.mq_log_group_name == "" ? null : var.mq_log_group_name
+    redis_slow    = module.data.redis_slow_log_group_name
+  }
 }

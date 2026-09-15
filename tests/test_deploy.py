@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.deploy import Deployment, DeploymentError, main, run_command
+from scripts.deploy import ROOT, Deployment, DeploymentError, main, run_command
 
 ACCOUNT = '123456789012'
 REGION = 'ap-northeast-2'
@@ -200,6 +200,20 @@ class DeployTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.deploy().plan('prod', 'foundation')
         self.assertEqual(self.fake.calls, [])
+
+    def test_committed_environment_configs_declare_every_input(self):
+        # load_config refuses a key the root does not declare; the committed files must pass it.
+        for environment in ('prod', 'dev'):
+            with self.subTest(environment=environment):
+                Deployment(ROOT, {}, self.fake).load_config(environment)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_prod_keeps_the_observability_flags_off(self):
+        # 7차 prod 가 떠 있다. 켜는 변경은 이 단언을 함께 고치는 별도 PR 이다.
+        deployment = Deployment(ROOT, {}, self.fake)
+        deployment.load_config('prod')
+        self.assertIs(deployment.config['enable_datadog_privatelink'], False)
+        self.assertIs(deployment.config['enable_observability_pipeline'], False)
 
     def test_apply_command_failure_does_not_publish_handoff(self):
         target = self.plan_for_apply()

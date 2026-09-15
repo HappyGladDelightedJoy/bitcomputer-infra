@@ -22,11 +22,20 @@ mock_provider "aws" {
       vpc_config = [{ cluster_security_group_id = "sg-11111111" }]
     }
   }
+  mock_data "aws_availability_zones" {
+    defaults = {
+      names    = ["ap-northeast-2a", "ap-northeast-2b", "ap-northeast-2c", "ap-northeast-2d"]
+      zone_ids = ["apne2-az1", "apne2-az2", "apne2-az3", "apne2-az4"]
+    }
+  }
   mock_data "aws_iam_openid_connect_provider" {
     defaults = {
       arn = "arn:aws:iam::123456789012:oidc-provider/oidc.eks.ap-northeast-2.amazonaws.com/id/EXAMPLE"
       url = "oidc.eks.ap-northeast-2.amazonaws.com/id/EXAMPLE"
     }
+  }
+  mock_data "aws_cloudwatch_log_group" {
+    defaults = { name = "/aws/eks/emr-test-prod/cluster" }
   }
 }
 mock_provider "aws" { alias = "us_east_1" }
@@ -43,6 +52,8 @@ variables {
   enable_argocd_cluster_access    = false
   enable_cloudfront               = false
   enable_cloudwatch_observability = false
+  enable_datadog_privatelink      = false
+  enable_observability_pipeline   = false
   alb_arn                         = ""
   domain_name                     = ""
   vpc_cidr                        = "10.0.0.0/16"
@@ -71,7 +82,8 @@ run "first_plan_accepts_subnets_that_do_not_exist_yet" {
   assert {
     condition = (
       module.karpenter.node_instance_profile_name == null &&
-      module.platform.cloudfront_distribution_id == null
+      module.platform.cloudfront_distribution_id == null &&
+      length(module.vpc_endpoints.datadog_privatelink_endpoint_ids) == 0
     )
     error_message = "Foundation must plan before the EKS cluster and ALB exist."
   }
@@ -87,5 +99,116 @@ run "prod_forwards_reconciled_database_inputs" {
   assert {
     condition     = module.data.rds_db_name == "prodintegration" && module.data.topology.rds_multi_az
     error_message = "Prod must forward explicit family and database inputs while preserving its Multi-AZ topology."
+  }
+}
+
+run "prod_selects_datadog_subnets_by_zone_id_before_they_exist" {
+  command = plan
+  variables {
+    enable_datadog_privatelink = true
+  }
+  assert {
+    condition = (
+      length(module.vpc_endpoints.datadog_privatelink_endpoint_ids) == 3 &&
+      length(module.vpc_endpoints.datadog_privatelink_subnet_ids) == 2
+    )
+    error_message = "Prod must pass its AZ names so Datadog endpoints plan in apne2-az1/az3 subnets on a fresh VPC."
+  }
+}
+
+run "foundation_plan_leaves_observability_off" {
+  command = plan
+  assert {
+    condition = (
+      output.observability_alarm_topic_arn == null &&
+      output.datadog_integration_role_arn == null &&
+      output.datadog_secret_name == null &&
+      output.observability_db_secret_name == null &&
+      output.datadog_firehose_secret_arns == null &&
+      length(module.observability.log_metric_names) == 0
+    )
+    error_message = "With the pipeline flag off, prod must not plan any observability resource."
+  }
+}
+
+run "observability_sources_are_absent_until_the_pipeline_flag" {
+  command = plan
+  assert {
+    condition = (
+      module.network.flow_log_group_name == null &&
+      module.data.cloudtrail_log_group_name == null &&
+      module.platform.session_log_group_name == null &&
+      module.data.redis_slow_log_group_name == null
+    )
+    error_message = "With enable_observability_pipeline=false the live prod plan must add no log sources."
+  }
+}
+
+run "observability_pipeline_enables_every_foundation_log_source" {
+  command = plan
+  variables {
+    enable_observability_pipeline = true
+  }
+  assert {
+    condition = (
+      module.network.flow_log_group_name == "/aws/vpc/emr-test-prod/flow-logs-reject" &&
+      module.data.cloudtrail_log_group_name == "/aws/cloudtrail/emr-test-prod-management" &&
+      module.platform.session_log_group_name == "/aws/ssm/emr-test-prod/sessions" &&
+      module.data.redis_slow_log_group_name == "/aws/vendedlogs/elasticache/emr-test-prod-redis/slow-log" &&
+      contains(module.observability.log_metric_names, "VpcFlowReject") &&
+      contains(module.observability.log_metric_names, "CloudTrailAccessDenied") &&
+      contains(module.observability.log_metric_names, "RedisSlowLogEntries")
+    )
+    error_message = "The pipeline flag must reach network, data and platform without a cluster and feed their groups to the filters."
+  }
+}
+
+run "pipeline_adds_eks_filters_only_in_the_cluster_phase" {
+  command = plan
+  variables {
+    enable_observability_pipeline = true
+  }
+  assert {
+    condition = (
+      output.datadog_secret_name == "emr-test/prod/datadog" &&
+      contains(module.observability.log_metric_names, "RdsSlowQueries") &&
+      !contains(module.observability.log_metric_names, "EksAuditForbidden")
+    )
+    error_message = "Foundation observability must use prod secret names and must not touch the absent EKS log group."
+  }
+}
+
+run "cluster_phase_adds_eks_control_plane_filters" {
+  command = plan
+  variables {
+    enable_observability_pipeline = true
+    enable_karpenter              = true
+    enable_bastion_cluster_access = true
+  }
+  assert {
+    condition     = contains(module.observability.log_metric_names, "EksAuditForbidden")
+    error_message = "The cluster phase must add filters on the EKS control plane log group."
+  }
+}
+
+run "pipeline_sends_data_alarms_to_its_topic" {
+  command = plan
+  variables {
+    enable_observability_pipeline = true
+    enable_data_alarms            = true
+    data_alarm_actions            = ["arn:aws:sns:ap-northeast-2:123456789012:ops"]
+  }
+  override_module {
+    target = module.observability
+    outputs = {
+      alarm_topic_arn = "arn:aws:sns:ap-northeast-2:123456789012:emr-test-prod-observability-alarms"
+    }
+  }
+  assert {
+    condition = (
+      output.observability_alarm_topic_arn == "arn:aws:sns:ap-northeast-2:123456789012:emr-test-prod-observability-alarms" &&
+      output.datadog_integration_role_arn == null
+    )
+    error_message = "Data alarms and the observability topic must plan together without a cycle."
   }
 }
