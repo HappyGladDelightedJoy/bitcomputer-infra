@@ -106,6 +106,13 @@ Bastion Role의 신뢰 주체는 EC2이며 다음 권한을 제공한다.
 Bastion 세션에서 Instance Profile 자격 증명을 사용하는 경우 이 Role의 권한이
 적용된다.
 
+Session Manager 세션 로그 쓰기 권한은 이 모듈이 붙이지 않는다. `40-platform`의
+`enable_session_logging`이 켜지면 인라인 정책 `<name_prefix>-bastion-session-logs`를
+이 Role에 붙인다. 쓰기 액션(`logs:CreateLogStream` · `logs:PutLogEvents` ·
+`logs:DescribeLogStreams`)은 세션 로그 그룹 하나로 한정하고, 그룹을 찾는
+`logs:DescribeLogGroups`만 `*` 대상이다. `logs:CreateLogGroup`은 주지 않는다.
+이 모듈은 Role 이름을 `bastion_role_name`으로 내보낼 뿐이다.
+
 ## Bastion EKS 접근
 
 `enable_bastion_cluster_access`의 기본값은 `false`다.
@@ -180,6 +187,7 @@ amazonmq_security_group_id
 efs_security_group_id
 bastion_security_group_id
 bastion_role_arn
+bastion_role_name
 bastion_instance_profile_name
 rds_kms_key_id
 rds_kms_key_arn
@@ -209,6 +217,11 @@ WAF가 비활성화돼 있으면 `waf_web_acl_arn`은 null이다.
 보관 기간은 `waf_log_retention_days`(기본 30일)를 따르고 Authorization 헤더,
 Cookie 헤더, query string을 가린다. 이는 로그 redaction이며 WAF sampled request
 설정과는 별개다.
+
+Cookie 헤더를 통째로 가리므로 `access_token` 쿠키도 남지 않는다. 반면
+`X-XSRF-TOKEN` 헤더와 URI 경로는 가리지 않아 로그에 남는다. 보관 30일은 로그 보관
+기준(14~30일) 안이다. 가림 필드를 더 늘리는 변경은 운영 중인 로그 설정을 바꾸므로
+플래그 뒤에서만 한다.
 
 Bastion의 도구 S3 객체 읽기 정책은 버킷을 소유한 `40-platform`에서 해당 Role에
 연결한다.

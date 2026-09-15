@@ -161,3 +161,29 @@ variable "logs_bucket_arn" {
     error_message = "로그 전달을 켜려면 logs_bucket_arn이 필요하다."
   }
 }
+
+variable "enable_session_logging" {
+  description = "Session Manager 세션 기록을 CloudWatch Logs로 보낸다. 계정·리전 공용 기본 설정 문서를 관리하므로 prod 루트만 켠다."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "session_log_retention_days" {
+  description = "Session Manager 세션 로그 보관 일수"
+  type        = number
+  default     = 30
+  nullable    = false
+}
+
+variable "bastion_role_name" {
+  description = "세션 로그 쓰기 정책을 붙일 20-security 의 Bastion IAM Role 이름"
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = !var.enable_session_logging || trimspace(var.bastion_role_name) != ""
+    error_message = "세션 로그를 켜려면 bastion_role_name이 필요하다."
+  }
+}

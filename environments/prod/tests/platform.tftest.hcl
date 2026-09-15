@@ -147,3 +147,56 @@ run "an_image_not_baked_for_the_bastion_is_refused" {
   }
   expect_failures = [data.aws_ami.bastion]
 }
+
+run "session_logging_leaves_account_preferences_untouched_by_default" {
+  command = plan
+  module { source = "../../modules/40-platform" }
+  assert {
+    condition = (
+      length(aws_ssm_document.session_manager_preferences) == 0 &&
+      length(aws_iam_role_policy.bastion_session_logs) == 0 &&
+      output.session_log_group_name == null
+    )
+    error_message = "With the flag off the account-wide Session Manager preferences must stay untouched."
+  }
+}
+
+run "session_logging_streams_to_a_group_only_the_bastion_role_can_write" {
+  command = plan
+  module { source = "../../modules/40-platform" }
+  variables {
+    enable_session_logging = true
+    bastion_role_name      = "emr-test-bastion"
+  }
+  override_resource {
+    target          = aws_cloudwatch_log_group.session[0]
+    override_during = plan
+    values          = { arn = "arn:aws:logs:ap-northeast-2:123456789012:log-group:/aws/ssm/emr-test/sessions" }
+  }
+  assert {
+    condition = (
+      aws_ssm_document.session_manager_preferences[0].name == "SSM-SessionManagerRunShell" &&
+      aws_ssm_document.session_manager_preferences[0].document_type == "Session" &&
+      jsondecode(aws_ssm_document.session_manager_preferences[0].content).inputs.cloudWatchLogGroupName == "/aws/ssm/emr-test/sessions" &&
+      jsondecode(aws_ssm_document.session_manager_preferences[0].content).inputs.cloudWatchStreamingEnabled &&
+      !jsondecode(aws_ssm_document.session_manager_preferences[0].content).inputs.cloudWatchEncryptionEnabled &&
+      aws_cloudwatch_log_group.session[0].retention_in_days == 30
+    )
+    error_message = "Session Manager must stream to the named log group without requiring a KMS-encrypted group."
+  }
+  assert {
+    condition = (
+      aws_iam_role_policy.bastion_session_logs[0].role == "emr-test-bastion" &&
+      jsondecode(aws_iam_role_policy.bastion_session_logs[0].policy).Statement[0].Resource == ["arn:aws:logs:ap-northeast-2:123456789012:log-group:/aws/ssm/emr-test/sessions:*"] &&
+      !strcontains(aws_iam_role_policy.bastion_session_logs[0].policy, "logs:CreateLogGroup")
+    )
+    error_message = "The Bastion role may only write streams into the session log group."
+  }
+}
+
+run "session_logging_requires_the_bastion_role" {
+  command = plan
+  module { source = "../../modules/40-platform" }
+  variables { enable_session_logging = true }
+  expect_failures = [var.bastion_role_name]
+}

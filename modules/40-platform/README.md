@@ -7,6 +7,7 @@ ALB 자체는 생성하지 않는다.
 
 ```text
 10-bastion.tf                Bastion EC2 및 Instance Profile 연결
+15-bastion-session-logs.tf   조건부 Session Manager 세션 로그 · 기본 설정 문서 · Bastion 쓰기 정책
 20-cloudfront.tf             조건부 CloudFront Distribution · VPC Origin
 21-cloudfront-alb-access.tf  선택적 CloudFront → ALB 접근 규칙
 30-waf-association.tf        WAF 연결 방식 설명. 리소스 없음
@@ -151,6 +152,9 @@ acm_certificate_arn
 bastion_ami_id
 enable_access_logs
 logs_bucket_arn
+enable_session_logging
+session_log_retention_days
+bastion_role_name
 ```
 
 prod에서는 `enable_cloudfront`를 Security 모듈에도 전달해 WAF 생성을 제어한다.
@@ -168,9 +172,11 @@ cloudfront_domain_name
 cloudfront_distribution_id
 cloudfront_vpc_origin_id
 cloudfront_log_delivery_id
+session_log_group_name
 ```
 
 CloudFront가 비활성화돼 있으면 관련 출력은 null이다.
+세션 로그가 비활성화돼 있으면 `session_log_group_name`은 null이다.
 
 ## 검증 및 삭제 주의사항
 
@@ -211,3 +217,45 @@ legacy ACL 기반 로깅은 사용하지 않는다.
 
 인증 쿠키와 query string은 수집 필드에서 제외한다.
 ALB Access Log 설정은 GitOps 소유이며 이 모듈에서 다루지 않는다.
+
+## Session Manager 세션 로그
+
+`enable_session_logging`의 기본값은 `false`다. prod 루트는
+`enable_observability_pipeline`을 넘기고, 켤 때는 `20-security`의
+`bastion_role_name`을 함께 넘겨야 한다(비어 있으면 plan이 실패한다).
+
+```text
+로그 그룹       /aws/ssm/<name_prefix>/sessions · 30일(session_log_retention_days)
+기본 설정 문서  SSM-SessionManagerRunShell (Session · JSON) · 계정·리전 공용
+전달 방식       CloudWatch 스트리밍 켬 · S3 사용 안 함 · 유휴 종료 20분
+쓰기 권한       Bastion Role 인라인 정책 <name_prefix>-bastion-session-logs
+```
+
+SSM Agent가 Bastion 인스턴스 역할로 `logs` Interface Endpoint를 거쳐 쓴다. 쓰기
+액션은 세션 로그 그룹 하나로 한정하고 `logs:CreateLogGroup`은 주지 않는다. 그룹은
+Terraform이 만든다. Bastion 인스턴스와 User Data는 바뀌지 않는다.
+
+`cloudWatchEncryptionEnabled`는 `false`로 둔다. `true`는 KMS로 암호화한 로그 그룹을
+요구하는데 이 그룹은 기본 암호화라, 켜면 세션이 시작되지 않는다.
+
+기본 설정 문서는 계정·리전에 하나뿐이고 dev와 prod가 같은 계정·리전을 쓴다. 그래서
+prod 루트만 켜고 dev 루트는 켜지 않는다. 콘솔에서 Session Manager 기본 설정을 한 번이라도
+저장했다면 문서가 이미 있다. 켜기 전에 확인하고, 있으면 루트의
+`import_session_manager_preferences=true`를 켜는 PR에 함께 넣어 인수한다.
+
+```bash
+aws ssm describe-document \
+  --region ap-northeast-2 \
+  --name SSM-SessionManagerRunShell
+```
+
+세션 화면 출력이 그대로 기록된다. Bastion에서 DB나 API를 조회하면 그 결과(환자 정보
+포함)도 남으므로 이 로그 그룹을 읽을 수 있는 주체(`logs:GetLogEvents` ·
+`logs:FilterLogEvents` · `logs:StartQuery`)를 좁게 유지한다.
+
+누가 언제 세션을 열었는지(`StartSession`)는 이 그룹이 아니라 `30-data`의 CloudTrail
+로그 그룹 `/aws/cloudtrail/<name_prefix>-management`에 남는다.
+
+켠 뒤 `false`로 되돌리면 문서 삭제가 계획되고, 문서가 삭제되면 같은 계정·리전의
+Session Manager 기본 설정(dev 포함)이 초기화된다. 삭제가 계획되므로 CI의
+`review_actions`가 plan을 거부한다. 끄는 것은 따로 검토한 철거 절차로 한다.
