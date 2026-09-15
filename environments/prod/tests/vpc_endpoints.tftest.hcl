@@ -89,15 +89,35 @@ run "subnet_choice_follows_zone_ids_not_letters" {
   }
 }
 
-run "unresolvable_or_unsupported_zones_are_refused" {
+# expect_failures 는 자원 단위라 어느 precondition 이 깨졌는지 구분하지 못한다. 그래서
+# run 마다 조건 하나만 깨지는 입력을 둔다 - 한쪽 조건을 지우면 그 run 이 실패한다.
+
+# a 는 지원 AZ(az1)라 서브넷이 하나 남는다. c 만 조회되지 않는다.
+run "unresolvable_zone_names_are_refused" {
   command = plan
   module { source = "../../modules/15-vpc-endpoints" }
   variables { enable_datadog_privatelink = true }
   override_data {
     target = data.aws_availability_zones.current[0]
     values = {
-      names    = ["ap-northeast-2b", "ap-northeast-2d"]
-      zone_ids = ["apne2-az2", "apne2-az4"]
+      names    = ["ap-northeast-2a", "ap-northeast-2b"]
+      zone_ids = ["apne2-az1", "apne2-az2"]
+    }
+  }
+  expect_failures = [aws_vpc_endpoint.datadog]
+}
+
+# a·b·c 가 모두 조회되지만 어느 것도 지원 AZ ID(az1·az3)가 아니다. 서울 AZ 는 넷뿐이라
+# 서로 다른 이름 셋을 모두 미지원으로 만들 수 없어, c 에는 지원 목록에 없는 가상의 az5 를 준다.
+run "zones_without_cross_region_support_are_refused" {
+  command = plan
+  module { source = "../../modules/15-vpc-endpoints" }
+  variables { enable_datadog_privatelink = true }
+  override_data {
+    target = data.aws_availability_zones.current[0]
+    values = {
+      names    = ["ap-northeast-2a", "ap-northeast-2b", "ap-northeast-2c", "ap-northeast-2d"]
+      zone_ids = ["apne2-az2", "apne2-az4", "apne2-az5", "apne2-az1"]
     }
   }
   expect_failures = [aws_vpc_endpoint.datadog]
