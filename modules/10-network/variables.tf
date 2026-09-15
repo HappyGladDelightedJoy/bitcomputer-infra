@@ -90,3 +90,17 @@ variable "eks_cluster_name" {
     error_message = "eks_cluster_name은 유효한 EKS Cluster 이름이어야 한다."
   }
 }
+
+variable "enable_flow_logs" {
+  description = "거부된 VPC 흐름만 CloudWatch Logs로 보내는 Flow Log를 만든다. 루트의 enable_observability_pipeline을 받는다."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "flow_log_retention_days" {
+  description = "REJECT Flow Log 로그 그룹 보관 일수"
+  type        = number
+  default     = 14
+  nullable    = false
+}
