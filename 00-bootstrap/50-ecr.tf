@@ -25,6 +25,13 @@ locals {
     "emr/mirror/karpenter/controller" = "IMMUTABLE"
     "emr/mirror/karpenter/karpenter"  = "IMMUTABLE"
     "emr/mirror/external-secrets"     = "IMMUTABLE"
+
+    # OpenTelemetry Collector 미러. 이미지는 contrib 배포판, 차트는 공식
+    # opentelemetry-collector 다. 차트 저장소 이름은 helm push 가 차트 이름으로
+    # 정하므로(emr/mirror/<차트명>) 바꾸지 않는다. 이미지 태그와 차트 버전은
+    # 번호가 달라 저장소를 나눈다.
+    "emr/mirror/otel-collector-contrib"  = "IMMUTABLE"
+    "emr/mirror/opentelemetry-collector" = "IMMUTABLE"
   }
 }
 
