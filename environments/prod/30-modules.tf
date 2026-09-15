@@ -162,7 +162,8 @@ module "platform" {
 
   bastion_ami_id = var.bastion_ami_id
 
-  # 세션 기록을 CloudWatch Logs 로 보낸다. 쓰기 정책은 20-security 의 Bastion 역할에 붙는다.
+  # 세션 기록을 CloudWatch Logs 로 보낸다. 쓰기 정책은 20-security 의 Bastion 역할에 붙고,
+  # Karpenter 노드 역할에는 module.karpenter 가 붙인다.
   enable_session_logging = var.enable_observability_pipeline
   bastion_role_name      = module.security.bastion_role_name
 
@@ -198,6 +199,11 @@ module "karpenter" {
   enable_karpenter = var.enable_karpenter
 
   enable_cloudwatch_observability = var.enable_cloudwatch_observability
+
+  # 세션 기본 설정은 계정 공용이라 노드로 여는 세션도 스트리밍한다. 쓰기 권한이 없으면
+  # 기록 없이 열리므로 Bastion 과 같은 플래그로 노드 역할에도 권한을 붙인다.
+  enable_session_logging = var.enable_observability_pipeline
+  session_log_group_arn  = module.platform.session_log_group_arn
 }
 
 # EKS Capability for Argo CD 가 쓰는 AWS 자원 - Capability Role · GitHub

@@ -71,7 +71,8 @@ run "prod_wires_cluster_phase_without_enabling_edge" {
     condition = (
       output.karpenter_node_instance_profile_name == "emr-test-prod-karpenter-node" &&
       output.karpenter_interruption_queue_name == "emr-test-prod" &&
-      module.platform.cloudfront_distribution_id == null
+      module.platform.cloudfront_distribution_id == null &&
+      module.karpenter.node_session_log_policy_name == null
     )
     error_message = "The prod root must forward cluster-phase flags and its outputs to GitOps."
   }
@@ -188,6 +189,10 @@ run "cluster_phase_adds_eks_control_plane_filters" {
   assert {
     condition     = contains(module.observability.log_metric_names, "EksAuditForbidden")
     error_message = "The cluster phase must add filters on the EKS control plane log group."
+  }
+  assert {
+    condition     = module.karpenter.node_session_log_policy_name == "emr-test-prod-karpenter-node-session-logs"
+    error_message = "The pipeline flag must also let Karpenter nodes write session logs, or their sessions go unrecorded."
   }
 }
 

@@ -46,3 +46,26 @@ variable "enable_cloudwatch_observability" {
   default     = false
   nullable    = false
 }
+
+variable "enable_session_logging" {
+  description = <<-EOT
+    40-platform 의 Session Manager 세션 로그를 켤 때 true. 기본 설정 문서가 계정·리전
+    공용이라 노드로 여는 세션도 스트리밍 대상인데, 쓰기 권한이 없으면 SSM Agent 가 경고만
+    남기고 기록 없이 세션을 연다. 그래서 노드 역할에도 같은 쓰기 권한을 붙인다. 기본 false.
+  EOT
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "session_log_group_arn" {
+  description = "노드 역할이 쓸 40-platform 세션 로그 그룹 ARN. 세션 로그를 켜면 필수"
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = !var.enable_session_logging || trimspace(var.session_log_group_arn) != ""
+    error_message = "세션 로그를 켜려면 session_log_group_arn이 필요하다."
+  }
+}

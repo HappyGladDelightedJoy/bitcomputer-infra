@@ -48,6 +48,8 @@ resource "aws_ssm_document" "session_manager_preferences" {
 
 # SSM Agent가 인스턴스 역할로 로그를 쓴다. 20-security의 bastion_access 정책은 건드리지
 # 않고 별도 인라인 정책으로 더한다 - 플래그를 끄면 이 정책만 빠진다.
+# 문서가 계정 공용이라 Karpenter 노드 역할에도 같은 권한이 필요하다. 45-karpenter가
+# session_log_group_arn 출력을 받아 붙인다. eksctl system 노드그룹 역할은 덮지 않는다(README).
 resource "aws_iam_role_policy" "bastion_session_logs" {
   count = var.enable_session_logging ? 1 : 0
   name  = "${var.name_prefix}-bastion-session-logs"

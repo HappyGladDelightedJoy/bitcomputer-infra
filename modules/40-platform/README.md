@@ -173,10 +173,11 @@ cloudfront_distribution_id
 cloudfront_vpc_origin_id
 cloudfront_log_delivery_id
 session_log_group_name
+session_log_group_arn
 ```
 
 CloudFront가 비활성화돼 있으면 관련 출력은 null이다.
-세션 로그가 비활성화돼 있으면 `session_log_group_name`은 null이다.
+세션 로그가 비활성화돼 있으면 `session_log_group_name`·`session_log_group_arn`은 null이다.
 
 ## 검증 및 삭제 주의사항
 
@@ -229,11 +230,28 @@ ALB Access Log 설정은 GitOps 소유이며 이 모듈에서 다루지 않는�
 기본 설정 문서  SSM-SessionManagerRunShell (Session · JSON) · 계정·리전 공용
 전달 방식       CloudWatch 스트리밍 켬 · S3 사용 안 함 · 유휴 종료 20분
 쓰기 권한       Bastion Role 인라인 정책 <name_prefix>-bastion-session-logs
+                Karpenter 노드 Role 인라인 정책 <name_prefix>-karpenter-node-session-logs (45-karpenter)
 ```
 
 SSM Agent가 Bastion 인스턴스 역할로 `logs` Interface Endpoint를 거쳐 쓴다. 쓰기
 액션은 세션 로그 그룹 하나로 한정하고 `logs:CreateLogGroup`은 주지 않는다. 그룹은
 Terraform이 만든다. Bastion 인스턴스와 User Data는 바뀌지 않는다.
+
+기본 설정 문서는 계정·리전 공용이라 Bastion이 아닌 인스턴스로 여는 세션에도 적용된다.
+그 인스턴스 역할에 쓰기 권한이 없으면 SSM Agent는 경고만 남기고 기록 없이 세션을 연다.
+세션은 실패하지 않으므로 알아차리기 어렵다. 그래서 prod 루트는 같은 플래그로
+`45-karpenter`에 `session_log_group_arn` 출력을 넘기고, Karpenter 노드 역할에도 같은
+쓰기 권한을 붙인다.
+
+덮지 못하는 인스턴스가 남는다. eksctl이 만드는 `system` 관리형 노드그룹의 역할은
+Terraform 밖에 있어 이 정책이 붙지 않는다. 그런데 eksctl은 노드 역할에 기본으로
+`AmazonSSMManagedInstanceCore`를 붙이므로 이 노드도 세션 대상이다. 여기로 연 세션은
+CloudWatch로 스트리밍되지 않는다. 같은 계정·리전의 dev 인스턴스도 마찬가지다.
+
+그래서 운영자 IAM의 `ssm:StartSession` 대상은 Bastion 인스턴스 ARN으로 좁히기를 권한다.
+노드에서 할 작업도 Bastion 세션 안에서 하면 그 화면 출력이 Bastion 세션으로 기록된다.
+대상을 좁히지 못했다면 CloudTrail `StartSession` 이벤트의 `requestParameters.target`이
+Bastion 인스턴스인지 주기적으로 확인한다.
 
 `cloudWatchEncryptionEnabled`는 `false`로 둔다. `true`는 KMS로 암호화한 로그 그룹을
 요구하는데 이 그룹은 기본 암호화라, 켜면 세션이 시작되지 않는다.
