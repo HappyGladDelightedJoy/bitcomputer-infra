@@ -22,3 +22,11 @@ resource "aws_cloudwatch_log_group" "mq_general" {
     }
   }
 }
+
+# ElastiCache slow-log. /aws/vendedlogs/ 접두사는 로그 전달 리소스 정책 크기 제한을 피한다.
+resource "aws_cloudwatch_log_group" "redis_slow" {
+  count             = var.enable_redis_slow_log ? 1 : 0
+  name              = "/aws/vendedlogs/elasticache/${var.name_prefix}-redis/slow-log"
+  retention_in_days = var.redis_log_retention_days
+  tags              = var.common_tags
+}

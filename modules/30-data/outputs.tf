@@ -232,3 +232,13 @@ output "backup_plan_arn" {
   description = "AWS Backup plan ARN."
   value       = aws_backup_plan.main.arn
 }
+
+output "cloudtrail_log_group_name" {
+  description = "관리 이벤트 trail의 CloudWatch 로그 그룹 이름. 비활성 시 null."
+  value       = one(aws_cloudwatch_log_group.cloudtrail[*].name)
+}
+
+output "redis_slow_log_group_name" {
+  description = "Redis slow-log CloudWatch 로그 그룹 이름. 비활성 시 null."
+  value       = one(aws_cloudwatch_log_group.redis_slow[*].name)
+}

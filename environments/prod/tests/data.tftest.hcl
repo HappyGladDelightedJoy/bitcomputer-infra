@@ -295,3 +295,79 @@ run "efs_maxio_rejects_elastic_throughput" {
   variables { efs_performance_mode = "maxIO" }
   expect_failures = [var.efs_performance_mode]
 }
+
+run "observability_sources_stay_off_and_keep_the_live_bucket_policy" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  override_resource {
+    target          = aws_s3_bucket.logs
+    override_during = plan
+    values          = { arn = "arn:aws:s3:::emr-test-logs-123456789012" }
+  }
+  assert {
+    condition = (
+      length(aws_cloudtrail.management) == 0 &&
+      length(aws_cloudwatch_log_group.cloudtrail) == 0 &&
+      length(aws_cloudwatch_log_group.redis_slow) == 0 &&
+      length(aws_elasticache_replication_group.main.log_delivery_configuration) == 0 &&
+      !aws_elasticache_replication_group.main.apply_immediately &&
+      [for s in jsondecode(aws_s3_bucket_policy.logs.policy).Statement : s.Sid] == ["ALBLogDelivery", "AWSLogDeliveryAclCheck", "AWSLogDeliveryWrite"] &&
+      output.cloudtrail_log_group_name == null &&
+      output.redis_slow_log_group_name == null
+    )
+    error_message = "With flags off the trail, Redis log delivery and bucket policy must plan exactly as deployed."
+  }
+}
+
+run "cloudtrail_writes_only_under_its_prefix_for_this_trail" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables { enable_cloudtrail = true }
+  override_resource {
+    target          = aws_s3_bucket.logs
+    override_during = plan
+    values          = { arn = "arn:aws:s3:::emr-test-logs-123456789012", id = "emr-test-logs-123456789012" }
+  }
+  assert {
+    condition = (
+      aws_cloudtrail.management[0].name == "emr-test-management" &&
+      aws_cloudtrail.management[0].s3_key_prefix == "cloudtrail" &&
+      aws_cloudtrail.management[0].is_multi_region_trail &&
+      aws_cloudtrail.management[0].enable_log_file_validation &&
+      one(aws_cloudtrail.management[0].event_selector).include_management_events &&
+      length(one(aws_cloudtrail.management[0].event_selector).data_resource) == 0 &&
+      output.cloudtrail_log_group_name == "/aws/cloudtrail/emr-test-management"
+    )
+    error_message = "The trail must record management events from every region into its own prefix and log group."
+  }
+  assert {
+    condition = (
+      length(jsondecode(aws_s3_bucket_policy.logs.policy).Statement) == 5 &&
+      jsondecode(aws_s3_bucket_policy.logs.policy).Statement[4].Resource == "arn:aws:s3:::emr-test-logs-123456789012/cloudtrail/AWSLogs/123456789012/*" &&
+      jsondecode(aws_s3_bucket_policy.logs.policy).Statement[4].Condition.StringEquals["aws:SourceArn"] == "arn:aws:cloudtrail:ap-northeast-2:123456789012:trail/emr-test-management" &&
+      jsondecode(aws_s3_bucket_policy.logs.policy).Statement[3].Condition.StringEquals["aws:SourceArn"] == "arn:aws:cloudtrail:ap-northeast-2:123456789012:trail/emr-test-management"
+    )
+    error_message = "Only this trail may write, and only under cloudtrail/AWSLogs/<account>/."
+  }
+}
+
+run "redis_slow_log_is_delivered_as_json_to_cloudwatch" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    enable_redis_slow_log   = true
+    redis_apply_immediately = true
+  }
+  assert {
+    condition = (
+      length(aws_elasticache_replication_group.main.log_delivery_configuration) == 1 &&
+      one(aws_elasticache_replication_group.main.log_delivery_configuration).log_type == "slow-log" &&
+      one(aws_elasticache_replication_group.main.log_delivery_configuration).destination_type == "cloudwatch-logs" &&
+      one(aws_elasticache_replication_group.main.log_delivery_configuration).log_format == "json" &&
+      one(aws_elasticache_replication_group.main.log_delivery_configuration).destination == "/aws/vendedlogs/elasticache/emr-test-redis/slow-log" &&
+      aws_elasticache_replication_group.main.apply_immediately &&
+      aws_elasticache_replication_group.main.replication_group_id == "emr-test-redis"
+    )
+    error_message = "Slow-log must reach its vended log group without renaming the live replication group."
+  }
+}

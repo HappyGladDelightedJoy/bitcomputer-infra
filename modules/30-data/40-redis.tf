@@ -36,7 +36,22 @@ resource "aws_elasticache_replication_group" "main" {
   snapshot_window            = var.redis_snapshot_window
   maintenance_window         = var.redis_maintenance_window
   auto_minor_version_upgrade = true
-  apply_immediately          = false
+
+  # 로그 전달 변경은 AWS가 apply-immediately를 요구한다. 로그 전달을 켜는 apply에서만
+  # true로 두고 다음 PR에서 되돌린다. 계속 true면 노드 타입·엔진 변경도 정비 창을 기다리지 않는다.
+  apply_immediately = var.redis_apply_immediately
+
+  # slow-log 전달은 ForceNew가 아닌 제자리 수정이고 엔진 7.1에서 지원한다.
+  # 꺼져 있으면 블록이 없어 운영 중인 replication group plan이 그대로다.
+  dynamic "log_delivery_configuration" {
+    for_each = var.enable_redis_slow_log ? [aws_cloudwatch_log_group.redis_slow[0].name] : []
+    content {
+      destination      = log_delivery_configuration.value
+      destination_type = "cloudwatch-logs"
+      log_format       = "json"
+      log_type         = "slow-log"
+    }
+  }
 
   tags = merge(var.common_tags, {
     Name = "${var.name_prefix}-redis"
