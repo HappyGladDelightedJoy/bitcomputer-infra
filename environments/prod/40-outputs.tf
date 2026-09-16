@@ -86,7 +86,7 @@ output "mq_secret_arn" {
 }
 
 output "mq_general_log_group" {
-  description = "MQ 생성 후 mq_log_group_name으로 입력할 로그 그룹"
+  description = "배포 스크립트가 import 대상을 정할 때 읽는 로그 그룹"
   value       = module.data.mq_general_log_group
 }
 
@@ -252,5 +252,6 @@ output "deployment_contract" {
     enable_cloudfront               = var.enable_cloudfront
     enable_cloudwatch_observability = var.enable_cloudwatch_observability
     alb_arn                         = var.alb_arn
+    mq_log_group_name               = var.mq_log_group_name
   }
 }

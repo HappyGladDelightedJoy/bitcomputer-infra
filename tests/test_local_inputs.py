@@ -89,7 +89,7 @@ class Base(unittest.TestCase):
             json.dumps({'version': 3, 'backend': {'type': 's3', 'config': {}}}), encoding='utf-8')
         (self.root / 'deployment').mkdir()
         self.config = dict(environment='prod', region=REGION, cluster_name=CLUSTER, project_name='emr-platform',
-                           vpc_cidr='10.0.0.0/16', mq_log_group_name='',
+                           vpc_cidr='10.0.0.0/16',
                            private_app_subnet_cidrs=['10.0.10.0/24', '10.0.11.0/24', '10.0.12.0/24'],
                            private_data_subnet_cidrs=['10.0.20.0/24', '10.0.21.0/24', '10.0.22.0/24'])
         self.write_config()
@@ -213,40 +213,53 @@ class TfvarsTests(Base):
         with self.assertRaises(DeploymentError):
             self.inputs.tfvars('prod', 'edge', alb_arn=ALB)
 
-    def test_a_created_mq_log_group_must_be_committed_to_the_config_first(self):
+    def test_a_created_mq_log_group_is_imported_without_editing_the_config(self):
         self.fake.log_groups = [MQ_LOG]
-        with self.assertRaises(DeploymentError) as caught:
-            self.inputs.tfvars('prod', 'foundation')
-        self.assertIn(f'"mq_log_group_name": "{MQ_LOG}"', str(caught.exception))
-        self.assertIn('deployment/prod.json', str(caught.exception))
-        self.assertFalse(self.target().exists())
+        self.inputs.tfvars('prod', 'foundation')
+        self.assertEqual(self.written()['mq_log_group_name'], MQ_LOG)
+        self.assertIn(MQ_LOG, self.inputs.out.getvalue())
 
     def test_the_mq_log_group_stays_empty_before_the_broker_writes_it(self):
         self.fake.log_groups = []
         self.inputs.tfvars('prod', 'foundation')
         self.assertEqual(self.written()['mq_log_group_name'], '')
+        self.assertIn('run tfvars again', self.inputs.out.getvalue())
 
-    def test_a_stale_configured_mq_log_group_is_refused(self):
-        self.config['mq_log_group_name'] = OLD_MQ_LOG
-        self.write_config()
-        for expected in (MQ_LOG, ''):
-            with self.subTest(expected=expected):
-                self.fake.terraform_outputs['mq_general_log_group'] = {'value': expected}
+    def test_a_configured_mq_log_group_is_refused(self):
+        for configured in (MQ_LOG, OLD_MQ_LOG, ''):
+            with self.subTest(configured=configured):
+                self.config['mq_log_group_name'] = configured
+                self.write_config()
                 with self.assertRaises(DeploymentError) as caught:
                     self.inputs.tfvars('prod', 'foundation')
-                self.assertIn('not the broker log group in state', str(caught.exception))
-                self.assertIn('set it back to ""', str(caught.exception))
+                self.assertIn('mq_log_group_name', str(caught.exception))
+                self.assertIn('deployment/prod.json', str(caught.exception))
                 self.assertFalse(self.target().exists())
 
-    def test_a_configured_mq_log_group_that_matches_state_is_what_ci_plans(self):
-        self.config['mq_log_group_name'] = MQ_LOG
-        self.write_config()
+    def test_the_recorded_import_outlives_a_listing_that_misses_the_group(self):
+        self.fake.terraform_outputs = state('cluster')
+        self.fake.terraform_outputs['deployment_contract']['value']['mq_log_group_name'] = MQ_LOG
+        self.fake.log_groups = []
+        self.inputs.tfvars('prod', 'cluster')
+        self.assertEqual(self.written()['mq_log_group_name'], MQ_LOG)
+        self.assertNotIn('describe-log-groups', self.fake.operations())
+        self.assertIn('already imported', self.inputs.out.getvalue())
+
+    def test_an_empty_state_is_not_asked_about_log_groups(self):
+        self.fake.terraform_outputs = {}
+        self.inputs.tfvars('prod', 'foundation')
+        self.assertEqual(self.written()['mq_log_group_name'], '')
+        self.assertNotIn('describe-log-groups', self.fake.operations())
+        self.assertIn('no MQ broker in state yet', self.inputs.out.getvalue())
+
+    def test_the_discovered_mq_log_group_is_what_ci_plans(self):
+        self.fake.terraform_outputs = state('cluster')
         self.fake.log_groups = [MQ_LOG]
         self.inputs.tfvars('prod', 'cluster')
         ci = Deployment(self.root, dict(ENV), self.fake)
         ci.load_config('prod')
         self.assertEqual(self.written(), ci.terraform_variables(
-            local_inputs.stage_variables('cluster', None, '')))
+            local_inputs.stage_variables('cluster', None, '', MQ_LOG)))
         self.assertEqual(self.written()['mq_log_group_name'], MQ_LOG)
 
     def test_stepping_back_a_stage_needs_teardown(self):
@@ -265,15 +278,15 @@ class TfvarsTests(Base):
         self.assertNotIn('describe-cluster', self.fake.operations())
         self.assertIn('TEARDOWN', self.inputs.out.getvalue())
 
-    def test_teardown_leaves_the_mq_log_group_to_the_config(self):
-        self.fake.terraform_outputs = state('edge')
+    def test_teardown_keeps_the_import_state_recorded_and_asks_aws_nothing(self):
         self.fake.log_groups = [MQ_LOG]
-        for configured in (OLD_MQ_LOG, '', MQ_LOG):
-            with self.subTest(configured=configured):
-                self.config['mq_log_group_name'] = configured
-                self.write_config()
+        for recorded in (MQ_LOG, ''):
+            with self.subTest(recorded=recorded):
+                self.fake.terraform_outputs = state('edge')
+                self.fake.terraform_outputs['deployment_contract']['value']['mq_log_group_name'] = recorded
                 self.inputs.tfvars('prod', 'delivery', teardown=True)
-                self.assertEqual(self.written()['mq_log_group_name'], configured)
+                self.assertEqual(self.written()['mq_log_group_name'], recorded)
+                self.assertNotIn('run tfvars again', self.inputs.out.getvalue())
         self.assertNotIn('describe-log-groups', self.fake.operations())
 
     def test_teardown_cannot_step_up_from_the_stage_in_state(self):
@@ -307,6 +320,13 @@ class HandoffInputsTests(Base):
         self.assertEqual(context, dict(environment='prod', project_name='emr-platform', region=REGION,
                                        cluster_name=CLUSTER, stage='delivery', account_id=ACCOUNT,
                                        source_sha=SHA, plan_run_id=None))
+
+    def test_handoff_runs_while_the_import_is_still_pending(self):
+        """The broker wrote its log group but the import apply has not run; the stage is still done."""
+        self.fake.terraform_outputs = state('delivery')
+        self.fake.log_groups = [MQ_LOG]
+        context = self.inputs.handoff_inputs('prod')
+        self.assertEqual(context['stage'], 'delivery')
 
     def test_the_context_passes_handoff_validation(self):
         import handoff

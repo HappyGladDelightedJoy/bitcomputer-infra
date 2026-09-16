@@ -34,7 +34,8 @@ prod는 아래 handoff 생성 config의 수동 절차를 유지한다.
    조회 권한 오류를 빈 state로 간주하지 않는다.
 4. main에 승격할 `deployment/dev.json`, `deployment/prod.json`의 일반 입력을 검토한다.
    기존 tfvars example의 일반 입력을 담았고 생략된 값은 Terraform 기본값을 사용한다.
-   네 단계 flag와 `alb_arn`은 stage에서 생성하므로 이 JSON으로 덮어쓸 수 없다.
+   네 단계 flag와 `alb_arn`, `mq_log_group_name`은 배포 스크립트가 정하므로 이 JSON으로
+   덮어쓸 수 없다.
 5. Terraform 1.16.0, Python 3.9+, PyYAML 6.0.3, EKS capability API를 지원하는 AWS CLI v2와
    gh가 필요하다. 검토한 Ubuntu 24.04 runner에는 AWS CLI 2.36.29와 gh 2.98.0이 있었다.
    역할 session은 기존 제한인 3,600초, job timeout은 60분이다. 초과 작업은 별도 운영 검토가 필요하다.
@@ -54,7 +55,8 @@ handoff artifact를 검토한 사람이 GitOps PR을 작성·검토·병합한�
 낮은 단계로 회귀하거나 삭제/교체가 포함된 plan은 거부한다. 기존·부분 적용 state에
 새 contract가 없어도 삭제/교체 보호를 유지한다. 부분 apply 실패 시 state를 지우거나
 단계를 낮추지 말고 상태를 조사한 뒤 새 plan을 검토한다. `enable_app_s3_access`는
-EKS/OIDC 생성 이후에만 켠다. Secrets Manager의 실제 값과 MQ 로그 import는 운영자가 처리한다.
+EKS/OIDC 생성 이후에만 켠다. Secrets Manager의 실제 값은 운영자가 처리한다. MQ 로그
+import는 배포 스크립트가 state와 CloudWatch에서 이름을 찾아 다음 plan에 넣는다.
 
 ## plan과 저장된 plan의 apply
 

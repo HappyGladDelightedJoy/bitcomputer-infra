@@ -22,7 +22,6 @@
   "data_alarm_actions": [],
   "enable_cloudwatch_observability": false,
   "existing_rds_log_types": [],
-  "mq_log_group_name": "/aws/amazonmq/broker/b-105ee66b-725d-4f99-9a63-9d1b5d57050c/general",
   "bastion_ami_id": "ami-07f41e52140877de2",
   "workload_s3_access": {},
   "rds_backup_retention_days": 7,
