@@ -15,6 +15,8 @@
   ],
   "enable_app_s3_access": false,
   "domain_name": "*.bespin-global.cloud",
+  "dns_zone_name": "bespin-global.cloud",
+  "dns_record_name": "www.bespin-global.cloud",
   "acm_certificate_arn": "arn:aws:acm:us-east-1:987622176301:certificate/e7b4ddd1-276d-4372-b168-686b66c5c98d",
   "enable_access_logs": true,
   "enable_waf_logging": true,

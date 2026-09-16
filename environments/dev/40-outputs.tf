@@ -75,6 +75,11 @@ output "bastion_instance_id" {
   value       = module.platform.bastion_instance_id
 }
 
+output "custom_domain_name" {
+  description = "CloudFront를 가리키는 DNS 레코드 이름. 레코드를 만들지 않으면 null"
+  value       = module.platform.custom_domain_name
+}
+
 output "cloudfront_domain_name" {
   description = "CloudFront 배포 도메인. enable_cloudfront=false면 null"
   value       = module.platform.cloudfront_domain_name

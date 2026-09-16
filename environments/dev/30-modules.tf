@@ -152,6 +152,9 @@ module "platform" {
   waf_web_acl_arn     = module.security.waf_web_acl_arn
   acm_certificate_arn = module.security.acm_certificate_arn
   domain_name         = var.domain_name
+
+  dns_zone_name   = var.dns_zone_name
+  dns_record_name = var.dns_record_name
 }
 
 # Karpenter 컨트롤러/노드 IAM과 인터럽션 큐.
