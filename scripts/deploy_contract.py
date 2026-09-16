@@ -47,10 +47,14 @@ def review_actions(plan):
     result = []
     for resource in plan.get('resource_changes', []):
         actions = resource['change']['actions']
+        # The address and the action words are the two things this boundary already
+        # publishes, so naming them in the refusal leaks nothing and is the only way
+        # to tell which resource has to be reviewed.
+        where = f"{resource['address']} ({', '.join(actions)})"
         if 'delete' in actions:
-            raise ValueError('Delete/replacement requires a separately reviewed maintenance procedure')
+            raise ValueError(f'Delete/replacement requires a separately reviewed maintenance procedure: {where}')
         if any(action not in ('no-op', 'read', 'create', 'update') for action in actions):
-            raise ValueError('Unsupported plan action')
+            raise ValueError(f'Unsupported plan action: {where}')
         if actions != ['no-op']:
             result.append({'address': resource['address'], 'actions': actions})
     return result

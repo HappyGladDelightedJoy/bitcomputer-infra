@@ -337,7 +337,12 @@ class Deployment:
         require(all(key in actual and actual[key].get('value') == value
                     for key, value in self.terraform_variables(variables).items()),
                 'Saved binary variables do not match the deployment configuration and stage')
-        return review_actions(decoded)
+        try:
+            return review_actions(decoded)
+        except ValueError as exc:
+            # The refusal names an address and its actions, both already published in
+            # the plan summary. Re-raise so the message survives the fail-closed handler.
+            raise DeploymentError(str(exc)) from exc
 
     def plan(self, environment, stage, alb_arn=''):
         self.guard(environment)
