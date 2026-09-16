@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 import uuid
 
 if __package__:
@@ -502,7 +503,12 @@ if __name__ == '__main__':
     except DeploymentError as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)
-    except (ValueError, KeyError, TypeError, OSError):
-        # Avoid leaking raw remote state, raw plan values or untrusted JSON.
-        print('Deployment failed closed. Check inputs, run binding, private plan files and prerequisites.', file=sys.stderr)
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        # Avoid leaking raw remote state, raw plan values or untrusted JSON. The
+        # exception type and the last frame of our own traceback name neither, and
+        # without them this message says only that something went wrong.
+        frame = traceback.extract_tb(exc.__traceback__)[-1]
+        origin = f'{Path(frame.filename).name}:{frame.lineno}'
+        print(f'Deployment failed closed at {origin} ({type(exc).__name__}). '
+              'Check inputs, run binding, private plan files and prerequisites.', file=sys.stderr)
         sys.exit(1)
