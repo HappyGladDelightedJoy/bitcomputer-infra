@@ -1,0 +1,8 @@
+# Windows 체크아웃이 CRLF 로 바뀌면 파일 내용이 그대로 들어가는 자원(user_data,
+# 인라인 정책, 템플릿)에 \r 이 섞여 apply 된다. 그 뒤 리눅스 CI 가 같은 커밋으로
+# plan 을 뜨면 내용이 달라 보이고, user_data 처럼 교체를 강제하는 속성이면
+# 삭제를 막는 CI 가 plan 자체를 거부한다. 2026-09-16 prod 에서 실제로 났다
+# (module.platform.aws_instance.bastion 교체).
+#
+# 작업 트리도 LF 로 고정한다. core.autocrlf 설정과 무관하게 적용된다.
+* text=auto eol=lf
