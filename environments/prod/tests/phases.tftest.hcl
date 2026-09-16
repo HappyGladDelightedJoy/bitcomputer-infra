@@ -239,6 +239,7 @@ run "data_alarms_keep_their_actions_without_the_pipeline" {
     error_message = "With the pipeline off, data alarms must notify exactly the given actions."
   }
 }
+
 run "the_contract_records_the_mq_log_group_the_scripts_discovered" {
   command = plan
   variables {

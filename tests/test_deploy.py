@@ -223,7 +223,7 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(self.fake.calls, [])
 
     def test_prod_keeps_the_observability_flags_off(self):
-        # 7차 prod 가 떠 있다. 켜는 변경은 이 단언을 함께 고치는 별도 PR 이다.
+        # 관측은 아직 켜지 않는다. 켜는 변경은 이 단언을 함께 고치는 별도 PR 이다.
         deployment = Deployment(ROOT, {}, self.fake)
         deployment.load_config('prod')
         self.assertIs(deployment.config['enable_datadog_privatelink'], False)
