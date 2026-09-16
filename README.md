@@ -336,6 +336,12 @@ plan/apply로 진행한다. 환경당 하나의 실행과 하나의 state lock�
 구축을 마친 뒤나 GitOps 변경이 반영된 뒤에는 `wait_sync.py` 로 sync 를 기다린 다음
 `smoke.py` 를 돌린다([구축 뒤 확인](docs/terraform-deployment.md#구축-뒤-확인)).
 
+브라우저 쪽 검사(`/`·`/login`·`/api/csrf`)는 `deployment/<env>.json` 의 `dns_record_name`,
+즉 커스텀 도메인을 두드린다. 허용 오리진 목록이 그 도메인 하나만 담고 있어 CloudFront
+도메인으로 물으면 403 이 돌아온다 - 브라우저는 겪지 않을 실패다. 그 레코드는 edge 단계가
+막 만든 것이라 세 번까지 20초 간격으로 다시 시도한 뒤에야 실패로 적는다. 커스텀 도메인이
+없는 환경은 예전처럼 CloudFront 도메인을 쓴다.
+
 `eksctl privateCluster`의 최초 생성은 인터넷이 있는 실행 영역에서 수행한다.
 이후 Kubernetes API는 private이므로 bootstrap 명령에는 Bastion/SSM 또는 내부
 runner가 필요하다. Bastion user_data는 SSM Agent만 시작한다. 도구(kubectl ·

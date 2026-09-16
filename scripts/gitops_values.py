@@ -2,13 +2,15 @@
 """Write the per-build infrastructure values into a bitcomputer-gitops checkout.
 
 Every rebuild changes the same handful of identifiers, and until now a person copied
-them by hand from terraform output into eight files - a missed CORS origin once turned
-every browser request into a 403. This rewrites exactly those lines and nothing else:
+them by hand from terraform output into eight files - a missed value once turned every
+browser request into a 403. This rewrites exactly those lines and nothing else:
 
     envs/<env>/values.yaml   MYSQL_HOST, REDIS_HOST, RABBITMQ_HOST, SPRING_RABBITMQ_HOST,
                              externalSecrets rds/mq secretArn, storage efs fileSystemId,
-                             serviceAccounts llmGateway roleArn,
-                             CORS_ALLOWED_ORIGINS' CloudFront entry (edge only)
+                             serviceAccounts llmGateway roleArn
+
+CORS_ALLOWED_ORIGINS is not in that list. It names the custom domain, which outlives any
+one build, so the edge phase no longer changes a GitOps value at all.
     argocd/*, bootstrap/*    the CodeConnections repoURL
     argocd/platform-aws-load-balancer-controller.yaml   vpcId
 
@@ -57,7 +59,6 @@ ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = 'HappyGladDelightedJoy/bitcomputer-gitops'
 REPO_URL = re.compile(r'https://codeconnections\.[a-z0-9-]+\.amazonaws\.com/git-http/\d{12}/[a-z0-9-]+/'
                       r'[A-Za-z0-9-]+/HappyGladDelightedJoy/bitcomputer-gitops\.git')
-CLOUDFRONT = re.compile(r'https://[a-z0-9]+\.cloudfront\.net')
 LBC = 'argocd/platform-aws-load-balancer-controller.yaml'
 VALUE_PATHS = (
     ('config', 'MYSQL_HOST'),
@@ -69,7 +70,6 @@ VALUE_PATHS = (
     ('storage', 'efs', 'fileSystemId'),
     ('serviceAccounts', 'llmGateway', 'roleArn'),
 )
-CORS = ('config', 'CORS_ALLOWED_ORIGINS')
 KEY = re.compile(r'([A-Za-z0-9_.-]+):(?:\s|$)')
 SCALAR = re.compile(r'^(?P<head>\s*[A-Za-z0-9_.-]+:[ \t]*)'
                     r'(?P<value>"(?:[^"\\]|\\.)*"|\'[^\']*\'|[^\s#"\'][^#]*?)'
@@ -150,19 +150,6 @@ class Plan:
             lines[index] = rewrite_scalar(lines[index], new)
             place(target, path, new)
             self.changes.append((relative, '.'.join(path), old, new))
-        if 'cloudfront_domain_name' in self.data:
-            old = dig(original, CORS)
-            entries = [entry.strip() for entry in old.split(',')]
-            distributions = [entry for entry in entries if CLOUDFRONT.fullmatch(entry)]
-            ensure(len(distributions) == 1,
-                   f'CORS_ALLOWED_ORIGINS must hold exactly one CloudFront origin, found {len(distributions)}')
-            new = ','.join(f'https://{self.data["cloudfront_domain_name"]}' if CLOUDFRONT.fullmatch(entry) else entry
-                           for entry in entries)
-            if new != old:
-                index = locate(lines, CORS)
-                lines[index] = rewrite_scalar(lines[index], new)
-                place(target, CORS, new)
-                self.changes.append((relative, '.'.join(CORS), old, new))
         self.stage(relative, text, '\n'.join(lines), target)
 
     def repository_urls(self):

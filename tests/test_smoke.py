@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CLUSTER = 'emr-platform-prod'
 ALB = 'arn:aws:elasticloadbalancing:ap-northeast-2:987622176301:loadbalancer/app/k8s-gw/1'
 DOMAIN = 'd3umjwq5oufkmz.cloudfront.net'
+HOST = json.loads((Path(__file__).resolve().parents[1] / 'deployment/prod.json')
+                  .read_text(encoding='utf-8'))['dns_record_name']
 HEALTHY = """application root Synced Healthy
 application platform-karpenter Synced Healthy
 application platform-external-secrets Synced Healthy
@@ -114,20 +116,68 @@ class SmokeTests(unittest.TestCase):
         self.assertIn('/api/csrf with Origin', failed)
         self.assertIn('CORS is blocking', failed['/api/csrf with Origin'])
 
+    def test_the_browser_checks_use_the_custom_domain(self):
+        """The allow list names that host alone; the CloudFront domain would answer 403."""
+        http = FakeHttp()
+        runner = build(http=http)
+        runner.run()
+        hosts = {url.split('/')[2] for url, _headers in http.requests}
+        self.assertEqual(hosts, {HOST})
+        self.assertIn(f'ok   cloudfront: {HOST}', runner.out.getvalue())
+
+    def test_an_environment_without_a_custom_domain_falls_back_to_cloudfront(self):
+        http = FakeHttp()
+        runner = build(http=http)
+        runner.config.pop('dns_record_name')
+        runner.run()
+        hosts = {url.split('/')[2] for url, _headers in http.requests}
+        self.assertEqual(hosts, {DOMAIN})
+
+    def test_a_late_dns_record_is_retried_before_it_counts_as_a_failure(self):
+        """The record is seconds old at this point; one miss is not a broken deployment."""
+        waits = []
+        http = FakeHttp(login=503)
+        runner = build(http=http)
+        runner.sleep = waits.append
+
+        def recover(url, headers=None):
+            if len(http.requests) >= 3:
+                http.login = 200
+            return FakeHttp.__call__(http, url, headers)
+
+        runner._http = recover
+        runner.run()
+        output = runner.out.getvalue()
+        self.assertIn('ok   /login', output)
+        self.assertEqual(output.count('/login:'), 1)
+        retries = [wait for wait in waits if wait == smoke.HTTP_RETRY_SECONDS]
+        self.assertEqual(retries, [smoke.HTTP_RETRY_SECONDS])
+
+    def test_a_host_that_never_answers_fails_once_after_every_attempt(self):
+        waits = []
+        runner = build(http=FakeHttp(login=503))
+        runner.sleep = waits.append
+        runner.run()
+        output = runner.out.getvalue()
+        self.assertIn('FAIL /login', output)
+        self.assertEqual(output.count('/login:'), 1)
+        retries = [wait for wait in waits if wait == smoke.HTTP_RETRY_SECONDS]
+        self.assertEqual(retries, [smoke.HTTP_RETRY_SECONDS] * (smoke.HTTP_ATTEMPTS - 1))
+
     def test_the_csrf_check_always_sends_an_origin_header(self):
         # Without Origin a wrong allow list still answers 401 and the check would
         # pass falsely. This is the 2026-09-08 regression; keep it guarded.
         http = FakeHttp()
         build(http=http).run()
         sent = [headers for url, headers in http.requests if url.endswith('/api/csrf')]
-        self.assertEqual(sent, [{'Origin': f'https://{DOMAIN}'}])
+        self.assertEqual(sent, [{'Origin': f'https://{HOST}'}])
 
     def test_the_entrypoint_check_does_not_follow_the_redirect(self):
         http = FakeHttp()
         build(http=http).run()
         paths = [url for url, _headers in http.requests]
-        self.assertEqual(paths.count(f'https://{DOMAIN}/'), 1)
-        self.assertIn(f'https://{DOMAIN}/login', paths)
+        self.assertEqual(paths.count(f'https://{HOST}/'), 1)
+        self.assertIn(f'https://{HOST}/login', paths)
 
     def test_a_missing_login_title_fails(self):
         runner = build(http=FakeHttp(title='Some Other App'))
