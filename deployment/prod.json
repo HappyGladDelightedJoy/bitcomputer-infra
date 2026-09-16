@@ -23,7 +23,7 @@
   "enable_data_alarms": false,
   "data_alarm_actions": [],
   "enable_cloudwatch_observability": false,
-  "enable_datadog_privatelink": false,
+  "enable_datadog_privatelink": true,
   "enable_observability_pipeline": false,
   "existing_rds_log_types": [],
   "bastion_ami_id": "ami-07f41e52140877de2",

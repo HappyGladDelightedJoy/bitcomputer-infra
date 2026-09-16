@@ -223,10 +223,11 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(self.fake.calls, [])
 
     def test_prod_keeps_the_observability_flags_off(self):
-        # 관측은 아직 켜지 않는다. 켜는 변경은 이 단언을 함께 고치는 별도 PR 이다.
+        # PrivateLink 는 켰다. 파이프라인은 아직이다 - 켜는 변경은 이 단언을 함께 고치는
+        # 별도 PR 이다.
         deployment = Deployment(ROOT, {}, self.fake)
         deployment.load_config('prod')
-        self.assertIs(deployment.config['enable_datadog_privatelink'], False)
+        self.assertIs(deployment.config['enable_datadog_privatelink'], True)
         self.assertIs(deployment.config['enable_observability_pipeline'], False)
 
     def test_apply_command_failure_does_not_publish_handoff(self):
