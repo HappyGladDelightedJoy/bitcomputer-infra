@@ -110,6 +110,31 @@ variable "domain_name" {
   }
 }
 
+variable "dns_zone_name" {
+  description = "커스텀 도메인이 속한 Route53 퍼블릭 호스팅 존 이름. 비우면 DNS 레코드를 만들지 않는다"
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "dns_record_name" {
+  description = "CloudFront를 가리킬 레코드 이름(FQDN). 비우면 DNS 레코드를 만들지 않는다"
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "dns_record_ttl" {
+  description = "DNS 레코드 TTL(초). 구축마다 값이 바뀌므로 길게 두지 않는다"
+  type        = number
+  default     = 300
+
+  validation {
+    condition     = var.dns_record_ttl >= 60 && var.dns_record_ttl <= 3600
+    error_message = "TTL은 60초 이상 3600초 이하여야 한다."
+  }
+}
+
 variable "alb_security_group_id" {
   description = "ALB에 연결된 Security Group ID. CloudFront 인바운드 규칙은 Terraform에서 관리"
   type        = string

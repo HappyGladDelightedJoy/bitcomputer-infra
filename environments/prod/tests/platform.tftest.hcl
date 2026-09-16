@@ -23,6 +23,9 @@ mock_provider "aws" {
   mock_data "aws_eks_cluster" {
     defaults = { vpc_config = [{ cluster_security_group_id = "sg-22222222" }] }
   }
+  mock_data "aws_route53_zone" {
+    defaults = { zone_id = "Z0000000000000000000" }
+  }
 }
 
 variables {
@@ -45,6 +48,60 @@ run "foundation_does_not_require_cluster_or_alb" {
       length(data.aws_lb.this) == 0
     )
     error_message = "Foundation must not create the edge or look up an ALB."
+  }
+}
+
+run "the_custom_domain_record_follows_the_new_distribution" {
+  command = plan
+  module { source = "../../modules/40-platform" }
+  variables {
+    enable_cloudfront   = true
+    alb_arn             = "arn:aws:elasticloadbalancing:ap-northeast-2:123456789012:loadbalancer/app/internal/123"
+    acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/11111111-1111-1111-1111-111111111111"
+    domain_name         = "*.example.test"
+    dns_zone_name       = "example.test"
+    dns_record_name     = "www.example.test"
+  }
+  assert {
+    condition = (
+      length(aws_route53_record.cloudfront) == 1 &&
+      aws_route53_record.cloudfront[0].type == "CNAME" &&
+      aws_route53_record.cloudfront[0].ttl == 300 &&
+      aws_route53_record.cloudfront[0].allow_overwrite == true
+    )
+    error_message = "Edge must point the custom domain at the distribution this build created."
+  }
+}
+
+run "a_record_name_outside_the_zone_is_refused" {
+  command = plan
+  module { source = "../../modules/40-platform" }
+  variables {
+    enable_cloudfront   = true
+    alb_arn             = "arn:aws:elasticloadbalancing:ap-northeast-2:123456789012:loadbalancer/app/internal/123"
+    acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/11111111-1111-1111-1111-111111111111"
+    domain_name         = "*.example.test"
+    dns_zone_name       = "example.test"
+    dns_record_name     = "www.other.test"
+  }
+  expect_failures = [aws_route53_record.cloudfront]
+}
+
+run "no_zone_name_means_no_record" {
+  command = plan
+  module { source = "../../modules/40-platform" }
+  variables {
+    enable_cloudfront   = true
+    alb_arn             = "arn:aws:elasticloadbalancing:ap-northeast-2:123456789012:loadbalancer/app/internal/123"
+    acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/11111111-1111-1111-1111-111111111111"
+    domain_name         = "*.example.test"
+  }
+  assert {
+    condition = (
+      length(aws_route53_record.cloudfront) == 0 &&
+      length(data.aws_route53_zone.this) == 0
+    )
+    error_message = "A build without a zone name must not touch DNS."
   }
 }
 

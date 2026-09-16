@@ -139,7 +139,14 @@ apply 할 필요는 없다. 이름은 `/aws/amazonmq/broker/b-*/general` 형식�
 | Argo CD Capability | 별도 eksctl 실행 단계 |
 | Argo CD Application·AppProject | GitOps |
 | GitHub Connection 승인 | 운영자 |
-| 인증서 DNS 검증 레코드 등록·사용자 지정 도메인 DNS 연결 | 별도 DNS 관리 절차 |
+| 인증서 DNS 검증 레코드 등록 | 별도 DNS 관리 절차 |
+
+사용자 지정 도메인이 CloudFront 를 가리키는 레코드는 edge 단계가 만든다. CloudFront 도메인은
+배포를 새로 만들 때마다 바뀌므로 구축마다 사람이 옮기면 그 사이 커스텀 도메인이 사라진 배포를
+가리킨다. `deployment/<env>.json` 의 `dns_zone_name` 과 `dns_record_name` 을 채우면 그 존을
+조회해 CNAME 을 쓰고, 둘 중 하나라도 비면 DNS 를 건드리지 않는다. 존 자체는 여러 환경이 함께
+쓰는 자원이라 만들지 않고 조회만 한다. 예전 구축에서 손으로 만든 같은 이름의 레코드는
+`allow_overwrite` 로 인수한다.
 
 이 저장소는 `kubernetes`와 `helm` provider를 사용하지 않는다.
 AWS 기반 구성과 Kubernetes 배포 단계의 수명주기를 분리한다.

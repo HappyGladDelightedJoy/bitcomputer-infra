@@ -421,6 +421,30 @@ variable "bastion_ami_id" {
   }
 }
 
+variable "dns_zone_name" {
+  description = "커스텀 도메인이 속한 Route53 퍼블릭 호스팅 존 이름. 비우면 DNS 레코드를 만들지 않는다"
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.dns_zone_name == "" || can(regex("^[a-z0-9][a-z0-9.-]*[a-z0-9]$", var.dns_zone_name))
+    error_message = "존 이름은 끝점 없는 도메인 이름이어야 한다."
+  }
+}
+
+variable "dns_record_name" {
+  description = "CloudFront를 가리킬 레코드 이름(FQDN). 비우면 DNS 레코드를 만들지 않는다"
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.dns_record_name == "" || can(regex("^[a-z0-9][a-z0-9.-]*[a-z0-9]$", var.dns_record_name))
+    error_message = "레코드 이름은 끝점 없는 FQDN이어야 한다."
+  }
+}
+
 variable "enable_access_logs" {
   description = "CloudFront v2 access log를 S3로 전달한다. ALB 설정은 GitOps 소유다."
   type        = bool

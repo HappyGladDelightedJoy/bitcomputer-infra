@@ -13,6 +13,11 @@ output "bastion_availability_zone" {
   value       = aws_instance.bastion.availability_zone
 }
 
+output "custom_domain_name" {
+  description = "CloudFront를 가리키는 DNS 레코드 이름. 레코드를 만들지 않으면 null"
+  value       = local.manage_dns ? aws_route53_record.cloudfront[0].name : null
+}
+
 output "cloudfront_domain_name" {
   description = "CloudFront 배포 도메인. 비활성 상태에서는 null"
   value       = one(aws_cloudfront_distribution.this[*].domain_name)
