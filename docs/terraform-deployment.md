@@ -275,7 +275,11 @@ python scripts/smoke.py --environment prod
 변경이 막 반영된 때에는 `wait_sync.py` 가 모든 Application 의 Synced·Healthy 를 확인한 뒤
 돌린다. Argo CD 는 Deployment rollout 이 끝나야 Healthy 로 본다. 먼저 기다리지 않으면
 `/api/csrf with Origin` 요청이 아직 옛 설정으로 떠 있는 pod 에 닿아 403 으로 실패한다
-(2026-09-14 prod 구축에서 CORS PR 병합 직후). CI 의 `operation=smoke` 도 기다리지 않는다.
+(2026-09-14 prod 구축에서 값 PR 병합 직후). CI 의 `operation=smoke` 도 기다리지 않는다.
+
+이 검사가 두드리는 호스트는 `deployment/<env>.json` 의 `dns_record_name` 이다. 허용 오리진
+목록은 커스텀 도메인 하나만 담으므로 CloudFront 도메인으로 물으면 403 이 된다. edge 가 막
+만든 레코드라 세 번까지 20초 간격으로 재시도한다.
 
 병합 직후에는 `wait_sync.py` 도 너무 일찍 끝날 수 있다. Argo CD 가 새 커밋을 아직 읽지
 않았으면 Application 은 옛 커밋 기준으로 Synced·Healthy 다. Argo CD 에서 대상 Application 의

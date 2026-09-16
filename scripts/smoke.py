@@ -7,6 +7,14 @@ curl omits it, and a request without it answers 401 even when the allow list is
 wrong. That is how a broken ``CORS_ALLOWED_ORIGINS`` survived verification on
 2026-09-08 and then rejected every browser call with 403.
 
+Those checks use the custom domain named in ``deployment/<env>.json``
+(``dns_record_name``), not the CloudFront domain. That is the host a browser
+uses and the only origin the allow list carries; the CloudFront domain changes
+with every build while the custom domain does not. Right after a rebuild its
+record is seconds old, so each browser-facing check is attempted three times,
+20 seconds apart, before it counts as failed. An environment without a custom
+domain falls back to the CloudFront domain.
+
 The cluster endpoint is private, so workload checks run on the Bastion through
 SSM. Only read-only AWS calls and read-only kubectl are issued.
 
@@ -21,6 +29,7 @@ Synced and Healthy against the old one and ``wait_sync.py`` returns at once.
 """
 import argparse
 from collections import Counter
+import io
 import json
 import os
 from pathlib import Path
@@ -55,6 +64,10 @@ kubectl get nodes -o jsonpath='{range .items[*]}node {.metadata.name} {.status.c
 kubectl -n $namespace get pods -o jsonpath='{range .items[*]}pod {.metadata.name} {.status.phase}{"\n"}{end}'
 kubectl -n $namespace get jobs -o jsonpath='{range .items[*]}job {.metadata.name} {.status.succeeded}{"\n"}{end}'
 ''')
+
+
+HTTP_ATTEMPTS = 3
+HTTP_RETRY_SECONDS = 20
 
 
 class SmokeError(ValueError):
@@ -155,6 +168,22 @@ class Smoke:
             return self.record(name, False, str(exc))
 
     # --- discovery --------------------------------------------------------
+    def browser_host(self, override=''):
+        """The host a browser would use: the custom domain when the build has one.
+
+        The allow list names that domain alone, so asking the CloudFront domain
+        would answer 403 and report a CORS failure no browser would ever see.
+        """
+        if override:
+            require(re.fullmatch(r'[a-z0-9][a-z0-9.-]{2,252}', override) is not None, 'Invalid domain')
+            return override
+        record = (self.config.get('dns_record_name') or '').strip()
+        if not record:
+            return self.domain()
+        require(re.fullmatch(r'[a-z0-9][a-z0-9.-]{2,252}', record) is not None,
+                'Invalid dns_record_name in the environment configuration')
+        return record
+
     def domain(self, override=''):
         if override:
             require(re.fullmatch(r'[a-z0-9][a-z0-9.-]{2,252}', override) is not None, 'Invalid domain')
@@ -218,6 +247,34 @@ class Smoke:
         waiting = transitional(counts)
         return self.record('alb targets', True,
                            f"{counts['healthy']} targets healthy" + (f', {waiting}' if waiting else ''))
+
+    def retrying(self, check):
+        """Attempt a browser-facing check a few times; report the last attempt only.
+
+        A rebuild creates the DNS record moments before this runs, so the first
+        answer can be a resolver miss rather than a broken deployment. Earlier
+        attempts are kept out of the result list so one check stays one line.
+        """
+        for attempt in range(1, HTTP_ATTEMPTS + 1):
+            last = attempt == HTTP_ATTEMPTS
+            held_results, held_out = self.results, self.out
+            self.results, self.out = [], io.StringIO()
+            try:
+                passed = check()
+            except SmokeError:
+                self.results, self.out = held_results, held_out
+                if last:
+                    raise
+            else:
+                attempted, transcript = self.results, self.out.getvalue()
+                self.results, self.out = held_results, held_out
+                if passed or last:
+                    self.results += attempted
+                    self.out.write(transcript)
+                    return passed
+            print(f'retrying in {HTTP_RETRY_SECONDS}s', file=self.out)
+            self.sleep(HTTP_RETRY_SECONDS)
+        return False
 
     def entrypoint(self, domain):
         status, _, headers = self._http(f'https://{domain}/')
@@ -284,13 +341,13 @@ class Smoke:
         self.check('cluster', self.cluster_active)
         self.check('alb targets', self.alb_targets)
         try:
-            domain = self.domain(domain_override)
+            host = self.browser_host(domain_override)
         except SmokeError as exc:
             self.record('cloudfront', False, str(exc))
         else:
-            self.record('cloudfront', True, domain)
-            self.check('/login', lambda: self.entrypoint(domain))
-            self.check('/api/csrf with Origin', lambda: self.cors(domain))
+            self.record('cloudfront', True, host)
+            self.check('/login', lambda: self.retrying(lambda: self.entrypoint(host)))
+            self.check('/api/csrf with Origin', lambda: self.retrying(lambda: self.cors(host)))
         if not skip_workloads:
             self.check('workloads', self.workloads)
         failed = [name for name, ok, _ in self.results if not ok]
@@ -305,7 +362,8 @@ class Smoke:
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Verify a built environment against the runbook checklist')
     parser.add_argument('--environment', default='prod', choices=('dev', 'prod'))
-    parser.add_argument('--domain', default='', help='CloudFront domain; discovered from tags when omitted')
+    parser.add_argument('--domain', default='',
+                        help='Host for the browser-facing checks; deployment config or CloudFront tags when omitted')
     parser.add_argument('--skip-workloads', action='store_true', help='Skip the Bastion SSM cluster checks')
     args = parser.parse_args(argv)
     try:

@@ -104,22 +104,22 @@ class WriterTests(Base):
         self.plan().write()
         self.assertNotIn(b'\r\n', (self.gitops / VALUES).read_bytes())
 
-    def test_edge_replaces_only_the_cloudfront_origin(self):
-        plan = self.plan('edge')
-        plan.write()
-        cors = self.load(VALUES)['config']['CORS_ALLOWED_ORIGINS']
-        self.assertEqual(cors, 'https://d123.cloudfront.net,https://www.bespin-global.cloud')
+    def test_no_phase_touches_the_cors_allow_list(self):
+        """The allow list names the custom domain, which outlives any one build."""
+        original = self.load(VALUES)['config']['CORS_ALLOWED_ORIGINS']
+        for stage in ('cluster', 'delivery', 'edge'):
+            with self.subTest(stage=stage):
+                plan = self.plan(stage)
+                self.assertNotIn('config.CORS_ALLOWED_ORIGINS', [item[1] for item in plan.changes])
+                plan.write()
+                self.assertEqual(self.load(VALUES)['config']['CORS_ALLOWED_ORIGINS'], original)
 
-    def test_cors_is_left_alone_before_edge(self):
-        plan = self.plan('delivery')
-        self.assertNotIn('config.CORS_ALLOWED_ORIGINS', [item[1] for item in plan.changes])
-
-    def test_cors_without_a_cloudfront_origin_is_refused(self):
-        path = self.gitops / VALUES
-        path.write_text(self.text(VALUES).replace('https://d331wlkjtbnsw.cloudfront.net,', ''), encoding='utf-8')
-        with self.assertRaises(ValueError) as caught:
-            self.plan('edge')
-        self.assertIn('exactly one CloudFront origin', str(caught.exception))
+    def test_edge_changes_nothing_once_the_cluster_phase_is_written(self):
+        """Edge used to exist only to move the CloudFront origin; now it has no value to write."""
+        self.plan('cluster').write()
+        edge = self.plan('edge')
+        self.assertEqual(edge.changes, [])
+        self.assertIn('nothing to change', edge.summary())
 
 
 class RefusalTests(Base):
