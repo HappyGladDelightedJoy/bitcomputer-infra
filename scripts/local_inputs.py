@@ -14,10 +14,11 @@ uses, so a local plan and a CI plan cannot disagree about what a stage means.
 tfvars           deployment/<env>.json + stage flags -> environments/<env>/terraform.tfvars.json
                  Before writing, the live prerequisites of the stage are checked exactly as
                  CI checks them (cluster ACTIVE, OIDC, capability, CodeConnections, ALB).
-                 edge finds the controller-owned ALB when --alb-arn is omitted. The MQ
-                 general log group is never filled in here: deployment/<env>.json stays the
-                 only input, so once the broker has created the group this refuses and prints
-                 the line to commit there. --teardown only steps down from the stage in state.
+                 edge finds the controller-owned ALB when --alb-arn is omitted. The MQ general
+                 log group is decided here the way CI decides it: an import already recorded in
+                 the contract wins, otherwise the mq_general_log_group output is confirmed
+                 against CloudWatch. deployment/<env>.json may not name it. --teardown only steps
+                 down from the stage in state and keeps the recorded import.
 handoff-inputs   terraform output + the stage recorded in state -> build/deploy/outputs.json
                  and context.json, the two files scripts/handoff.py reads. The working tree
                  must be clean, untracked files included: source_sha has to name the code
@@ -38,10 +39,12 @@ import time
 import uuid
 
 if __package__:
-    from .deploy import CommandFailure, Deployment, DeploymentError, require, run_command, write_json
+    from .deploy import (CommandFailure, Deployment, DeploymentError, cumulative_flags, require, run_command,
+                         write_json)
     from .deploy_contract import STAGES, infer_stage, stage_variables
 else:
-    from deploy import CommandFailure, Deployment, DeploymentError, require, run_command, write_json
+    from deploy import (CommandFailure, Deployment, DeploymentError, cumulative_flags, require, run_command,
+                        write_json)
     from deploy_contract import STAGES, infer_stage, stage_variables
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -121,28 +124,6 @@ class LocalInputs(Deployment):
                 f'Expected one internal ALB tagged {CLUSTER_TAG}={self.config["cluster_name"]}, found {len(tagged)}')
         return tagged[0]
 
-    def discover_mq_log_group(self, prior):
-        """Amazon MQ creates its general log group itself; return its name once it exists."""
-        name = prior.get('mq_general_log_group') or ''
-        if not name:
-            return ''
-        groups = self.aws('logs', 'describe-log-groups', '--log-group-name-prefix', name).get('logGroups', [])
-        return name if any(group.get('logGroupName') == name for group in groups) else ''
-
-    def check_mq_log_group(self, environment, prior):
-        """CI plans from deployment/<env>.json alone. A name found only here would make CI delete the import."""
-        configured = self.config.get('mq_log_group_name') or ''
-        expected = prior.get('mq_general_log_group') or ''
-        require(not configured or configured == expected,
-                f'deployment/{environment}.json names mq_log_group_name {configured}, which is not the broker log '
-                f'group in state ({expected or "none"}). It is left over from before a teardown and rebuild; '
-                'set it back to ""')
-        if not configured and self.discover_mq_log_group(prior):
-            raise DeploymentError(
-                f'The broker has created its general log group. Put this line into deployment/{environment}.json '
-                f'and commit it with the build, so CI plans the same import:\n'
-                f'    "mq_log_group_name": {json.dumps(expected)}')
-
     # --- tfvars -----------------------------------------------------------
     def tfvars(self, environment, stage, alb_arn='', teardown=False):
         self.load(environment)
@@ -154,20 +135,38 @@ class LocalInputs(Deployment):
             current = infer_stage(contract)
             require(STAGES.index(stage) <= STAGES.index(current),
                     f'Teardown only steps down: state is at {current}, {stage} is above it')
-            values = stage_variables(stage, None, '')
+            # Only the stage flags step down. Dropping the recorded import here would plan the
+            # managed log group out of state while the broker it belongs to still exists, and
+            # teardown asks AWS nothing, so an unimported group stays unimported.
+            values = stage_variables(stage, None, '', self.recorded_mq_log_group(contract))
             self.say(f'TEARDOWN: stage checks skipped; flags step down to {stage}. The plan will delete resources.')
         else:
             if stage == 'edge' and not alb_arn:
                 alb_arn = self.discover_alb(prior)
                 self.say(f'discovered alb_arn {alb_arn}')
             values = self.readiness(stage, prior, alb_arn)
-            self.check_mq_log_group(environment, prior)
         variables = self.terraform_variables(values)
         target = self.tfroot / 'terraform.tfvars.json'
         write_json(target, variables)
-        flags = ' '.join(f'{key}={str(values[key]).lower()}' for key in sorted(values) if key != 'alb_arn')
+        flags = ' '.join(f'{key}={str(values[key]).lower()}' for key in sorted(values)
+                         if key not in ('alb_arn', 'mq_log_group_name'))
         self.say(f'wrote {target.relative_to(self.root).as_posix()} for stage {stage}: {flags}')
+        self.say(self.mq_note(values['mq_log_group_name'], prior, contract if teardown else None))
         return variables
+
+    def mq_note(self, name, prior, teardown_contract=None):
+        """The MQ import is the one value that can change while the stage does not."""
+        if teardown_contract is not None:
+            return (f'the recorded MQ general log group {name} is kept' if name
+                    else 'no MQ general log group was ever imported, so the plan leaves it alone')
+        if name and self.recorded_mq_log_group(prior.get('deployment_contract')):
+            return f'the MQ general log group {name} is already imported; the plan only keeps its retention'
+        if name:
+            return f'this plan imports the MQ general log group {name}'
+        if prior.get('mq_general_log_group'):
+            return ('the broker has not created its general log group yet, so this plan does not import it; '
+                    'run tfvars again once it exists')
+        return 'no MQ broker in state yet, so no general log group to import'
 
     # --- handoff ----------------------------------------------------------
     def source_sha(self):
@@ -185,8 +184,8 @@ class LocalInputs(Deployment):
         contract = prior.get('deployment_contract')
         require(isinstance(contract, dict), 'State has no deployment_contract; apply foundation first')
         stage = infer_stage(contract)
-        variables = self.readiness(stage, prior)
-        require(all(contract.get(key) == value for key, value in variables.items()),
+        variables = self.readiness(stage, prior, discover_mq=False)
+        require(all(contract.get(key) == value for key, value in cumulative_flags(variables).items()),
                 'State flags are not cumulative for their stage; finish the apply first')
         context = dict(**self.identity(), stage=stage, account_id=self.env['AWS_ACCOUNT_ID'],
                        source_sha=self.source_sha(), plan_run_id=None)
@@ -228,7 +227,8 @@ def main(argv=None, inputs=None):
     tfvars.add_argument('--stage', required=True, choices=STAGES)
     tfvars.add_argument('--alb-arn', default='', help='edge only; discovered when omitted')
     tfvars.add_argument('--teardown', action='store_true',
-                        help='Step flags down to or below the stage in state; skips stage checks')
+                        help='Step flags down to or below the stage in state; skips stage checks and '
+                             'keeps the recorded MQ import')
     handoff = sub.add_parser('handoff-inputs', help='Write build/deploy/outputs.json and context.json')
     handoff.add_argument('--environment', required=True, choices=('dev', 'prod'))
     check = sub.add_parser('check-cluster-config', help='Check the rendered eksctl file and dry-run it')

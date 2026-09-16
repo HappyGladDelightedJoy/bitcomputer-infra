@@ -297,7 +297,7 @@ variable "redis_maintenance_window" {
 }
 
 variable "mq_log_group_name" {
-  description = "브로커가 생성한 실제 general 로그 그룹 이름. 비어 있으면 보관 기간 관리를 보류한다."
+  description = "루트가 넘기는 general 로그 그룹 이름. 비어 있으면 보관 기간 관리를 보류한다."
   type        = string
   default     = ""
 

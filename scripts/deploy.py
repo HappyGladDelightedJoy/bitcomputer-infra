@@ -17,9 +17,11 @@ import time
 import uuid
 
 if __package__:
-    from .deploy_contract import STAGES, STAGE_FLAGS, infer_stage, review_actions, stage_variables
+    from .deploy_contract import (CONTROLLED_VARIABLES, STAGES, STAGE_FLAGS, infer_stage, review_actions,
+                                  stage_variables)
 else:
-    from deploy_contract import STAGES, STAGE_FLAGS, infer_stage, review_actions, stage_variables
+    from deploy_contract import (CONTROLLED_VARIABLES, STAGES, STAGE_FLAGS, infer_stage, review_actions,
+                                 stage_variables)
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = '.github/workflows/infra.yml'
@@ -47,6 +49,11 @@ def require(condition, message):
 
 def write_json(path, value):
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+
+
+def cumulative_flags(variables):
+    """What a finished apply must already have recorded. The MQ import lands one apply later."""
+    return {key: value for key, value in variables.items() if key != 'mq_log_group_name'}
 
 
 def digest(path):
@@ -155,8 +162,9 @@ class Deployment:
         except (ValueError, OSError) as exc:
             raise DeploymentError('Invalid environment configuration') from exc
         require(isinstance(self.config, dict), 'Environment configuration must be an object')
-        require(not set(self.config).intersection((*STAGE_FLAGS, 'alb_arn')),
-                'Stage-controlled variables cannot be overridden in environment configuration')
+        owned = sorted(set(self.config).intersection(CONTROLLED_VARIABLES))
+        require(not owned, f'deployment/{environment}.json sets variables the deployment scripts own: '
+                           f'{", ".join(owned)}. Delete these keys; plan and apply derive them from state and AWS.')
         require(self.config.get('environment') == environment, 'Configuration environment does not match root')
         for key in ('region', 'cluster_name', 'vpc_cidr', 'private_app_subnet_cidrs', 'private_data_subnet_cidrs'):
             require(bool(self.config.get(key)), f'Missing environment input: {key}')
@@ -218,7 +226,34 @@ class Deployment:
     def identity(self):
         return {key: self.config[key] for key in ('environment', 'project_name', 'region', 'cluster_name')}
 
-    def readiness(self, stage, prior, alb_arn=''):
+    def discover_mq_log_group(self, prior):
+        """Amazon MQ creates its general log group itself; return its name once it exists."""
+        name = prior.get('mq_general_log_group') or ''
+        if not name:
+            return ''
+        groups = self.aws('logs', 'describe-log-groups', '--log-group-name-prefix', name).get('logGroups', [])
+        return name if any(group.get('logGroupName') == name for group in groups) else ''
+
+    def recorded_mq_log_group(self, contract):
+        """What an applied plan already imported. A listing that misses the group never undoes it."""
+        recorded = (contract or {}).get('mq_log_group_name', '')
+        require(isinstance(recorded, str), 'Invalid MQ log group name in state')
+        return recorded
+
+    def mq_log_group(self, contract, prior, discover=True):
+        """The broker names the group, so no commit can carry it; both sides derive it here."""
+        recorded = self.recorded_mq_log_group(contract)
+        current = prior.get('mq_general_log_group') or ''
+        # A replaced broker writes elsewhere; the managed group would fail the module precondition.
+        require(not recorded or not current or recorded == current,
+                f'State manages the MQ log group {recorded}, but the broker in state now writes to '
+                f'{current}. The broker was replaced: remove module.data.aws_cloudwatch_log_group.'
+                'mq_general[0] from state, then run this again so the new group is imported.')
+        if recorded or not discover:
+            return recorded
+        return self.discover_mq_log_group(prior)
+
+    def readiness(self, stage, prior, alb_arn='', discover_mq=True):
         contract = prior.get('deployment_contract')
         if contract is not None:
             require(isinstance(contract, dict), 'Invalid deployment contract')
@@ -227,7 +262,8 @@ class Deployment:
             require(all(type(contract.get(flag)) is bool for flag in STAGE_FLAGS), 'Invalid phase flags in state')
         if stage == 'edge' and not alb_arn and contract:
             alb_arn = contract.get('alb_arn', '')
-        values = stage_variables(stage, infer_stage(contract), alb_arn)
+        values = stage_variables(stage, infer_stage(contract), alb_arn,
+                                 self.mq_log_group(contract, prior, discover_mq))
         expected_cluster = f"arn:aws:eks:{self.config['region']}:{self.env['AWS_ACCOUNT_ID']}:cluster/{self.config['cluster_name']}"
         if prior:
             require(prior.get('argocd_cluster_arn') == expected_cluster and bool(prior.get('vpc_id')),
@@ -362,7 +398,8 @@ class Deployment:
                 and created <= self.now() < expires, 'Saved plan expired or has invalid timestamps')
         require(manifest.get('stage') in STAGES, 'Invalid saved stage')
         values = manifest.get('variables', {})
-        require(values == stage_variables(manifest['stage'], None, values.get('alb_arn', '')), 'Invalid saved stage variables')
+        require(values == stage_variables(manifest['stage'], None, values.get('alb_arn', ''),
+                                          values.get('mq_log_group_name', '')), 'Invalid saved stage variables')
         require(set(manifest.get('hashes', {})) == set(PLAN_FILES), 'Missing saved plan file hashes')
         for name, checksum in manifest['hashes'].items():
             require(isinstance(checksum, str) and re.fullmatch('[a-f0-9]{64}', checksum) is not None,
@@ -376,15 +413,15 @@ class Deployment:
         contract = prior.get('deployment_contract')
         require(isinstance(contract, dict), 'Export requires existing state with a deployment_contract')
         stage = infer_stage(contract)
-        variables = self.readiness(stage, prior)
-        require(all(contract.get(key) == value for key, value in variables.items()),
+        variables = self.readiness(stage, prior, discover_mq=False)
+        require(all(contract.get(key) == value for key, value in cumulative_flags(variables).items()),
                 'Export requires consistent cumulative deployment flags')
         self.init_backend()
         raw_outputs = json.loads(self.tf('output', '-json'))
         actual = {key: item['value'] for key, item in raw_outputs.items()}
         require(actual.get('deployment_contract') == contract,
                 'State changed while exporting; retry from a fresh checkout')
-        self.readiness(stage, actual)
+        self.readiness(stage, actual, discover_mq=False)
         context = dict(**self.identity(), stage=stage, account_id=self.env['AWS_ACCOUNT_ID'],
                        source_sha=self.env['GITHUB_SHA'], plan_run_id=None)
         write_json(self.build / 'outputs.json', raw_outputs)
@@ -403,7 +440,7 @@ class Deployment:
             self.get_object(prefix + name, self.build / name)
             require(digest(self.build / name) == manifest['hashes'][name], 'Saved plan file hash mismatch')
         prior = self.read_state()
-        self.readiness(manifest['stage'], prior, manifest['variables']['alb_arn'])
+        self.readiness(manifest['stage'], prior, manifest['variables']['alb_arn'], discover_mq=False)
         self.init_backend()
         # Recheck the decoded binary's action policy; never create a fresh plan.
         self.inspect_plan(self.build / 'plan.tfplan', manifest['variables'])
