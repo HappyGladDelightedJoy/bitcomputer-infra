@@ -87,32 +87,40 @@ Git에 추가하지 않는다(CI 배포 스크립트가 fresh checkout 을 요�
 prod의 `.terraform.lock.hcl`은 버전 관리한다.
 
 prod 입력값은 `deployment/prod.json` 한 곳에만 있다. 단계 플래그와 `alb_arn` 은
-stage 가 만든다. CI 는 `deploy.py` 로, 로컬은 `local_inputs.py` 로 **같은 함수**를
-거쳐 Terraform 변수를 만든다 - 손으로 고치는 tfvars 는 없다.
+배포 스크립트가 만들고, MQ general 로그 그룹 이름은 배포 스크립트가 찾아 넣는다
+(둘 다 설정 파일에 쓰면 거부한다). CI 는 `deploy.py` 로, 로컬은 `local_inputs.py` 로
+**같은 함수**를 거쳐 Terraform 변수를 만든다 - 손으로 고치는 tfvars 는 없다.
 
 ```bash
 # 00-backend.tf.example 의 <ACCOUNT_ID> 를 채워 00-backend.tf 로 두고 init 한 뒤
 python scripts/local_inputs.py tfvars --environment prod --stage foundation
 terraform -chdir=environments/prod plan -out foundation.tfplan
 terraform -chdir=environments/prod apply foundation.tfplan
-python scripts/local_inputs.py tfvars --environment prod --stage foundation   # MQ 로그 그룹이 생겼으면 넣을 줄을 보여 주고 거부한다
+python scripts/local_inputs.py tfvars --environment prod --stage foundation   # 브로커가 로그 그룹을 만들었으면 찾아서 import 를 계획한다
 ```
 
 | 명령 | 하는 일 |
 |---|---|
-| `tfvars --stage <단계>` | `environments/<env>/terraform.tfvars.json` 을 쓴다(자동 로드, `-var-file` 불필요). 쓰기 전에 그 단계의 전제를 CI 와 같게 확인한다 - 클러스터 ACTIVE, OIDC, capability, CodeConnections AVAILABLE, ALB. edge 는 `elbv2.k8s.aws/cluster` 태그로 ALB 를 찾는다. MQ general 로그 그룹은 채우지 않는다(아래) |
-| `tfvars --stage <단계> --teardown` | 철거용. 전제 확인을 건너뛰고 플래그를 내린다. state 의 단계와 같거나 낮은 단계만 받는다 |
+| `tfvars --stage <단계>` | `environments/<env>/terraform.tfvars.json` 을 쓴다(자동 로드, `-var-file` 불필요). 쓰기 전에 그 단계의 전제를 CI 와 같게 확인한다 - 클러스터 ACTIVE, OIDC, capability, CodeConnections AVAILABLE, ALB. edge 는 `elbv2.k8s.aws/cluster` 태그로 ALB 를 찾는다. MQ general 로그 그룹은 state 의 계약과 `mq_general_log_group` output, CloudWatch 조회로 정한다(아래) |
+| `tfvars --stage <단계> --teardown` | 철거용. 전제 확인을 건너뛰고 플래그를 내린다. state 의 단계와 같거나 낮은 단계만 받고, 기록된 MQ import 는 그대로 둔다 |
 | `handoff-inputs` | `build/deploy/outputs.json`·`context.json` 을 BOM 없는 UTF-8 로 쓴다. 커밋 안 된 변경이나 추적되지 않은 파일이 있으면 거부한다 |
 | `check-cluster-config` | 렌더된 eksctl 파일에 CI 와 같은 검사(REPLACE, 이름·리전, `privateCluster`, 서브넷 3개) 후 `eksctl create cluster --dry-run` |
 
 `-out foundation.tfplan` 처럼 `=` 없이 띄어 쓴다. PowerShell 5.1 은 `-out=foundation.tfplan` 을
 `-out=foundation` 과 `.tfplan` 두 인자로 쪼갠다.
 
-MQ general 로그 그룹은 브로커가 만든다. 그룹이 생기면 `tfvars` 는 파일을 쓰지 않고
-`deployment/<env>.json` 에 넣을 `"mq_log_group_name": "<이름>"` 줄을 보여 준다. 그 줄을
-넣어 구축과 함께 커밋해야 CI plan 도 같은 import 를 계획한다. 로컬 파일에만 채우면 이후
-CI plan 이 인수한 로그 그룹을 지우려 해서 막힌다. 철거 뒤 재구축하면 남아 있는 옛 이름이
-state 와 달라지므로 `""` 로 되돌리라고 거부한다.
+MQ general 로그 그룹은 브로커가 만든다. 이름에 브로커 ID 가 들어가 구축마다 달라지므로
+커밋된 값으로는 따라갈 수 없다. `tfvars` 와 CI 의 `plan` 은 같은 순서로 이름을 정한다 -
+state 의 `deployment_contract` 에 이미 import 가 기록돼 있으면 그 이름을 쓰고, 없으면
+`mq_general_log_group` output 이 가리키는 그룹이 CloudWatch 에 실제로 있는지 확인한다.
+그래서 브로커를 만든 apply 다음에 `tfvars` 를 한 번 더 돌리면 import 가 계획에 들어간다.
+아직 그룹이 없으면 그렇게 말하고 빈 값으로 쓴다 - 몇 분 뒤 다시 돌리면 된다. 한 번 기록된
+import 는 조회가 잠깐 그룹을 놓치더라도 유지되고, `--teardown` 은 AWS 에 묻지 않고 기록된
+값을 그대로 넘긴다. `deployment/<env>.json` 에 `mq_log_group_name` 을 넣으면 거부한다.
+
+import 는 단계에 매이지 않아 다음 단계 plan 에 그대로 묻어간다 - foundation 을 한 번 더
+apply 할 필요는 없다. 이름은 `/aws/amazonmq/broker/b-*/general` 형식만 받는다. 로그 그룹은
+`skip_destroy` 라 철거해도 CloudWatch 에 남으므로, 구축마다 옛 그룹이 쌓인다.
 
 `terraform.tfvars`·`*.auto.tfvars`·`*.auto.tfvars.json` 이 루트에 있으면 이름을 나열하고
 거부한다. 생성된 `terraform.tfvars.json` 과 함께 로드되어 어느 값이 이겼는지 알 수 없게 된다.

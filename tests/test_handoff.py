@@ -32,6 +32,7 @@ def valid_outputs(environment='prod', stage='cluster'):
                     enable_bastion_cluster_access=stage != 'foundation',
                     enable_argocd_cluster_access=stage in ('delivery', 'edge'),
                     enable_cloudfront=stage == 'edge', enable_cloudwatch_observability=False,
+                    mq_log_group_name='',
                     alb_arn=f'arn:aws:elasticloadbalancing:{REGION}:{ACCOUNT}:loadbalancer/app/internal/123' if stage == 'edge' else '')
     data = dict(deployment_contract=contract, vpc_id='vpc-123abc',
                 private_app_subnet_ids=['subnet-a123', 'subnet-b123', 'subnet-c123'],
@@ -304,6 +305,17 @@ class HandoffTests(unittest.TestCase):
         self.render('dev', settings=resolved_dev, gitops_dir=self.gitops)
         values = self.read(self.gitops / 'envs/dev/values.yaml')
         self.assertEqual(values['serviceAccounts']['llmGateway']['roleArn'], f'arn:aws:iam::{ACCOUNT}:role/actual-dev-role')
+
+    def test_a_contract_without_a_usable_mq_log_group_is_refused(self):
+        for value in (None, 12, '/aws/rds/instance/db/error'):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                values = valid_outputs()
+                contract = values['deployment_contract']['value']
+                if value is None:
+                    del contract['mq_log_group_name']
+                else:
+                    contract['mq_log_group_name'] = value
+                render_handoff(values, context_for(), self.out, settings=settings())
 
     def test_missing_identity_and_bad_settings_never_leak_template_identity(self):
         self.render()

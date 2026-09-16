@@ -103,7 +103,7 @@ output "mq_broker_arn" {
 }
 
 output "mq_general_log_group" {
-  description = "브로커 생성 후 mq_log_group_name에 넣어 import할 실제 그룹."
+  description = "배포 스크립트가 import 대상을 정할 때 읽는 그룹 이름."
   value       = "/aws/amazonmq/broker/${aws_mq_broker.main.id}/general"
 }
 

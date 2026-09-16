@@ -239,3 +239,48 @@ run "data_alarms_keep_their_actions_without_the_pipeline" {
     error_message = "With the pipeline off, data alarms must notify exactly the given actions."
   }
 }
+run "the_contract_records_the_mq_log_group_the_scripts_discovered" {
+  command = plan
+  variables {
+    mq_log_group_name = "/aws/amazonmq/broker/b-11111111-1111-1111-1111-111111111111/general"
+  }
+  override_resource {
+    target          = module.data.aws_mq_broker.main
+    override_during = plan
+    values = {
+      id        = "b-11111111-1111-1111-1111-111111111111"
+      instances = [{ endpoints = ["amqps://mq.example:5671"], console_url = "https://mq.example" }]
+    }
+  }
+  # The import reads a group the mocked provider cannot serve; the override stands in for it.
+  override_resource {
+    target          = module.data.aws_cloudwatch_log_group.mq_general
+    override_during = plan
+    values = {
+      name = "/aws/amazonmq/broker/b-11111111-1111-1111-1111-111111111111/general"
+    }
+  }
+  assert {
+    condition = (
+      output.deployment_contract.mq_log_group_name == module.data.mq_general_log_group &&
+      module.data.mq_general_log_group == "/aws/amazonmq/broker/${module.data.mq_broker_id}/general"
+    )
+    error_message = "A later run must read the import back out of the contract, so the contract has to carry it."
+  }
+}
+
+run "an_empty_import_is_recorded_as_an_empty_contract_entry" {
+  command = plan
+  assert {
+    condition     = output.deployment_contract.mq_log_group_name == ""
+    error_message = "Before the broker writes its log group the contract must record no import."
+  }
+}
+
+run "a_log_group_that_is_not_a_broker_general_group_is_refused" {
+  command = plan
+  variables {
+    mq_log_group_name = "/aws/rds/instance/emr-test-prod-rds/error"
+  }
+  expect_failures = [var.mq_log_group_name]
+}

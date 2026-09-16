@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.deploy import ROOT, Deployment, DeploymentError, main, run_command
+from scripts.deploy_contract import CONTROLLED_VARIABLES
 
 ACCOUNT = '123456789012'
 REGION = 'ap-northeast-2'
@@ -18,6 +19,7 @@ CLUSTER_ARN = f'arn:aws:eks:{REGION}:{ACCOUNT}:cluster/{CLUSTER}'
 ROLE = f'arn:aws:iam::{ACCOUNT}:role/emr-platform-prod-argocd-capability'
 CONNECTION = f'arn:aws:codeconnections:{REGION}:{ACCOUNT}:connection/abc'
 ALB = f'arn:aws:elasticloadbalancing:{REGION}:{ACCOUNT}:loadbalancer/app/internal/123'
+MQ_LOG = '/aws/amazonmq/broker/b-1234/general'
 ENV = dict(AWS_ACCOUNT_ID=ACCOUNT, TF_STATE_BUCKET='private-state-bucket',
            TF_STATE_REGION=REGION, GITHUB_REPOSITORY='owner/infra',
            GITHUB_REF='refs/heads/main', GITHUB_SHA='a' * 40,
@@ -29,7 +31,8 @@ def outputs(stage='foundation'):
                     cluster_name=CLUSTER, enable_karpenter=stage != 'foundation',
                     enable_bastion_cluster_access=stage != 'foundation',
                     enable_argocd_cluster_access=stage in ('delivery', 'edge'),
-                    enable_cloudfront=stage == 'edge', alb_arn=ALB if stage == 'edge' else '')
+                    enable_cloudfront=stage == 'edge', alb_arn=ALB if stage == 'edge' else '',
+                    mq_log_group_name='')
     return {key: {'value': value} for key, value in {
         'deployment_contract': contract, 'vpc_id': 'vpc-123',
         'argocd_cluster_arn': CLUSTER_ARN, 'argocd_capability_role_arn': ROLE,
@@ -50,6 +53,7 @@ class FakeCommands:
                             identity={'oidc': {'issuer': f'https://oidc.eks.{REGION}.amazonaws.com/id/ABC'}})
         self.capability = dict(capabilityName='argocd', type='ARGOCD', status='ACTIVE', roleArn=ROLE)
         self.connection_status = 'AVAILABLE'
+        self.log_groups = []  # the broker has not written its general log group yet
         self.lb = dict(LoadBalancerArn=ALB, Type='application', Scheme='internal',
                        State={'Code': 'active'}, VpcId='vpc-123')
         self.run = dict(id=123, run_attempt=1, repository={'full_name': 'owner/infra'},
@@ -103,6 +107,8 @@ class FakeCommands:
             return json.dumps({'Connection': {'ConnectionArn': CONNECTION, 'ConnectionStatus': self.connection_status}})
         if operation == 'describe-load-balancers':
             return json.dumps({'LoadBalancers': [self.lb]})
+        if operation == 'describe-log-groups':
+            return json.dumps({'logGroups': [{'logGroupName': name} for name in self.log_groups]})
         raise AssertionError(f'Unexpected command: {argv}')
 
 
@@ -159,6 +165,14 @@ class DeployTests(unittest.TestCase):
         self.assertEqual([c[2] for c in self.fake.calls if c[0] == 'terraform'], ['init', 'output'])
         self.assertFalse(any(c[0] == 'gh' for c in self.fake.calls))
         self.assertTrue((self.root / 'build/deploy/outputs.json').exists())
+
+    def test_export_survives_the_window_before_the_import_is_applied(self):
+        """The broker writes its log group between two applies; that is not an inconsistent contract."""
+        self.existing('delivery')
+        self.fake.state['outputs']['mq_general_log_group'] = {'value': MQ_LOG}
+        self.fake.log_groups = [MQ_LOG]
+        context = self.deploy().export('prod')
+        self.assertEqual(context['stage'], 'delivery')
 
     def test_export_rejects_missing_foreign_or_inconsistent_state(self):
         cases = [None, {'version': 4, 'outputs': {}}, {'version': 4, 'outputs': outputs()}]
@@ -404,6 +418,90 @@ class DeployTests(unittest.TestCase):
         self.deploy().plan('prod', 'edge')
         values = json.loads((self.root / 'build/deploy/variables.tfvars.json').read_text())
         self.assertEqual(values['alb_arn'], ALB)
+
+    def test_the_broker_named_log_group_is_planned_without_a_config_change(self):
+        """Amazon MQ names the group after the broker, so CI reads it instead of a committed value."""
+        self.existing('foundation')
+        self.fake.state['outputs']['mq_general_log_group'] = {'value': MQ_LOG}
+        self.fake.log_groups = [MQ_LOG]
+        self.deploy().plan('prod', 'foundation')
+        values = json.loads((self.root / 'build/deploy/variables.tfvars.json').read_text())
+        self.assertEqual(values['mq_log_group_name'], MQ_LOG)
+
+    def test_an_unwritten_log_group_is_not_imported(self):
+        self.existing('foundation')
+        self.fake.state['outputs']['mq_general_log_group'] = {'value': MQ_LOG}
+        self.deploy().plan('prod', 'foundation')
+        values = json.loads((self.root / 'build/deploy/variables.tfvars.json').read_text())
+        self.assertEqual(values['mq_log_group_name'], '')
+
+    def test_an_empty_state_is_not_asked_about_log_groups(self):
+        self.existing('foundation')
+        self.deploy().plan('prod', 'foundation')
+        self.assertFalse(any('describe-log-groups' in call for call in self.fake.calls))
+
+    def test_a_recorded_import_outlives_a_listing_that_misses_the_group(self):
+        self.existing('cluster')
+        self.fake.state['outputs']['deployment_contract']['value']['mq_log_group_name'] = MQ_LOG
+        self.fake.state['outputs']['mq_general_log_group'] = {'value': MQ_LOG}
+        self.deploy().plan('prod', 'cluster')
+        values = json.loads((self.root / 'build/deploy/variables.tfvars.json').read_text())
+        self.assertEqual(values['mq_log_group_name'], MQ_LOG)
+        self.assertFalse(any('describe-log-groups' in call for call in self.fake.calls))
+
+    def test_a_replaced_broker_says_how_to_release_the_stale_group(self):
+        self.existing('cluster')
+        self.fake.state['outputs']['deployment_contract']['value']['mq_log_group_name'] = MQ_LOG
+        self.fake.state['outputs']['mq_general_log_group'] = {'value': '/aws/amazonmq/broker/b-5678/general'}
+        with self.assertRaises(DeploymentError) as caught:
+            self.deploy().plan('prod', 'cluster')
+        self.assertIn('broker was replaced', str(caught.exception))
+        self.assertIn('remove module.data.aws_cloudwatch_log_group.mq_general[0] from state',
+                      str(caught.exception))
+
+    def test_a_contract_entry_that_is_not_a_name_is_refused(self):
+        for value in (False, 0, [], None):
+            with self.subTest(value=value):
+                self.existing('cluster')
+                self.fake.state['outputs']['deployment_contract']['value']['mq_log_group_name'] = value
+                with self.assertRaises(DeploymentError) as caught:
+                    self.deploy().plan('prod', 'cluster')
+                self.assertIn('Invalid MQ log group name in state', str(caught.exception))
+
+    def test_an_approved_plan_is_applied_without_a_new_log_group_lookup(self):
+        target = self.plan_for_apply()
+        self.existing()
+        self.fake.state['outputs']['mq_general_log_group'] = {'value': MQ_LOG}
+        self.deploy(target, now=1100).apply('prod', '123', '1')
+        self.assertFalse(any('describe-log-groups' in call for call in self.fake.calls))
+
+    def test_the_shipped_configuration_leaves_the_owned_variables_out(self):
+        for environment in ('prod', 'dev'):
+            with self.subTest(environment=environment):
+                shipped = json.loads((Path(__file__).resolve().parents[1] / 'deployment'
+                                      / f'{environment}.json').read_text(encoding='utf-8'))
+                self.assertFalse(set(shipped).intersection(CONTROLLED_VARIABLES))
+
+    def test_configuration_cannot_name_the_mq_log_group(self):
+        self.config['mq_log_group_name'] = MQ_LOG
+        self.write_config()
+        with self.assertRaises(DeploymentError) as caught:
+            self.deploy().plan('prod', 'foundation')
+        self.assertIn('mq_log_group_name', str(caught.exception))
+        self.assertIn('Delete these keys', str(caught.exception))
+
+    def test_manifest_cannot_add_an_import_the_plan_never_had(self):
+        target = self.plan_for_apply()
+        self.existing()
+        key = 'pipeline/prod/123/1/manifest.json'
+        manifest = json.loads(self.fake.store[key])
+        manifest['variables']['mq_log_group_name'] = MQ_LOG
+        self.fake.store[key] = json.dumps(manifest).encode()
+        # The manifest describes itself, so the saved binary is what refuses the swap.
+        with self.assertRaises(ValueError) as caught:
+            self.deploy(target, now=1100).apply('prod', '123', '1')
+        self.assertIn('Saved binary variables do not match', str(caught.exception))
+        self.assertFalse(any('apply' in call for call in self.fake.calls))
 
     def test_failed_terraform_and_destructive_plans_are_not_saved(self):
         for operation in ['init', 'plan', 'show', 'delete']:

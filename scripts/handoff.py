@@ -22,7 +22,8 @@ BASE_OUTPUTS = ('vpc_id', 'private_app_subnet_ids', 'rds_address', 'redis_primar
                 'argocd_capability_role_arn', 'argocd_cluster_arn', 'argocd_gitops_repo_url',
                 'logs_bucket', 'backup_selection_tag', 'alb_access_log_attributes', 'deployment_contract')
 CLUSTER_OUTPUTS = ('karpenter_controller_role_arn', 'karpenter_node_instance_profile_name', 'karpenter_interruption_queue_name')
-CONTRACT_KEYS = {'environment', 'region', 'cluster_name', 'project_name', *STAGE_FLAGS, 'alb_arn', 'enable_cloudwatch_observability'}
+CONTRACT_KEYS = {'environment', 'region', 'cluster_name', 'project_name', *STAGE_FLAGS, 'alb_arn',
+                 'enable_cloudwatch_observability', 'mq_log_group_name'}
 
 
 def ensure(condition, message):
@@ -80,7 +81,11 @@ def validate(outputs, context):
     ensure(all(type(contract.get(k)) is bool for k in (*STAGE_FLAGS, 'enable_cloudwatch_observability')),
            'Invalid deployment flags')
     ensure(infer_stage(contract) == context['stage'], 'Output/context phase mismatch')
-    expected = stage_variables(context['stage'], None, contract.get('alb_arn', ''))
+    ensure(isinstance(contract.get('mq_log_group_name'), str), 'Invalid MQ log group name')
+    # The import is not a phase flag - it lands in a later apply - so it is fed back in rather than
+    # compared. stage_variables still rejects a name that is not a broker general log group.
+    expected = stage_variables(context['stage'], None, contract.get('alb_arn', ''),
+                               contract.get('mq_log_group_name', ''))
     ensure(all(contract.get(k) == v for k, v in expected.items()), 'Inconsistent deployment flags')
     result = {k: required_output(outputs, k) for k in keys if k != 'deployment_contract'}
     result['deployment_contract'] = copy.deepcopy(contract)

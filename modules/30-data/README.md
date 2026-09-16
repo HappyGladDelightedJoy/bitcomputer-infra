@@ -23,8 +23,8 @@ dev/prod 루트는 데이터 설정을 모두 전달한다. 기본 prod 보관 �
 원본 data의 장기 보관 프로파일은 tfvars로 선택한다. EFS Access Point와 EBS 볼륨은
 CSI/PVC가 생성하므로 Terraform이 중복 생성하지 않는다.
 
-기존 RDS 로그는 `existing_rds_log_types`, MQ 생성 이후 로그는 `mq_log_group_name`을
-루트에 입력하여 import한다. MQ 로그 보관은 이 인수 단계를 마쳐야 관리된다.
+기존 RDS 로그는 `existing_rds_log_types`, MQ 생성 이후 로그는 루트가 넘기는
+`mq_log_group_name`으로 import한다. MQ 로그 보관은 이 인수 단계를 마쳐야 관리된다.
 RDS/EFS/MQ/S3/Vault의 prevent_destroy는 dev에도 적용한다.
 
 `Backup=true`는 prod, `Backup=dev`는 dev StorageClass에서 사용한다. 실제 백업 대상과

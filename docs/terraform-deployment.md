@@ -34,7 +34,8 @@ prod는 아래 handoff 생성 config의 수동 절차를 유지한다.
    조회 권한 오류를 빈 state로 간주하지 않는다.
 4. main에 승격할 `deployment/dev.json`, `deployment/prod.json`의 일반 입력을 검토한다.
    기존 tfvars example의 일반 입력을 담았고 생략된 값은 Terraform 기본값을 사용한다.
-   네 단계 flag와 `alb_arn`은 stage에서 생성하므로 이 JSON으로 덮어쓸 수 없다.
+   네 단계 flag와 `alb_arn`, `mq_log_group_name`은 배포 스크립트가 정하므로 이 JSON으로
+   덮어쓸 수 없다.
 5. Terraform 1.16.0, Python 3.9+, PyYAML 6.0.3, EKS capability API를 지원하는 AWS CLI v2와
    gh가 필요하다. 검토한 Ubuntu 24.04 runner에는 AWS CLI 2.36.29와 gh 2.98.0이 있었다.
    역할 session은 기존 제한인 3,600초, job timeout은 60분이다. 초과 작업은 별도 운영 검토가 필요하다.
@@ -59,7 +60,8 @@ EKS/OIDC 생성 이후에만 켠다.
 stage 가 덮어쓰지 않는다. EKS 로그 그룹 필터와 Karpenter 노드 역할의 세션 로그 쓰기 정책은 cluster 단계(enable_karpenter)부터 계획된다.
 켠 뒤 datadog·datadog-firehose(서울·us-east-1)·observability-db 시크릿 값을 손으로 넣는다. 값이 들어가기 전에는
 Firehose 전달 경보가 울린다. 켠 뒤 false 로 되돌리는 plan 은 삭제를 포함하므로 CI 가 거부한다.
-Secrets Manager의 실제 값과 MQ 로그 import는 운영자가 처리한다.
+Secrets Manager의 실제 값은 운영자가 처리한다. MQ 로그 import는 배포 스크립트가 state와
+CloudWatch에서 이름을 찾아 다음 plan에 넣는다.
 
 ## plan과 저장된 plan의 apply
 
