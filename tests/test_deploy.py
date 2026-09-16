@@ -223,12 +223,12 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(self.fake.calls, [])
 
     def test_prod_keeps_the_observability_flags_off(self):
-        # PrivateLink 는 켰다. 파이프라인은 아직이다 - 켜는 변경은 이 단언을 함께 고치는
-        # 별도 PR 이다.
+        # 둘 다 켰다. 끄는 변경은 이 단언을 함께 고치는 별도 PR 이고, 끄는 plan 은
+        # 삭제를 포함해 CI 가 거부하므로 local_inputs.py --teardown 경로로 한다.
         deployment = Deployment(ROOT, {}, self.fake)
         deployment.load_config('prod')
         self.assertIs(deployment.config['enable_datadog_privatelink'], True)
-        self.assertIs(deployment.config['enable_observability_pipeline'], False)
+        self.assertIs(deployment.config['enable_observability_pipeline'], True)
 
     def test_apply_command_failure_does_not_publish_handoff(self):
         target = self.plan_for_apply()
