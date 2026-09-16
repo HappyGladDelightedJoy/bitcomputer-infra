@@ -206,6 +206,16 @@ data "aws_iam_policy_document" "github_actions_project_iam" {
     resources = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/oidc.eks.*"]
   }
 
+  # 45-karpenter 의 data "aws_iam_openid_connect_provider" 는 URL 로 찾는다.
+  # 공급자 목록을 받아 URL 을 맞춰 보는 방식이라 Get 만으로는 모자라고,
+  # ListOpenIDConnectProviders 는 리소스 수준 권한을 지원하지 않아 * 여야 한다.
+  statement {
+    sid       = "ListOidcProviders"
+    effect    = "Allow"
+    actions   = ["iam:ListOpenIDConnectProviders"]
+    resources = ["*"]
+  }
+
   # EKS·ELB·Inspector 가 처음 쓰일 때 만드는 서비스 연결 역할. PowerUserAccess 에
   # 없어 첫 apply 가 여기서 막힌다.
   statement {
