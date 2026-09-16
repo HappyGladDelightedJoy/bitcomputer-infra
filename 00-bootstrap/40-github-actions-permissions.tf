@@ -39,6 +39,12 @@ locals {
 
 # IAM·Organiztions·Account를 제외한 AWS 서비스 관리 권한
 # VPC, RDS, EFS, S3, ElastiCache, AmazonMQ, CloudFront, WAF 등의 Terraform 리소스 구축에 사용
+#
+# 관측 자원도 여기서 덮인다 - CloudWatch 지표 필터·쿼리 정의·경보·메트릭 스트림,
+# Firehose, Secrets Manager, SNS, CloudTrail, VPC Flow Logs, ElastiCache 로그 전달.
+# 교차 리전 인터페이스 엔드포인트가 요구하는 vpce:AllowMultiRegion 은 권한 전용
+# action 인데, NotAction 이 iam·organizations·account 만 빼므로 포함된다. 리전
+# 조건이 없어 us-east-1 자원도 같다. IAM 이 필요한 PassRole 만 아래에서 더한다.
 resource "aws_iam_role_policy_attachment" "github_actions_power_user" {
   role       = aws_iam_role.github_actions_terraform.name
   policy_arn = "arn:aws:iam::aws:policy/PowerUserAccess"
@@ -156,7 +162,7 @@ data "aws_iam_policy_document" "github_actions_project_iam" {
     )
   }
 
-  # Terraform이 만든 프로젝트 Role을 EC2와 AWS Backup에만 전달
+  # Terraform이 만든 프로젝트 Role을 승인한 서비스에만 전달
   statement {
     sid       = "PassProjectRolesToApprovedServices"
     effect    = "Allow"
@@ -171,7 +177,14 @@ data "aws_iam_policy_document" "github_actions_project_iam" {
         "ec2.amazonaws.com",
         # eksctl(클러스터·노드그룹 역할) 과 Argo CD capability 역할 전달
         "eks.amazonaws.com",
-        "capabilities.eks.amazonaws.com"
+        "capabilities.eks.amazonaws.com",
+        # 60-observability: 메트릭 스트림이 Firehose 에 쓰는 역할, Firehose 가
+        # S3 백업·Secrets Manager 키를 읽는 역할
+        "streams.metrics.cloudwatch.amazonaws.com",
+        "firehose.amazonaws.com",
+        # Flow Logs(REJECT) 와 CloudTrail 이 CloudWatch Logs 에 쓰는 역할
+        "vpc-flow-logs.amazonaws.com",
+        "cloudtrail.amazonaws.com"
       ]
     }
   }

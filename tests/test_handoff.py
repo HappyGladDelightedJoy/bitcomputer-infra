@@ -147,6 +147,14 @@ class HandoffTests(unittest.TestCase):
         self.assertFalse((self.out / 'argocd-capability.yaml').exists())
         self.assertNotIn({'name': 'amazon-cloudwatch-observability'}, self.read(self.out / 'cluster-dev.yaml')['addons'])
 
+    def test_rendered_cluster_logs_authenticator_with_bounded_retention(self):
+        """Authentication failures only reach CloudWatch through the authenticator log."""
+        self.render()
+        rendered = self.read(self.out / 'cluster-prod.yaml')
+        self.assertEqual(rendered['cloudWatch']['clusterLogging'],
+                         {'enableTypes': ['api', 'audit', 'authenticator'], 'logRetentionInDays': 30})
+        self.assertNotIn('amazon-cloudwatch-observability', [a.get('name') for a in rendered.get('addons', [])])
+
     def test_committed_eksctl_templates_hold_no_live_identifiers(self):
         """The templates are inputs to handoff, not files anyone runs.
 

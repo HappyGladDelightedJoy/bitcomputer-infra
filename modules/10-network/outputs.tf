@@ -51,3 +51,8 @@ output "private_data_route_table_id" {
   description = "Private Data Subnet 3개가 공통으로 사용하는 Route Table ID"
   value       = aws_route_table.private_data.id
 }
+
+output "flow_log_group_name" {
+  description = "REJECT Flow Log CloudWatch 로그 그룹 이름. 비활성 시 null"
+  value       = one(aws_cloudwatch_log_group.flow_logs[*].name)
+}

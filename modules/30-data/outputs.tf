@@ -232,3 +232,19 @@ output "backup_plan_arn" {
   description = "AWS Backup plan ARN."
   value       = aws_backup_plan.main.arn
 }
+
+output "cloudtrail_log_group_name" {
+  description = "관리 이벤트 trail의 CloudWatch 로그 그룹 이름. 비활성 시 null."
+  value       = one(aws_cloudwatch_log_group.cloudtrail[*].name)
+}
+
+output "redis_slow_log_group_name" {
+  description = "Redis slow-log CloudWatch 로그 그룹 이름. 비활성 시 null."
+  value       = one(aws_cloudwatch_log_group.redis_slow[*].name)
+}
+
+# 루트가 관측 토픽을 더한 결과를 테스트가 확인할 수 있게 드러낸다. 출력이라 plan 변경은 없다.
+output "data_alarm_actions" {
+  description = "RDS 경보 alarm_actions·ok_actions 에 들어가는 SNS ARN 목록."
+  value       = var.data_alarm_actions
+}

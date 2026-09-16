@@ -125,6 +125,15 @@ class TfvarsTests(Base):
         self.assertEqual(self.written(), ci.terraform_variables(
             local_inputs.stage_variables('cluster', None, '')))
 
+    def test_observability_flags_come_from_the_config_not_the_stage(self):
+        self.config.update(enable_datadog_privatelink=True, enable_observability_pipeline=True)
+        self.write_config()
+        self.inputs.tfvars('prod', 'foundation')
+        values = self.written()
+        self.assertIs(values['enable_datadog_privatelink'], True)
+        self.assertIs(values['enable_observability_pipeline'], True)
+        self.assertIs(values['enable_karpenter'], False)
+
     def test_the_file_is_utf8_without_a_byte_order_mark(self):
         self.inputs.tfvars('prod', 'foundation')
         raw = (self.root / 'environments/prod/terraform.tfvars.json').read_bytes()

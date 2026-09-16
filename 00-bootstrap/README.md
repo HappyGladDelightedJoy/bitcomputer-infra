@@ -67,6 +67,32 @@ ECR 에 package+push 만 한다. 같은 Role 을 재사용하면 한 레포의 �
 `owner/repo` 형식을 모두 허용한다(`StringLike`). 어느 형식이 실제로 발급되는지는
 조직의 OIDC 설정에 달려 있어 배포 시점에 고정할 수 없기 때문이다.
 
+## 관측 준비
+
+prod 의 `enable_datadog_privatelink` · `enable_observability_pipeline` 을 켜기 전에 이 층을
+먼저 apply 한다. 켜는 데 필요한 것 두 가지가 여기 있다.
+
+```
+ECR 미러   emr/mirror/otel-collector-contrib    Collector 이미지(contrib 배포판)
+           emr/mirror/opentelemetry-collector   Helm 차트. 이름은 helm push 가 차트 이름으로 정한다
+PassRole   streams.metrics.cloudwatch · firehose   메트릭 스트림 -> Firehose -> Datadog
+           vpc-flow-logs · cloudtrail              Flow Logs(REJECT) · CloudTrail -> CloudWatch Logs
+```
+
+미러 역할(`37-github-oidc-mirror.tf`)의 push 권한은 `emr/mirror/` 로 시작하는 저장소
+목록에서 파생되므로 따로 고치지 않는다. 앱 역할은 미러를 빼고 파생되므로 늘지 않는다.
+
+그 밖의 자원 - CloudWatch 지표 필터·쿼리 정의·경보·메트릭 스트림, Firehose, Secrets
+Manager, SNS, CloudTrail, Flow Logs, ElastiCache 로그 전달, 교차 리전 엔드포인트의
+`vpce:AllowMultiRegion`, us-east-1 자원 - 은 PowerUserAccess 에 이미 있다. 새 역할과
+정책은 이름이 `emr-platform-prod-` 로 시작해야 하고(`path` 는 기본값 `/`), AWS 관리형
+정책은 `40-github-actions-permissions.tf` 의 승인 목록에 있는 것만 붙일 수 있다.
+
+순서는 이 층 apply → gitops mirror 워크플로 → prod flag 다. flag 를 먼저 켜면 CI apply
+가 PassRole 에서 AccessDenied 로 멈춘다. 이 층의 plan 은 추가 2(저장소)·변경 2
+(`emr-platform-github-actions-mirror-ecr` · `emr-platform-github-actions-project-iam` 정책)·
+삭제 0 이어야 한다.
+
 ## Bastion AMI
 
 prod Bastion 은 도구(kubectl · helm · eksctl · AWS CLI)가 구워진 AMI 로 뜬다.

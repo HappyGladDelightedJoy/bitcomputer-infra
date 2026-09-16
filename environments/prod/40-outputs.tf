@@ -243,6 +243,32 @@ output "acm_validation_records" {
   value       = module.security.acm_validation_records
 }
 
+# Observability. 비활성 상태에서는 전부 null 이라 plan 에 출력 변경이 생기지 않는다.
+output "datadog_integration_role_arn" {
+  description = "Datadog AWS 통합(AP1)에 등록할 역할 ARN. External ID 가 없거나 비활성 시 null"
+  value       = module.observability.datadog_integration_role_arn
+}
+
+output "observability_alarm_topic_arn" {
+  description = "서울 관측 경보 SNS 토픽 ARN. 구독은 손으로 만든다. 비활성 시 null"
+  value       = module.observability.alarm_topic_arn
+}
+
+output "datadog_secret_name" {
+  description = "gateway ExternalSecret 이 읽는 Datadog API 키 시크릿 이름. 비활성 시 null"
+  value       = module.observability.datadog_secret_name
+}
+
+output "observability_db_secret_name" {
+  description = "sql_query 수신기 ExternalSecret 이 읽는 DB 읽기 계정 시크릿 이름. 비활성 시 null"
+  value       = module.observability.observability_db_secret_name
+}
+
+output "datadog_firehose_secret_arns" {
+  description = "Firehose API 키 시크릿 ARN(primary·us_east_1). 값을 손으로 넣는다. 비활성 시 null"
+  value       = module.observability.firehose_secret_arns
+}
+
 # 배포 파이프라인 계약
 output "deployment_contract" {
   description = "Nonsecret deployment identity and cumulative phase flags for CI and handoff."

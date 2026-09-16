@@ -70,3 +70,31 @@ resource "aws_eks_access_entry" "karpenter_node" {
     Name = "${var.name_prefix}-karpenter-node"
   })
 }
+
+# 세션 기본 설정 문서(40-platform)는 계정·리전 공용이라 노드로 여는 세션도 스트리밍한다.
+# 쓰기 권한이 없으면 SSM Agent 가 경고만 남기고 기록 없이 세션을 열어 감사에서 빠진다.
+# Bastion 과 같은 권한을 같은 플래그 뒤에 붙인다 - 끄면 이 정책만 빠진다.
+resource "aws_iam_role_policy" "karpenter_node_session_logs" {
+  count = var.enable_karpenter && var.enable_session_logging ? 1 : 0
+
+  name = "${var.name_prefix}-karpenter-node-session-logs"
+  role = aws_iam_role.karpenter_node[0].name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "WriteSessionLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"]
+        Resource = ["${var.session_log_group_arn}:*"]
+      },
+      {
+        Sid      = "FindSessionLogGroup"
+        Effect   = "Allow"
+        Action   = ["logs:DescribeLogGroups"]
+        Resource = ["*"]
+      }
+    ]
+  })
+}

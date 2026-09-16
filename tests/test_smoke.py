@@ -24,6 +24,13 @@ application platform-aws-load-balancer-controller Synced Healthy
 application platform-gateway-api-crds Synced Healthy
 application platform-karpenter-resources Synced Healthy
 application platform-bitcomputer Synced Healthy
+child platform-aws-load-balancer-controller
+child platform-bitcomputer
+child platform-external-secrets
+child platform-external-secrets-store
+child platform-gateway-api-crds
+child platform-karpenter
+child platform-karpenter-resources
 node ip-10-0-10-1 True
 node ip-10-0-11-2 True
 pod spring-boot-1 Running
@@ -294,6 +301,21 @@ class ReportTests(unittest.TestCase):
     def test_a_missing_application_fails(self):
         trimmed = '\n'.join(line for line in HEALTHY.splitlines() if 'platform-karpenter ' not in line)
         self.assertFalse(self.parse(trimmed)['argocd applications'])
+
+    def test_an_application_root_adds_is_expected_without_a_code_change(self):
+        added = HEALTHY.replace('child platform-bitcomputer\n', 'child platform-bitcomputer\nchild platform-otel-gateway\n')
+        added = added.replace('application platform-bitcomputer Synced Healthy\n',
+                              'application platform-bitcomputer Synced Healthy\n'
+                              'application platform-otel-gateway Synced Healthy\n')
+        self.assertTrue(self.parse(added)['argocd applications'])
+
+    def test_a_child_root_lists_but_argo_has_not_created_fails(self):
+        listed = HEALTHY.replace('child platform-bitcomputer\n', 'child platform-bitcomputer\nchild platform-otel-gateway\n')
+        self.assertFalse(self.parse(listed)['argocd applications'])
+
+    def test_root_without_children_fails_rather_than_passing_vacuously(self):
+        bare = '\n'.join(line for line in HEALTHY.splitlines() if not line.startswith('child '))
+        self.assertFalse(self.parse(bare)['argocd applications'])
 
     def test_a_degraded_application_fails(self):
         degraded = HEALTHY.replace('application root Synced Healthy', 'application root Synced Degraded')

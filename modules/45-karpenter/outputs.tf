@@ -22,3 +22,8 @@ output "interruption_queue_arn" {
   description = "Karpenter Interruption SQS Queue ARN"
   value       = one(aws_sqs_queue.karpenter_interruption[*].arn)
 }
+
+output "node_session_log_policy_name" {
+  description = "노드 역할의 세션 로그 쓰기 인라인 정책 이름. 비활성 시 null"
+  value       = one(aws_iam_role_policy.karpenter_node_session_logs[*].name)
+}

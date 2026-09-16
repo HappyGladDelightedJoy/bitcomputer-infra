@@ -76,3 +76,32 @@ variable "enable_cloudwatch_observability" {
   default     = false
   nullable    = false
 }
+
+variable "enable_datadog_privatelink" {
+  description = <<-EOT
+    Datadog AP1 PrivateLink 엔드포인트(api·traces·logs)와 전용 SG 를 만들 때 true.
+    Datadog 은 엔드포인트 서비스를 ap-northeast-1 에만 두어 교차 리전으로 붙는다.
+    NAT 가 없어 OTel Collector 가 Datadog 으로 나갈 다른 길이 없다. 기본 false.
+  EOT
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "private_app_subnet_azs" {
+  description = <<-EOT
+    private_app_subnet_ids 와 같은 순서의 AZ 이름 3개. Datadog 엔드포인트 서브넷을
+    AZ ID 로 고를 때만 쓴다. enable_datadog_privatelink=false 면 비워 둬도 된다.
+  EOT
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition = (
+      !var.enable_datadog_privatelink ||
+      (length(var.private_app_subnet_azs) == 3 && length(distinct(var.private_app_subnet_azs)) == 3)
+    )
+    error_message = "enable_datadog_privatelink=true 면 private_app_subnet_azs는 서로 다른 AZ 이름 3개여야 한다."
+  }
+}

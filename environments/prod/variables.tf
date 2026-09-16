@@ -83,6 +83,29 @@ variable "enable_cloudwatch_observability" {
   default     = false
 }
 
+variable "enable_datadog_privatelink" {
+  description = <<-EOT
+    Datadog AP1 PrivateLink. true 면 15-vpc-endpoints 가 ap-northeast-1 의 Datadog
+    엔드포인트 서비스 3개(api·traces·logs)에 교차 리전 Interface Endpoint 와 전용 SG 를
+    만든다. 서브넷은 AZ ID apne2-az1·apne2-az3 만 쓴다. 기본 false.
+  EOT
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "enable_observability_pipeline" {
+  description = <<-EOT
+    Datadog 관측 경로(60-observability: Metric Streams·Firehose 서울·us-east-1, EMR/Logs
+    지표 필터·로그 쿼리·전달 경보·빈 시크릿·통합 역할)와 각 모듈의 로그 소스(Flow Logs
+    REJECT·CloudTrail·Redis slow-log·SSM 세션 로그)를 켠다. EKS 로그 필터는 cluster
+    단계(enable_karpenter)부터 붙는다. 시크릿 값은 손으로 넣는다. 기본 false.
+  EOT
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 
 variable "rds_instance_class" {
   description = "RDS 인스턴스 클래스"
@@ -383,7 +406,7 @@ variable "enable_data_alarms" {
 }
 
 variable "data_alarm_actions" {
-  description = "RDS 경보 알림 대상 SNS ARN 목록. 빈 목록이면 콘솔 경보만 생성한다."
+  description = "RDS 경보 알림 대상 SNS ARN 목록. enable_observability_pipeline이면 60-observability 경보 토픽이 더해진다. 빈 목록이면 콘솔 경보만 생성한다."
   type        = list(string)
   default     = []
 }
@@ -599,4 +622,29 @@ variable "efs_throughput_mode" {
     condition     = contains(["elastic", "bursting"], var.efs_throughput_mode)
     error_message = "efs_throughput_mode must be elastic or bursting."
   }
+}
+
+variable "datadog_external_id" {
+  description = "Datadog AWS 통합(AP1)이 발급한 External ID. 비밀이 아니다. 비어 있으면 통합 역할을 만들지 않는다."
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "redis_apply_immediately" {
+  description = <<-EOT
+    Redis 변경을 정비 창을 기다리지 않고 즉시 적용한다. ElastiCache는 로그 전달 설정 변경에
+    apply-immediately를 요구한다. slow-log를 켜는 apply에서만 deployment/prod.json에 true로
+    넣고 다음 PR에서 지운다.
+  EOT
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "import_session_manager_preferences" {
+  description = "계정에 이미 있는 SSM-SessionManagerRunShell 문서를 인수한다. 콘솔에서 Session Manager 기본 설정을 저장한 적이 있으면 true. enable_observability_pipeline과 함께만 쓴다."
+  type        = bool
+  default     = false
+  nullable    = false
 }

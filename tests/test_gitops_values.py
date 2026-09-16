@@ -23,6 +23,16 @@ URL_FILES = ['argocd/platform-bitcomputer.yaml', 'argocd/platform-external-secre
              'argocd/platform-gateway-api-crds.yaml', 'argocd/platform-karpenter-resources.yaml',
              'argocd/root-app.yaml', 'bootstrap/root-app.yaml']
 VALUES = 'envs/prod/values.yaml'
+OTEL_DB_TEXT = """# 클러스터 Collector sql_query 수신기의 접속 대상. 비밀이 아닌 값만 둔다.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-db
+  namespace: observability
+data:
+  # 테라폼 output rds_address
+  OTEL_DB_HOST: "emr-platform-prod-rds.cdmawa6egx1q.ap-northeast-2.rds.amazonaws.com"
+"""
 FIRST = datetime(2026, 9, 13, 1, 2, 3, tzinfo=timezone.utc)
 SECOND = datetime(2026, 9, 14, 4, 5, 6, tzinfo=timezone.utc)
 
@@ -120,6 +130,51 @@ class WriterTests(Base):
         edge = self.plan('edge')
         self.assertEqual(edge.changes, [])
         self.assertIn('nothing to change', edge.summary())
+
+
+class ObservabilityTests(Base):
+    def add_otel_db(self, text=OTEL_DB_TEXT):
+        path = self.gitops / gitops_values.OTEL_DB
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8', newline='')
+
+    def test_a_checkout_without_the_observability_layout_is_left_alone(self):
+        plan = self.plan()
+        self.assertNotIn(gitops_values.OTEL_DB, plan.texts)
+        self.assertFalse((self.gitops / gitops_values.OTEL_DB).exists())
+
+    def test_the_collector_database_host_follows_the_build(self):
+        self.add_otel_db()
+        plan = self.plan()
+        self.assertIn((gitops_values.OTEL_DB, 'data.OTEL_DB_HOST',
+                       'emr-platform-prod-rds.cdmawa6egx1q.ap-northeast-2.rds.amazonaws.com',
+                       'database.example.amazonaws.com'), plan.changes)
+        plan.write()
+        written = self.text(gitops_values.OTEL_DB)
+        self.assertEqual(self.load(gitops_values.OTEL_DB)['data'], {'OTEL_DB_HOST': 'database.example.amazonaws.com'})
+        self.assertIn('# 테라폼 output rds_address', written)
+        self.assertEqual(len(written.split('\n')), len(OTEL_DB_TEXT.split('\n')))
+        self.assertEqual(self.plan().changes, [])
+
+    def test_a_config_map_without_the_host_key_is_refused(self):
+        self.add_otel_db(OTEL_DB_TEXT.replace('  OTEL_DB_HOST:', '  DB_HOST:'))
+        with self.assertRaises(ValueError) as caught:
+            self.plan()
+        self.assertIn('data.OTEL_DB_HOST', str(caught.exception))
+
+    def test_staged_applications_follow_the_repository_url(self):
+        # Collector Application 은 사람이 argocd/ 로 옮길 때까지 staged 에 머문다.
+        # 옮기는 날 URL 이 이미 현재 빌드와 맞아 있어야 root 가 바로 sync 한다.
+        staged = 'argocd/staged/platform-otel-gateway.yaml'
+        (self.gitops / staged).parent.mkdir(parents=True)
+        shutil.copyfile(self.gitops / 'argocd/platform-bitcomputer.yaml', self.gitops / staged)
+        old = gitops_values.REPO_URL.search(self.text(staged)).group(0)
+        new = valid_outputs()['argocd_gitops_repo_url']['value']
+        plan = self.plan()
+        self.assertIn((staged, 'repoURL', old, new), plan.changes)
+        plan.write()
+        self.assertIn(new, self.text(staged))
+        self.assertNotIn(old, self.text(staged))
 
 
 class RefusalTests(Base):

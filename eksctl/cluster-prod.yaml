@@ -167,6 +167,12 @@ managedNodeGroups:
 
 cloudWatch:
   clusterLogging:
-    # prod 는 api·audit 만 켠다. controllerManager·scheduler·authenticator
-    # 까지 전부 켜면 로그량 대비 얻는 정보가 적고 비용만 늘어난다.
-    enableTypes: ["api", "audit"]
+    # prod 는 api·audit·authenticator 만 켠다. authenticator 는 IAM 인증 실패를
+    # 남기는 유일한 로그라 관측 지표(60-observability)가 쓴다. controllerManager·
+    # scheduler 는 로그량 대비 얻는 정보가 적어 끈다.
+    #
+    # 떠 있는 클러스터에는 이 파일이 반영되지 않는다. 바꾼 뒤 한 번
+    # `eksctl utils update-cluster-logging --config-file build/handoff/cluster-prod.yaml --approve`
+    # 로 적용한다. /aws/eks/<cluster>/cluster 보관 일수(기본 무기한)도 함께 30일이 된다.
+    enableTypes: ["api", "audit", "authenticator"]
+    logRetentionInDays: 30

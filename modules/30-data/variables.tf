@@ -431,3 +431,38 @@ variable "efs_throughput_mode" {
     error_message = "efs_throughput_mode must be elastic or bursting."
   }
 }
+
+variable "enable_cloudtrail" {
+  description = "관리 이벤트 trail을 만들어 로그 버킷(cloudtrail/ 접두사)과 CloudWatch Logs로 보낸다."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "cloudtrail_log_retention_days" {
+  description = "CloudTrail CloudWatch 로그 그룹 보관 일수. S3 사본은 로그 버킷 수명주기를 따른다."
+  type        = number
+  default     = 30
+  nullable    = false
+}
+
+variable "enable_redis_slow_log" {
+  description = "Redis slow-log를 CloudWatch Logs로 보낸다. 운영 중인 replication group을 제자리 수정한다."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "redis_log_retention_days" {
+  description = "Redis slow-log CloudWatch 보관 일수."
+  type        = number
+  default     = 30
+  nullable    = false
+}
+
+variable "redis_apply_immediately" {
+  description = "Redis 변경을 정비 창을 기다리지 않고 즉시 적용한다. 로그 전달을 켜는 apply에서만 true."
+  type        = bool
+  default     = false
+  nullable    = false
+}
