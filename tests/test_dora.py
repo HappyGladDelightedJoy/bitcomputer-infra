@@ -15,10 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 GITOPS = 'a1b2c3d4e5' * 4          # a plausible 40-hex gitops commit
 OTHER = 'f9e8d7c6b5' * 4
 COMMIT = '9249391'
+STALE = 'ffffff1'                  # a tag a partial build left behind; sorts after COMMIT so order alone cannot pick it
 REGISTRY = '987622176301.dkr.ecr.ap-northeast-2.amazonaws.com'
 FINISHED = '2026-09-09T07:00:00Z'
 WRITTEN = '2026-09-09T05:00:00Z'   # the pull request's first commit, two hours earlier
 SQUASHED = '2026-09-09T06:58:00Z'  # what the squash commit itself claims
+NEWER_COMMITTED = '2026-09-09T06:00:00Z'  # committer date for sha-COMMIT
+OLDER_COMMITTED = '2026-09-08T06:00:00Z'  # committer date for sha-STALE
 LEAD = 7200
 EPOCH = int(datetime(2026, 9, 9, 7, 0, tzinfo=timezone.utc).timestamp())
 IMAGES = [f'{REGISTRY}/emr/spring-boot:sha-{COMMIT}',
@@ -83,12 +86,16 @@ class FakeAws:
 class FakeHttp:
     """Stands in for GitHub and Datadog. Answers 200/202 unless told otherwise."""
 
-    def __init__(self, journal, written=WRITTEN, squashed=SQUASHED, pulls=None, answers=None):
+    def __init__(self, journal, written=WRITTEN, squashed=SQUASHED, pulls=None, answers=None, commits=None):
         self.journal = journal
         self.written = written
         self.squashed = squashed
         self.pulls = [{'number': 7, 'merged_at': '2026-09-09T06:58:00Z'}] if pulls is None else pulls
         self.answers = dict(answers or {})
+        # sha -> committer date, for the newest() lookup on a bare commit sha.
+        # Keyed separately from `answers` because that matches by substring and
+        # a sha is also a substring of its own .../pulls URL.
+        self.commits = dict(commits or {})
 
     def __call__(self, method, url, headers, body=None):
         self.journal.append(('http', method, url, body, headers))
@@ -100,7 +107,10 @@ class FakeHttp:
         if '/pulls/' in url and url.endswith('/commits?per_page=100'):
             return 200, json.dumps([{'commit': {'author': {'date': self.written}}},
                                     {'commit': {'author': {'date': '2026-09-09T05:30:00Z'}}}])
-        if '/commits/' in url:
+        if '/commits/' in url and not url.endswith('/pulls'):
+            sha = url.rsplit('/', 1)[-1]
+            if sha in self.commits:
+                return 200, json.dumps({'commit': {'committer': {'date': self.commits[sha]}}})
             return 200, json.dumps({'commit': {'author': {'date': self.squashed}}})
         return 202, '{}'
 
@@ -189,12 +199,13 @@ class ReadingTests(Base):
     def test_mirrored_images_without_an_app_tag_are_ignored(self):
         self.assertEqual(self.read()['commit'], COMMIT)
 
-    def test_two_different_app_tags_are_refused(self):
-        # A half-finished rollout must not be reported as one deployment.
+    def test_several_app_tags_are_kept_not_refused(self):
+        # A partial build leaves more than one tag behind; that is not a
+        # half-finished rollout, so reading() must not refuse it.
         images = [f'{REGISTRY}/emr/spring-boot:sha-{COMMIT}', f'{REGISTRY}/emr/web:sha-0000001']
-        with self.assertRaises(dora.DoraError) as caught:
-            self.read(images=images)
-        self.assertIn('image tag', str(caught.exception))
+        reading = self.read(images=images)
+        self.assertEqual(reading['tags'], sorted([COMMIT, '0000001']))
+        self.assertIsNone(reading['commit'])
 
     def test_a_namespace_with_no_app_image_is_refused(self):
         with self.assertRaises(dora.DoraError):
@@ -218,6 +229,62 @@ class ReadingTests(Base):
         marker = script[script.index(f'echo {dora.READY}') + 1]
         self.assertIn('kubectl -n argocd get application bitcomputer -o name', marker)
         self.assertTrue(marker.endswith(f'|| echo {dora.ABSENT}'), marker)
+
+
+class MixedTagTests(Base):
+    """A partial build leaves more than one image tag behind; newest() picks
+    which of them is this deployment."""
+
+    def test_the_newest_tag_by_committer_date_is_chosen(self):
+        http = FakeHttp(self.harness.journal, commits={COMMIT: NEWER_COMMITTED, STALE: OLDER_COMMITTED})
+        collector = self.harness.collector(http=http)
+        self.assertEqual(collector.newest([COMMIT, STALE]), COMMIT)
+
+    def test_a_tie_in_committer_date_is_refused(self):
+        http = FakeHttp(self.harness.journal, commits={COMMIT: NEWER_COMMITTED, STALE: NEWER_COMMITTED})
+        collector = self.harness.collector(http=http)
+        with self.assertRaises(dora.DoraError) as caught:
+            collector.newest([COMMIT, STALE])
+        self.assertIn('share a committer date', str(caught.exception))
+
+    def test_a_broken_commit_lookup_is_refused(self):
+        http = FakeHttp(self.harness.journal, answers={'/commits/': (404, '{}')})
+        collector = self.harness.collector(http=http)
+        with self.assertRaises(dora.DoraError) as caught:
+            collector.newest([COMMIT, STALE])
+        self.assertIn('GitHub answered 404', str(caught.exception))
+
+    def test_a_commit_body_without_a_committer_date_is_refused(self):
+        http = FakeHttp(self.harness.journal, answers={'/commits/': (200, '{}')})
+        collector = self.harness.collector(http=http)
+        with self.assertRaises(dora.DoraError) as caught:
+            collector.newest([COMMIT, STALE])
+        self.assertIn('unexpected commit body', str(caught.exception))
+
+    def test_an_already_published_revision_does_not_call_github_for_newest(self):
+        # The cursor already carries this revision, so run() returns before it
+        # would ever need to decide which of several tags is the newest.
+        images = [f'{REGISTRY}/emr/spring-boot:sha-{COMMIT}', f'{REGISTRY}/emr/web:sha-{STALE}']
+        aws = FakeAws(self.harness.journal, output=bastion_output(images=images),
+                      cursor={'revision': GITOPS, 'commit': COMMIT})
+        http = FakeHttp(self.harness.journal, commits={COMMIT: NEWER_COMMITTED, STALE: OLDER_COMMITTED})
+        collector = self.harness.collector(aws=aws, http=http)
+        self.assertEqual(collector.run(), 0)
+        self.assertIn('already published', collector.out.getvalue())
+        self.assertEqual(http.gets(), [])
+
+    def test_the_published_event_uses_the_newest_tag(self):
+        images = [f'{REGISTRY}/emr/spring-boot:sha-{COMMIT}', f'{REGISTRY}/emr/web:sha-{STALE}']
+        aws = FakeAws(self.harness.journal, output=bastion_output(images=images))
+        http = FakeHttp(self.harness.journal, commits={COMMIT: NEWER_COMMITTED, STALE: OLDER_COMMITTED})
+        collector = self.harness.collector(aws=aws, http=http)
+        self.assertEqual(collector.run(), 0)
+        event = http.posts('/api/v1/events')[0][3]
+        self.assertEqual(event['title'], f'deploy prod sha-{COMMIT}')
+        self.assertIn(f'sha:{COMMIT}', event['tags'])
+        self.assertNotIn(f'sha:{STALE}', event['tags'])
+        stored = json.loads(aws.calls('ssm', 'put-parameter')[0][-1])
+        self.assertEqual(stored['commit'], COMMIT)
 
 
 class TornDownTests(Base):
