@@ -3,12 +3,20 @@
 locals {
   log_metric_namespace = "EMR/Logs"
 
+  # Datadog 통합 역할(10-datadog-integration.tf)의 세션 이름. 이 역할의 크롤러가
+  # 매분 정찰성 AccessDenied(ecs:ListClusters 등 일부러 안 준 권한)를 내는데, 그게
+  # cloudtrail-access-denied 경보를 계속 울려 다른 주체의 거부 급증을 가린다.
+  datadog_integration_role_name = "${var.name_prefix}-datadog-integration"
+
   # 파운데이션 로그 그룹. 이름이 들어온 것만 만든다.
   foundation_log_metric_filters = {
     cloudtrail-access-denied = {
       log_group = var.log_group_names.cloudtrail
       metric    = "CloudTrailAccessDenied"
-      pattern   = "{ $.errorCode = \"*AccessDenied*\" }"
+      # Datadog 통합 역할의 세션만 뺀다. sessionContext.sessionIssuer.userName 이 그
+      # 역할 이름과 같으면 제외. 이 필드가 없는 이벤트(루트·IAM 사용자)는 그대로 센다 -
+      # NOT EXISTS 가 없으면 필드 부재 이벤트도 != 조건에서 함께 빠져 새는 구멍이 된다.
+      pattern = "{ ($.errorCode = \"*AccessDenied*\") && (($.userIdentity.sessionContext.sessionIssuer.userName NOT EXISTS) || ($.userIdentity.sessionContext.sessionIssuer.userName != \"${local.datadog_integration_role_name}\")) }"
     }
     cloudtrail-network-security-change = {
       log_group = var.log_group_names.cloudtrail
