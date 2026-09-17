@@ -52,6 +52,32 @@ class TerraformRolePermissionTests(unittest.TestCase):
         # and Flow Logs are not granted anywhere else; removing this breaks them all.
         self.assertIn('policy_arn = "arn:aws:iam::aws:policy/PowerUserAccess"', self.permissions)
 
+    def test_edge_roles_have_separate_exact_prod_role_and_service_grants(self):
+        edge = (ROOT / 'modules/60-observability/27-sanitized-edge-logs.tf').read_text(encoding='utf-8')
+        expected = (
+            ('PassEdgeSanitizerRoleToLambda', 'edge-log-sanitizer', 'lambda.amazonaws.com'),
+            ('PassWafSubscriptionRoleToLogs', 'waf-sanitized-log-subscription', 'logs.amazonaws.com'),
+        )
+        for sid, suffix, service in expected:
+            with self.subTest(sid=sid):
+                match = re.search(r'sid\s*=\s*"' + sid + r'"(.*?)\n  \}\n', self.permissions, re.S)
+                self.assertIsNotNone(match, 'New role must be passable through the normal CI deployment role')
+                block = match.group(1)
+                self.assertRegex(block, r'actions\s*=\s*\["iam:PassRole"\]')
+                resources = re.search(r'resources\s*=\s*\[(.*?)\]', block, re.S).group(1)
+                self.assertEqual(re.findall(r'"([^"]+)"', resources), [
+                    'arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.project_name}-prod-' + suffix
+                ])
+                self.assertEqual(set(re.findall(r'"([a-z0-9.-]+\.amazonaws\.com)"', block)), {service})
+                self.assertIn('variable = "iam:PassedToService"', block)
+                self.assertIn('test     = "StringEquals"', block)
+                self.assertIn('"${var.name_prefix}-' + suffix + '"', edge)
+
+    def test_edge_services_do_not_expand_project_wide_passrole(self):
+        block = re.search(r'sid\s*=\s*"PassProjectRolesToApprovedServices"(.*?)\n  \}\n', self.permissions, re.S).group(1)
+        services = set(re.findall(r'"([a-z0-9.-]+\.amazonaws\.com)"', block))
+        self.assertTrue(services.isdisjoint({'lambda.amazonaws.com', 'logs.amazonaws.com'}))
+
 
 if __name__ == '__main__':
     unittest.main()

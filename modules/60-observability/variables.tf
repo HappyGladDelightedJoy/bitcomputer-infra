@@ -9,6 +9,34 @@ variable "name_prefix" {
   }
 }
 
+variable "enable_sanitized_edge_logs" {
+  description = "Explicit opt-in only: send allowlisted CloudFront/WAF summaries to Datadog; raw logs remain in AWS."
+  type        = bool
+  default     = false
+  nullable    = false
+  validation {
+    condition = !var.enable_sanitized_edge_logs || (
+      var.enable_observability_pipeline &&
+      var.edge_cloudfront_delivery_source_name != null &&
+      var.edge_waf_log_group_name != null &&
+      try(trimspace(var.common_tags["Environment"]) != "", false)
+    )
+    error_message = "Sanitized edge forwarding requires observability, the existing CloudFront delivery source and WAF log group, and a nonempty common_tags.Environment."
+  }
+}
+
+variable "edge_cloudfront_delivery_source_name" {
+  description = "Existing 40-platform CloudFront v2 source name. No replacement source is created."
+  type        = string
+  default     = null
+}
+
+variable "edge_waf_log_group_name" {
+  description = "Existing 20-security WAF log group in us-east-1; its raw storage/redaction settings are preserved."
+  type        = string
+  default     = null
+}
+
 variable "common_tags" {
   description = "Root Module에서 전달하는 공통 AWS 태그"
   type        = map(string)
