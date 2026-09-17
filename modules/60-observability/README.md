@@ -77,6 +77,10 @@ aws logs test-metric-filter --filter-pattern '"access denied"' \
   --log-event-messages '<authenticator 로그 한 줄>'
 ```
 
+cloudtrail-access-denied 는 Datadog 통합 역할(10-datadog-integration.tf)의 세션이 낸
+AccessDenied 를 뺀다. 그 역할이 일부러 안 준 권한을 매분 정찰하며 내는 거부라 경보를
+계속 울리기 때문이다.
+
 ## 파일 구성
 
 ```text

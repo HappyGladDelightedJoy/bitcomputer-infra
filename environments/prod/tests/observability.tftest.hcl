@@ -151,6 +151,16 @@ run "every_filter_pattern_fits_the_api_limit" {
     )
     error_message = "All twelve filters must fit the 1024 character pattern limit and use distinct metric names."
   }
+  # Datadog 통합 역할의 정찰성 AccessDenied 는 세지 않되, sessionIssuer 가 없는
+  # 루트·IAM 사용자 이벤트는 계속 세야 한다(NOT EXISTS 가 빠지면 함께 빠진다).
+  assert {
+    condition = (
+      strcontains(aws_cloudwatch_log_metric_filter.this["cloudtrail-access-denied"].pattern, "$.errorCode = \"*AccessDenied*\"") &&
+      strcontains(aws_cloudwatch_log_metric_filter.this["cloudtrail-access-denied"].pattern, "sessionIssuer.userName NOT EXISTS") &&
+      strcontains(aws_cloudwatch_log_metric_filter.this["cloudtrail-access-denied"].pattern, "sessionIssuer.userName != \"emr-test-datadog-integration\"")
+    )
+    error_message = "cloudtrail-access-denied must exclude only the Datadog integration role's sessions and keep counting events without a session issuer."
+  }
 }
 
 run "cluster_filters_require_the_pipeline" {
