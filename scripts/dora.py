@@ -9,7 +9,7 @@ A deployment here is one completed Argo CD sync of the ``bitcomputer``
 Application: ``operationState.phase`` Succeeded, the Application Synced and
 Healthy, and ``syncResult`` naming the gitops commit that was applied.
 
-Three things about that reading are easy to get wrong and are the reason this
+Four things about that reading are easy to get wrong and are the reason this
 file is longer than it looks like it should be.
 
 * ``status.sync.revision(s)`` is the revision the last *comparison* ran against
@@ -26,6 +26,12 @@ file is longer than it looks like it should be.
 * ``commit.author.date`` on a squash merge is the merge time, not when the work
   was written. Lead time starts at the first commit of the pull request that
   carried the change, and falls back to the commit itself for a direct push.
+* CI only builds the services a change touched and the promotion PR only bumps
+  that one image, so the ``bitcomputer`` namespace can hold more than one image
+  tag between builds that touch every service. That is not a half-finished
+  rollout - every tag present already belongs to a deployment that happened -
+  so a mixed set of tags is not refused; the newest one by committer date is
+  the one this sync actually rolled out.
 
 Idempotency is a cursor in SSM Parameter Store, not the Datadog
 ``aggregation_key``: that key groups events for correlation, it does not drop a
@@ -306,9 +312,13 @@ class Dora:
 
         applied = single('applied', 'applied')
         compared = single('compared', 'compared')
+        # CI only builds the services a change touched and the promotion PR only
+        # bumps that one image, so the namespace can carry more than one tag
+        # between builds that touch every service. That is not a half-finished
+        # rollout - every tag present belongs to a deployment that already
+        # happened - so it is not refused here; run() picks the newest one.
         tags = sorted({match.group(1) for image in images for match in [IMAGE_TAG.search(image)] if match})
-        require(len(tags) == 1,
-                f'Expected one image tag across {self.namespace} deployments, found {len(tags)}')
+        require(tags, f'Expected at least one image tag across {self.namespace} deployments, found 0')
 
         def word(key):
             values = fields.get(key, [])
@@ -317,7 +327,8 @@ class Dora:
         return {
             'revision': applied,
             'compared': compared,
-            'commit': tags[0],
+            'tags': tags,
+            'commit': tags[0] if len(tags) == 1 else None,
             'phase': word('phase'),
             'sync': word('sync'),
             'health': word('health'),
@@ -384,6 +395,32 @@ class Dora:
             raise DoraError('GitHub returned an unexpected commit body') from None
         return moment(date, 'commit author date'), 'the commit itself'
 
+    def newest(self, tags):
+        """Which of several image tags left in the namespace is this deployment.
+
+        A partial build only bumps the services it changed, so the older tags
+        left behind were already counted by the deployments that put them there;
+        the newest one - by committer date, since that is what moves when a
+        commit lands rather than when it was authored - is the one this sync
+        actually rolled out.
+        """
+        dated = []
+        for tag in tags:
+            commit = self.github(f'/repos/{self.repository}/commits/{tag}')
+            try:
+                date = commit['commit']['committer']['date']
+            except (KeyError, TypeError):
+                raise DoraError(f'GitHub returned an unexpected commit body for sha-{tag}') from None
+            dated.append((moment(date, f'committer date for sha-{tag}'), tag))
+        latest = max(when for when, _ in dated)
+        winners = sorted(tag for when, tag in dated if when == latest)
+        require(len(winners) == 1,
+                f'{len(tags)} image tags in {self.namespace} deployments; the newest '
+                f'{len(winners)} share a committer date, cannot tell which one is this deployment')
+        self.say(f'{len(tags)} image tags in deployments; sha-{winners[0]} is the newest '
+                 'and counts as this deployment')
+        return winners[0]
+
     # --- publication ------------------------------------------------------
     def datadog(self, path, body):
         site = self.environ.get('DD_SITE') or 'datadoghq.com'
@@ -439,8 +476,11 @@ class Dora:
         if isinstance(reading, str):
             self.say(f'Application {self.application} {reading}; nothing to observe')
             return 0
+        # 태그가 여럿이면 어느 것이 이 배포인지는 커서 비교 뒤 newest() 가 정한다.
+        images = (f'image sha-{reading["commit"]}' if reading['commit']
+                  else 'image tags ' + ', '.join(f'sha-{tag}' for tag in reading['tags']))
         self.say(f'observed {self.application} applied {reading["revision"][:12]} '
-                 f'image sha-{reading["commit"]} {reading["phase"]}/{reading["sync"]}/{reading["health"]}')
+                 f'{images} {reading["phase"]}/{reading["sync"]}/{reading["health"]}')
 
         if (reading['sync'], reading['health']) != ('Synced', 'Healthy'):
             # Not a deployment yet. A failed sync belongs to change failure rate,
@@ -459,6 +499,9 @@ class Dora:
         if previous.get('revision') == reading['revision']:
             self.say('already published; the cursor is current')
             return 0
+
+        if reading['commit'] is None:
+            reading['commit'] = self.newest(reading['tags'])
 
         finished = moment(reading['finished_at'], 'operationState.finishedAt')
         written, source = self.authored(reading['commit'])
