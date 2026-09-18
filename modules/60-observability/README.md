@@ -14,7 +14,7 @@ Log metric filter   EMR/Logs 네임스페이스, 차원 없음. 파운데이션 
 Query definition    RDS error · MQ · VPC Flow REJECT · CloudTrail AccessDenied · EKS audit 403
 Secrets Manager     값 없는 틀. datadog · observability-db · 리전별 datadog-firehose
 SNS · 경보          리전별 토픽, Firehose 전달 성공·신선도, CloudTrail AccessDenied, EKS audit 403
-IAM                 Firehose 역할 · Metric Stream 역할 · Datadog 통합 역할(External ID 가 있을 때)
+IAM                 Firehose 역할 · Metric Stream 역할 · Datadog 통합 역할(External ID 가 있을 때, 읽기 전용 정책 + primary 경보 토픽에만 sns:Publish 하는 별도 정책)
 ```
 
 ## 적용 조건
@@ -88,6 +88,7 @@ AccessDenied 를 뺀다. 그 역할이 일부러 안 준 권한을 매분 정찰
 ```text
 00-data.tf                  계정·리전 조회와 리전별 전달 묶음
 10-datadog-integration.tf   Datadog AP1 통합 역할(읽기 전용)
+12-datadog-notify.tf        Datadog 모니터가 경보 SNS 토픽에 발행하는 권한(쓰기 전용, primary 토픽만)
 20-log-metric-filters.tf    EMR/Logs 메트릭 필터
 25-metric-streams.tf        Metric Stream · Firehose · 두 IAM 역할 · 전달 오류 로그
 27-sanitized-edge-logs.tf   선택적 CF/WAF 요약 로그 전달 · Lambda 허용 필드 변환
