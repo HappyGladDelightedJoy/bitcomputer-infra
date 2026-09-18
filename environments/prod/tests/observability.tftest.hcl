@@ -29,6 +29,7 @@ run "flags_off_create_and_read_nothing" {
       length(aws_secretsmanager_secret.datadog) == 0 &&
       length(aws_sns_topic.alarms) == 0 &&
       length(aws_iam_role.datadog_integration) == 0 &&
+      length(aws_iam_role_policy.datadog_notify) == 0 &&
       length(data.aws_caller_identity.current) == 0 &&
       length(data.aws_cloudwatch_log_group.eks_cluster) == 0 &&
       output.alarm_topic_arn == null && output.metric_stream_names == null
@@ -100,6 +101,29 @@ run "datadog_role_trusts_only_ap1_with_the_external_id" {
       !strcontains(aws_iam_role_policy.datadog_integration[0].policy, "s3:GetObject")
     )
     error_message = "Only Datadog AP1 with the issued External ID may assume a read-only role."
+  }
+}
+
+run "datadog_can_publish_only_to_the_primary_alarm_topic" {
+  command = plan
+  module { source = "../../modules/60-observability" }
+  variables {
+    enable_observability_pipeline = true
+    datadog_external_id           = "0123456789abcdef0123456789abcdef"
+  }
+  # SNS 토픽 ARN 은 provider 계산 값이라 override 없이는 plan 시점에 알 수 없다.
+  override_resource {
+    target          = aws_sns_topic.alarms["primary"]
+    override_during = plan
+    values          = { arn = "arn:aws:sns:ap-northeast-2:123456789012:emr-test-observability-alarms" }
+  }
+  assert {
+    condition = (
+      length(aws_iam_role_policy.datadog_notify) == 1 &&
+      [for s in jsondecode(aws_iam_role_policy.datadog_notify[0].policy).Statement : s.Resource if s.Sid == "PublishAlarms"][0] == aws_sns_topic.alarms["primary"].arn &&
+      [for s in jsondecode(aws_iam_role_policy.datadog_notify[0].policy).Statement : s.Action if s.Sid == "ListTopics"][0] == ["sns:ListTopics"]
+    )
+    error_message = "Datadog must publish only to the primary observability alarm topic."
   }
 }
 
