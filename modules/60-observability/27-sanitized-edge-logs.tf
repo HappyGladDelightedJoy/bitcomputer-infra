@@ -159,14 +159,8 @@ resource "aws_kinesis_firehose_delivery_stream" "edge_logs" {
           parameter_name  = "BufferSizeInMBs"
           parameter_value = "0.2"
         }
-        parameters {
-          parameter_name  = "BufferIntervalInSeconds"
-          parameter_value = "60"
-        }
-        parameters {
-          parameter_name  = "NumberOfRetries"
-          parameter_value = "3"
-        }
+        # AWS defaults: 60-second Lambda buffer and 3 retries. The provider
+        # omits these defaults during refresh; declaring them causes perpetual diffs.
       }
     }
     request_configuration {
@@ -245,7 +239,10 @@ resource "aws_iam_role" "waf_logs_subscription" {
       Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "logs.amazonaws.com" }
       Condition = {
         StringEquals = { "aws:SourceAccount" = local.account_id }
-        ArnLike      = { "aws:SourceArn" = "arn:${local.partition}:logs:us-east-1:${local.account_id}:log-group:${var.edge_waf_log_group_name}:*" }
+        ArnLike = { "aws:SourceArn" = [
+          "arn:${local.partition}:logs:us-east-1:${local.account_id}:log-group:${var.edge_waf_log_group_name}",
+          "arn:${local.partition}:logs:us-east-1:${local.account_id}:log-group:${var.edge_waf_log_group_name}:*"
+        ] }
       }
     }]
   })

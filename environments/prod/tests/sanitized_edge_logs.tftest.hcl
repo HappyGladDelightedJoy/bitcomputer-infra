@@ -11,6 +11,7 @@ variables {
   secret_path_prefix            = "emr-test/prod"
   logs_bucket_arn               = "arn:aws:s3:::emr-test-logs-123456789012"
   enable_observability_pipeline = true
+  enable_sanitized_edge_logs    = false
 }
 
 run "no_forwarding_without_explicit_opt_in" {
@@ -34,6 +35,17 @@ run "only_sanitized_summaries_use_the_separate_ap1_logs_intake" {
     enable_sanitized_edge_logs           = true
     edge_cloudfront_delivery_source_name = "emr-test-cloudfront"
     edge_waf_log_group_name              = "aws-waf-logs-emr-test"
+  }
+  assert {
+    condition = (
+      jsondecode(aws_iam_role.waf_logs_subscription[0].assume_role_policy).Statement[0].Principal.Service == "logs.amazonaws.com" &&
+      jsondecode(aws_iam_role.waf_logs_subscription[0].assume_role_policy).Statement[0].Condition.StringEquals["aws:SourceAccount"] == "123456789012" &&
+      toset(jsondecode(aws_iam_role.waf_logs_subscription[0].assume_role_policy).Statement[0].Condition.ArnLike["aws:SourceArn"]) == toset([
+        "arn:aws:logs:us-east-1:123456789012:log-group:aws-waf-logs-emr-test",
+        "arn:aws:logs:us-east-1:123456789012:log-group:aws-waf-logs-emr-test:*"
+      ])
+    )
+    error_message = "Only CloudWatch Logs in the same account and the two ARN forms of the selected WAF log group may assume the delivery role."
   }
   assert {
     condition = alltrue([
