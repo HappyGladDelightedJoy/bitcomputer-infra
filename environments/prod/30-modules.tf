@@ -258,6 +258,11 @@ module "observability" {
   enable_cluster_log_filters    = var.enable_observability_pipeline && var.enable_karpenter
   datadog_external_id           = var.datadog_external_id
 
+  # Disabled by default. Original AWS logs are preserved; Lambda emits an allowlist only.
+  enable_sanitized_edge_logs           = var.enable_sanitized_edge_logs
+  edge_cloudfront_delivery_source_name = module.platform.cloudfront_log_delivery_source_name
+  edge_waf_log_group_name              = module.security.waf_log_group_name
+
   logs_bucket_arn = module.data.logs_bucket_arn
 
   log_group_names = {

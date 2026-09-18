@@ -4,6 +4,17 @@ variable "project_name" {
   default     = "emr-platform"
 }
 
+variable "enable_sanitized_edge_logs" {
+  description = "Opt-in only after reviewing the allowlist: send sanitized CloudFront/WAF summaries to Datadog AP1. Raw logs stay in AWS."
+  type        = bool
+  default     = false
+  nullable    = false
+  validation {
+    condition     = !var.enable_sanitized_edge_logs || (var.enable_observability_pipeline && var.enable_cloudfront)
+    error_message = "Sanitized edge logs require the observability pipeline and edge stage."
+  }
+}
+
 variable "environment" {
   description = "prod | dev. VPC 부터 분리된다."
   type        = string

@@ -189,6 +189,34 @@ data "aws_iam_policy_document" "github_actions_project_iam" {
     }
   }
 
+  # 선택적 prod edge 로그: 프로젝트의 다른 역할을 Lambda/Logs에 전달할 수는 없다.
+  # 모듈의 두 역할 이름과 일치시킨다. 서비스별로 분리해 서로의 역할도 전달하지 못한다.
+  statement {
+    sid       = "PassEdgeSanitizerRoleToLambda"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.project_name}-prod-edge-log-sanitizer"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["lambda.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid       = "PassWafSubscriptionRoleToLogs"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.project_name}-prod-waf-sanitized-log-subscription"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["logs.amazonaws.com"]
+    }
+  }
+
   # eksctl `iam.withOIDC: true` 가 클러스터의 OIDC 공급자를 만든다. 계정당
   # 공급자 URL 은 클러스터마다 다르므로 Resource 를 이름으로 좁히지 못한다.
   statement {

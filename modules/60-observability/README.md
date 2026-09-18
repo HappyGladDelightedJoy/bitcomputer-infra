@@ -1,7 +1,8 @@
 # 60-observability
 
 AWS 지표와 로그 필터 숫자를 Datadog AP1 으로 보내는 AWS 쪽 부품을 만든다.
-로그 원문은 CloudWatch Logs 에 두고 Datadog 으로 보내지 않는다. Datadog 콘솔 설정
+로그 원문은 기존 AWS 저장소에 두고 Datadog 으로 보내지 않는다. 별도 opt-in으로
+CloudFront/WAF의 허용 필드 요약만 추가 전달할 수 있다. Datadog 콘솔 설정
 (AWS 통합 등록, 대시보드, 모니터)은 이 모듈이 하지 않는다.
 
 ## 만드는 것
@@ -22,6 +23,7 @@ IAM                 Firehose 역할 · Metric Stream 역할 · Datadog 통합 �
 |---|---|---|
 | enable_observability_pipeline | false | Datadog API 키를 넣을 준비가 됐을 때 |
 | enable_cluster_log_filters | false | 루트가 `enable_observability_pipeline && enable_karpenter` 로 넘긴다 |
+| enable_sanitized_edge_logs | false | edge 단계에서 기존 CF/WAF 소스·키·허용 필드·비용을 검토한 뒤 별도 활성화 |
 | datadog_external_id | "" | Datadog AWS 통합 페이지에서 External ID 를 받은 뒤 |
 
 EKS 컨트롤 플레인 로그 그룹 `/aws/eks/<cluster>/cluster` 는 eksctl 이 만든다. 그 그룹에
@@ -88,6 +90,8 @@ AccessDenied 를 뺀다. 그 역할이 일부러 안 준 권한을 매분 정찰
 10-datadog-integration.tf   Datadog AP1 통합 역할(읽기 전용)
 20-log-metric-filters.tf    EMR/Logs 메트릭 필터
 25-metric-streams.tf        Metric Stream · Firehose · 두 IAM 역할 · 전달 오류 로그
+27-sanitized-edge-logs.tf   선택적 CF/WAF 요약 로그 전달 · Lambda 허용 필드 변환
+assets/edge_log_sanitizer.* 검토할 Lambda 소스와 결정적으로 생성한 배포 ZIP
 30-log-queries.tf           Logs Insights 저장 쿼리
 40-secrets.tf               값 없는 시크릿 틀
 50-delivery-alarms.tf       SNS 토픽과 경보
@@ -120,3 +124,16 @@ log_metric_names
 시크릿은 삭제하면 복구 대기(30일)에 들어가 같은 이름으로 다시 만들 수 없다. 재구축 전에
 `aws secretsmanager restore-secret` 후 `terraform import` 하거나, 대기 중인 시크릿을
 운영자가 정리한다.
+
+## 선택적 CloudFront/WAF 요약 로그
+
+`enable_sanitized_edge_logs`는 기본 false이며 기존 metrics Firehose 두 개와 분리된다.
+켜면 us-east-1에 로그용 Firehose 두 개와 필수 Lambda 변환을 만들고 AP1 로그 intake로
+요약만 전송한다. CF의 기존 S3 delivery, WAF의 기존 CloudWatch 보관·redaction,
+네트워크 경로, 기존 시크릿 값은 바꾸지 않는다. 변환 실패 백업에는 원문이 들어갈 수 있으므로
+`firehose/datadog-sanitized-edge/`를 원문 Forwarder에 연결하면 안 된다.
+
+[허용 필드·검증·활성화·철거 절차](../../docs/sanitized-edge-logs.md)를 따른다.
+prod 활성화 전에 운영자가 `00-bootstrap`의 두 역할 전용 PassRole 권한을 먼저 적용한다.
+로그 `env`는 `common_tags.Environment`에서 명시적으로 전달한다(prod는 `env:prod`).
+merge는 수집 활성화가 아니며, 로컬 mock 테스트는 실제 AWS 전달·Datadog 수신을 증명하지 않는다.
