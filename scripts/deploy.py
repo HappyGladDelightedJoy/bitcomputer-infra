@@ -329,6 +329,13 @@ class Deployment:
         # 저장된 plan 이 계약과 다르다는 오탐이 난다.
         merged = {**self.config, **variables}
         merged['eks_cluster_name'] = merged.pop('cluster_name')
+        # enable_sanitized_edge_logs 는 사람이 검토한 뒤 켜는 옵트인이라 계약(stage_variables)이
+        # 아니라 deployment/<env>.json 이 값을 들고 있다. CloudFront 없는 단계로 내려가면
+        # (철거로 delivery 이하로 내리거나 foundation 부터 올라가는 도중) variables.tf 의
+        # 유효성 검사(enable_observability_pipeline && enable_cloudfront)에 걸리므로 여기서 함께 끈다.
+        # plan 을 만들 때와 저장된 plan 을 검사할 때가 같은 함수를 쓰므로 CI 와 로컬이 갈리지 않는다.
+        if not merged.get('enable_cloudfront'):
+            merged['enable_sanitized_edge_logs'] = False
         return merged
 
     def inspect_plan(self, path, variables):
