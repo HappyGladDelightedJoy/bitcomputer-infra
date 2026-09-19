@@ -1,7 +1,7 @@
 # Datadog AP1 PrivateLink 교차 리전 Interface Endpoint
 #
 # Datadog AP1 은 Endpoint 서비스를 ap-northeast-1 에만 둔다. service_region 으로 도쿄 서비스에
-# 붙고, Private DNS 로 *.ap1.datadoghq.com 이 이 VPC 안의 Endpoint 사설 IP 로 풀린다.
+# 붙고, 아래에 지정한 수신 호스트만 Private DNS 로 이 VPC 의 Endpoint 사설 IP 로 풀린다.
 # 교차 리전 Endpoint 는 CloudWatch 지표(PacketsDropped 등)를 내지 않는다.
 
 # 교차 리전 PrivateLink 는 apne2-az2·apne2-az4 에서 지원하지 않는다.
@@ -27,6 +27,9 @@ locals {
     }
     logs = {
       service_name = "com.amazonaws.vpce.ap-northeast-1.vpce-svc-08799aabff1cfd8a3" # http-intake.logs.ap1.datadoghq.com
+    }
+    orchestrator = {
+      service_name = "com.amazonaws.vpce.ap-northeast-1.vpce-svc-03ffd8d552f0d957d" # orchestrator.ap1.datadoghq.com
     }
   }
 

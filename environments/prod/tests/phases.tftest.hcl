@@ -115,7 +115,7 @@ run "prod_selects_datadog_subnets_by_zone_id_before_they_exist" {
   }
   assert {
     condition = (
-      length(module.vpc_endpoints.datadog_privatelink_endpoint_ids) == 3 &&
+      length(module.vpc_endpoints.datadog_privatelink_endpoint_ids) == 4 &&
       length(module.vpc_endpoints.datadog_privatelink_subnet_ids) == 2
     )
     error_message = "Prod must pass its AZ names so Datadog endpoints plan in apne2-az1/az3 subnets on a fresh VPC."

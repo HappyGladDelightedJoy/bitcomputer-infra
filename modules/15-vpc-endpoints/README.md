@@ -24,10 +24,13 @@ GitHub·일반 인터넷 registry 접근 경로는 제공하지 않는다. 이�
 | api | `com.amazonaws.vpce.ap-northeast-1.vpce-svc-008cd79a7a09e0a1e` | api.ap1.datadoghq.com |
 | traces | `com.amazonaws.vpce.ap-northeast-1.vpce-svc-0a5d94b2e8f6e70fc` | trace.agent.ap1.datadoghq.com |
 | logs | `com.amazonaws.vpce.ap-northeast-1.vpce-svc-08799aabff1cfd8a3` | http-intake.logs.ap1.datadoghq.com |
+| orchestrator | `com.amazonaws.vpce.ap-northeast-1.vpce-svc-03ffd8d552f0d957d` | orchestrator.ap1.datadoghq.com |
 
-- OTel datadog exporter가 `site: ap1.datadoghq.com`에서 쓰는 세 호스트만 둔다. 지표도 api 호스트로 간다. metrics.agent·agent-http-intake 같은 Agent 전용 호스트는 이 VPC에서 풀리지 않는다.
-- 교차 리전 PrivateLink는 AZ ID apne2-az2·apne2-az4를 지원하지 않는다. AZ 이름과 ID의 대응은 계정마다 달라 `aws_availability_zones`로 조회하고, AZ ID가 apne2-az1·apne2-az3인 Private App subnet에만 ENI를 둔다. 호출자는 `private_app_subnet_azs`에 subnet ID와 같은 순서의 AZ 이름을 넘긴다. a=az1·c=az3 대응이면 2개 AZ에 ENI 6개다.
+- OTel datadog exporter가 사용하는 네 호스트만 둔다. 지표는 api, Kubernetes 객체는 orchestrator 호스트로 간다. Endpoint 추가만으로 객체 수집이 켜지지는 않는다. GitOps Collector 설정도 별도로 필요하다. metrics.agent·agent-http-intake 같은 Agent 전용 호스트는 이 VPC에서 풀리지 않는다.
+- 교차 리전 PrivateLink는 AZ ID apne2-az2·apne2-az4를 지원하지 않는다. AZ 이름과 ID의 대응은 계정마다 달라 `aws_availability_zones`로 조회하고, AZ ID가 apne2-az1·apne2-az3인 Private App subnet에만 ENI를 둔다. 호출자는 `private_app_subnet_azs`에 subnet ID와 같은 순서의 AZ 이름을 넘긴다. a=az1·c=az3 대응이면 2개 AZ에 ENI 8개다(기존 6개 + 객체용 2개).
 - 전용 SG `<name_prefix>-datadog-vpce`는 private app CIDR의 TCP 443만 허용한다. AWS 서비스 Endpoint SG와 공유하지 않는다.
 - 만드는 주체에 `vpce:AllowMultiRegion` 권한이 필요하다. CI 실행 역할은 PowerUserAccess로 이미 갖고 있다.
 - 교차 리전 Endpoint는 CloudWatch 지표를 내지 않아 PacketsDropped 경보를 걸 수 없다. 경로는 Bastion에서 `getent hosts api.ap1.datadoghq.com`이 private app CIDR의 IP를 돌려주는지, Collector exporter 오류가 없는지로 확인한다.
-- 비용은 Endpoint 시간 요금(3개 x AZ 수), 데이터 처리 요금, 리전 간 전송 요금이 붙는다.
+- 비용은 Endpoint 시간 요금(4개 x AZ 수), 데이터 처리 요금, 리전 간 전송 요금이 붙는다.
+
+객체 수집 활성화 전에 `orchestrator.ap1.datadoghq.com` DNS가 위 서브넷의 사설 IP를 반환하는지와 TCP 443/TLS 연결을 확인한다. API 인증/실제 manifest 수신은 그 뒤 별도로 검사한다. GitOps 객체 경로를 되돌릴 때 기존 api·traces·logs endpoint는 유지한다.

@@ -79,7 +79,7 @@ variable "enable_cloudwatch_observability" {
 
 variable "enable_datadog_privatelink" {
   description = <<-EOT
-    Datadog AP1 PrivateLink 엔드포인트(api·traces·logs)와 전용 SG 를 만들 때 true.
+    Datadog AP1 PrivateLink 엔드포인트(api·traces·logs·orchestrator)와 전용 SG 를 만들 때 true.
     Datadog 은 엔드포인트 서비스를 ap-northeast-1 에만 두어 교차 리전으로 붙는다.
     NAT 가 없어 OTel Collector 가 Datadog 으로 나갈 다른 길이 없다. 기본 false.
   EOT

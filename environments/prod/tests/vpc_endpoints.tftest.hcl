@@ -46,10 +46,11 @@ run "datadog_endpoints_reach_ap1_in_supported_zones_only" {
   variables { enable_datadog_privatelink = true }
   assert {
     condition = (
-      toset(keys(aws_vpc_endpoint.datadog)) == toset(["api", "traces", "logs"]) &&
+      toset(keys(aws_vpc_endpoint.datadog)) == toset(["api", "traces", "logs", "orchestrator"]) &&
       aws_vpc_endpoint.datadog["api"].service_name == "com.amazonaws.vpce.ap-northeast-1.vpce-svc-008cd79a7a09e0a1e" &&
       aws_vpc_endpoint.datadog["traces"].service_name == "com.amazonaws.vpce.ap-northeast-1.vpce-svc-0a5d94b2e8f6e70fc" &&
       aws_vpc_endpoint.datadog["logs"].service_name == "com.amazonaws.vpce.ap-northeast-1.vpce-svc-08799aabff1cfd8a3" &&
+      try(aws_vpc_endpoint.datadog["orchestrator"].service_name, "") == "com.amazonaws.vpce.ap-northeast-1.vpce-svc-03ffd8d552f0d957d" &&
       alltrue([for endpoint in aws_vpc_endpoint.datadog :
         endpoint.service_region == "ap-northeast-1" &&
         endpoint.vpc_endpoint_type == "Interface" &&
