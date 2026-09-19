@@ -12,8 +12,8 @@ Metric Stream       서울 1개 · us-east-1 1개, OpenTelemetry 1.0
 Firehose            리전마다 1개, Datadog metrics AP1 HTTP endpoint, 실패분만 로그 버킷 firehose/
 Log metric filter   EMR/Logs 네임스페이스, 차원 없음. 파운데이션 9개 · 클러스터 단계 3개
 Query definition    RDS error · MQ · VPC Flow REJECT · CloudTrail AccessDenied · EKS audit 403
-Secrets Manager     값 없는 틀. datadog · observability-db · 리전별 datadog-firehose
-SNS · 경보          리전별 토픽, Firehose 전달 성공·신선도, CloudTrail AccessDenied, EKS audit 403
+Secrets Manager     이름으로 읽기만 한다(철거해도 남는다). datadog · observability-db · 리전별 datadog-firehose
+SNS · 경보          토픽도 이름으로 읽기만 한다(철거해도 남는다). 경보: Firehose 전달 성공·신선도, CloudTrail AccessDenied, EKS audit 403
 IAM                 Firehose 역할 · Metric Stream 역할 · Datadog 통합 역할(External ID 가 있을 때, 읽기 전용 정책 + primary 경보 토픽에만 sns:Publish 하는 별도 정책)
 ```
 
@@ -122,9 +122,16 @@ log_metric_names
 
 ## 철거와 재구축
 
-시크릿은 삭제하면 복구 대기(30일)에 들어가 같은 이름으로 다시 만들 수 없다. 재구축 전에
-`aws secretsmanager restore-secret` 후 `terraform import` 하거나, 대기 중인 시크릿을
-운영자가 정리한다.
+시크릿과 경보 SNS 토픽(+이메일 구독)은 이 모듈이 만드는 것이 아니라 이름으로 읽기만
+하는 데이터소스다(`40-secrets.tf`, `50-delivery-alarms.tf`, `ac0f402`). 철거는 이
+자원들을 지우지 않고 `terraform state rm` 만 한다 - 값을 손으로 넣는 시크릿을 구축마다
+다시 만들면 키를 매번 새로 넣어야 했고, 토픽 구독은 메일로 사람이 확인해야 해서
+재구축마다 다시 받기 번거로웠기 때문이다. 자세한 목록과 재구축 절차는 루트
+[README 의 "남기는 것"](../../README.md#남기는-것)을 따른다.
+
+빈 계정에서 이 이름의 시크릿·토픽이 하나도 없는 **최초 구축**이면
+`enable_observability_pipeline` 을 켜기 전에 사람이 먼저 만든다 - 루트 README 의
+["빈 계정에서 시작할 때"](../../README.md#빈-계정에서-시작할-때)에 정확한 명령이 있다.
 
 ## 선택적 CloudFront/WAF 요약 로그
 
