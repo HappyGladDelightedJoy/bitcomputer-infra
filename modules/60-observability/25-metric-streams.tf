@@ -57,7 +57,7 @@ resource "aws_iam_role_policy" "firehose" {
         Sid      = "ReadDatadogApiKey"
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
-        Resource = [for key, secret in aws_secretsmanager_secret.firehose : secret.arn]
+        Resource = [for key, secret in data.aws_secretsmanager_secret.firehose : secret.arn]
       },
       {
         Sid      = "WriteDeliveryErrors"
@@ -114,7 +114,7 @@ resource "aws_kinesis_firehose_delivery_stream" "datadog" {
 
     secrets_manager_configuration {
       enabled    = true
-      secret_arn = aws_secretsmanager_secret.firehose[each.key].arn
+      secret_arn = data.aws_secretsmanager_secret.firehose[each.key].arn
       role_arn   = aws_iam_role.firehose[0].arn
     }
 

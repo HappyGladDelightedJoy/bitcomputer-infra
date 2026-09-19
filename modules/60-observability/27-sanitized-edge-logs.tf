@@ -114,7 +114,7 @@ resource "aws_iam_role_policy" "edge_firehose" {
       },
       {
         Sid      = "ReadExistingRegionalKey", Effect = "Allow", Action = "secretsmanager:GetSecretValue"
-        Resource = aws_secretsmanager_secret.firehose["us_east_1"].arn
+        Resource = data.aws_secretsmanager_secret.firehose["us_east_1"].arn
       },
       {
         Sid      = "SanitizeBeforeDelivery", Effect = "Allow"
@@ -144,7 +144,7 @@ resource "aws_kinesis_firehose_delivery_stream" "edge_logs" {
     s3_backup_mode     = "FailedDataOnly"
     secrets_manager_configuration {
       enabled    = true
-      secret_arn = aws_secretsmanager_secret.firehose["us_east_1"].arn
+      secret_arn = data.aws_secretsmanager_secret.firehose["us_east_1"].arn
       role_arn   = aws_iam_role.edge_firehose[0].arn
     }
     processing_configuration {
@@ -287,7 +287,7 @@ resource "aws_cloudwatch_metric_alarm" "edge_logs_delivery_failed" {
   threshold           = 1
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alarms["us_east_1"].arn]
+  alarm_actions       = [data.aws_sns_topic.alarms["us_east_1"].arn]
   tags                = var.common_tags
 }
 
@@ -319,7 +319,7 @@ resource "aws_cloudwatch_metric_alarm" "edge_logs_transform_failed" {
   threshold           = 0
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"
-  alarm_actions       = [aws_sns_topic.alarms["us_east_1"].arn]
+  alarm_actions       = [data.aws_sns_topic.alarms["us_east_1"].arn]
   tags                = var.common_tags
   depends_on          = [aws_cloudwatch_log_metric_filter.edge_logs_rejected]
 }
