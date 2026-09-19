@@ -17,7 +17,7 @@ output "interface_vpc_endpoint_ids" {
 }
 
 output "datadog_privatelink_endpoint_ids" {
-  description = "Datadog AP1 PrivateLink Endpoint ID(api·traces·logs). enable_datadog_privatelink=false면 빈 맵"
+  description = "Datadog AP1 PrivateLink Endpoint ID(api·traces·logs·orchestrator). enable_datadog_privatelink=false면 빈 맵"
   value = {
     for key, endpoint in aws_vpc_endpoint.datadog :
     key => endpoint.id

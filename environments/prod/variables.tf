@@ -97,7 +97,7 @@ variable "enable_cloudwatch_observability" {
 variable "enable_datadog_privatelink" {
   description = <<-EOT
     Datadog AP1 PrivateLink. true 면 15-vpc-endpoints 가 ap-northeast-1 의 Datadog
-    엔드포인트 서비스 3개(api·traces·logs)에 교차 리전 Interface Endpoint 와 전용 SG 를
+    엔드포인트 서비스 4개(api·traces·logs·orchestrator)에 교차 리전 Interface Endpoint 와 전용 SG 를
     만든다. 서브넷은 AZ ID apne2-az1·apne2-az3 만 쓴다. 기본 false.
   EOT
   type        = bool
