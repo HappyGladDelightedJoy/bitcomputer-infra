@@ -134,6 +134,17 @@ class TfvarsTests(Base):
         self.assertIs(values['enable_observability_pipeline'], True)
         self.assertIs(values['enable_karpenter'], False)
 
+    def test_sanitized_edge_logs_are_forced_off_below_edge(self):
+        # deployment/prod.json 이 켜 둔 뒤로는 모든 단계에서 계속 true 로 남는다(옵트인이라
+        # 단계가 내려가도 스스로 꺼지지 않는다). edge 밑에서는 variables.tf 의 유효성 검사
+        # (enable_observability_pipeline && enable_cloudfront)를 어겨 plan 이 통째로 실패한다.
+        self.config.update(enable_observability_pipeline=True, enable_sanitized_edge_logs=True)
+        self.write_config()
+        for stage in ('foundation', 'cluster', 'delivery'):
+            with self.subTest(stage=stage):
+                self.inputs.tfvars('prod', stage)
+                self.assertIs(self.written()['enable_sanitized_edge_logs'], False)
+
     def test_the_file_is_utf8_without_a_byte_order_mark(self):
         self.inputs.tfvars('prod', 'foundation')
         raw = (self.root / 'environments/prod/terraform.tfvars.json').read_bytes()
@@ -286,6 +297,18 @@ class TfvarsTests(Base):
         self.assertEqual(values['alb_arn'], '')
         self.assertNotIn('describe-cluster', self.fake.operations())
         self.assertIn('TEARDOWN', self.inputs.out.getvalue())
+
+    def test_teardown_below_edge_forces_sanitized_edge_logs_off(self):
+        # 실제 사고: enable_sanitized_edge_logs 는 edge 에 이른 뒤 deployment/prod.json 에
+        # 손으로 켜 둔 옵트인이다. --teardown 은 STAGE_FLAGS 만 내리므로 이 값을 그대로 두면
+        # delivery/foundation 으로 내려가는 plan 이 variables.tf 유효성 검사에서 죽는다.
+        self.config.update(enable_observability_pipeline=True, enable_sanitized_edge_logs=True)
+        self.write_config()
+        self.fake.terraform_outputs = state('edge')
+        for stage in ('delivery', 'foundation'):
+            with self.subTest(stage=stage):
+                self.inputs.tfvars('prod', stage, teardown=True)
+                self.assertIs(self.written()['enable_sanitized_edge_logs'], False)
 
     def test_teardown_keeps_the_import_state_recorded_and_asks_aws_nothing(self):
         self.fake.log_groups = [MQ_LOG]

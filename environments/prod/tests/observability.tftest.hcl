@@ -3,6 +3,9 @@ mock_provider "aws" {
   mock_data "aws_partition" { defaults = { partition = "aws" } }
   mock_data "aws_region" { defaults = { region = "ap-northeast-2" } }
   mock_data "aws_cloudwatch_log_group" { defaults = { name = "/aws/eks/emr-test/cluster" } }
+  # 토픽은 이름으로 읽기만 하는 자원이라 mock 이 임의 문자열을 arn 에 채우면
+  # 알람의 alarm_actions/ok_actions 가 ARN 형식 검증에 걸린다. 고정값을 둔다.
+  mock_data "aws_sns_topic" { defaults = { arn = "arn:aws:sns:ap-northeast-2:123456789012:emr-test-observability-alarms" } }
 }
 
 variables {
@@ -25,9 +28,9 @@ run "flags_off_create_and_read_nothing" {
       length(aws_kinesis_firehose_delivery_stream.datadog) == 0 &&
       length(aws_cloudwatch_log_metric_filter.this) == 0 &&
       length(aws_cloudwatch_query_definition.this) == 0 &&
-      length(aws_secretsmanager_secret.firehose) == 0 &&
-      length(aws_secretsmanager_secret.datadog) == 0 &&
-      length(aws_sns_topic.alarms) == 0 &&
+      length(data.aws_secretsmanager_secret.firehose) == 0 &&
+      length(data.aws_secretsmanager_secret.datadog) == 0 &&
+      length(data.aws_sns_topic.alarms) == 0 &&
       length(aws_iam_role.datadog_integration) == 0 &&
       length(aws_iam_role_policy.datadog_notify) == 0 &&
       length(data.aws_caller_identity.current) == 0 &&
@@ -56,7 +59,7 @@ run "pipeline_streams_both_regions_to_datadog_ap1" {
   }
   assert {
     condition = alltrue([for key, stream in aws_kinesis_firehose_delivery_stream.datadog : (
-      stream.region == aws_secretsmanager_secret.firehose[key].region &&
+      stream.region == data.aws_secretsmanager_secret.firehose[key].region &&
       stream.http_endpoint_configuration[0].url == "https://awsmetrics-intake.ap1.datadoghq.com/api/v2/awsmetrics?dd-protocol=aws-kinesis-firehose" &&
       stream.http_endpoint_configuration[0].secrets_manager_configuration[0].enabled &&
       stream.http_endpoint_configuration[0].access_key == null &&
@@ -69,15 +72,15 @@ run "pipeline_streams_both_regions_to_datadog_ap1" {
   }
   assert {
     condition = (
-      aws_secretsmanager_secret.datadog[0].name == "emr-test/prod/datadog" &&
-      aws_secretsmanager_secret.observability_db[0].name == "emr-test/prod/observability-db" &&
+      data.aws_secretsmanager_secret.datadog[0].name == "emr-test/prod/datadog" &&
+      data.aws_secretsmanager_secret.observability_db[0].name == "emr-test/prod/observability-db" &&
       length(aws_iam_role.datadog_integration) == 0
     )
-    error_message = "Secrets are empty containers with the GitOps names, and no Datadog role exists without an External ID."
+    error_message = "Secrets are read by the GitOps names, and no Datadog role exists without an External ID."
   }
   assert {
     condition = alltrue([for key, alarm in aws_cloudwatch_metric_alarm.firehose_delivery_success : (
-      alarm.region == aws_sns_topic.alarms[key].region &&
+      alarm.region == data.aws_sns_topic.alarms[key].region &&
       alarm.region == aws_kinesis_firehose_delivery_stream.datadog[key].region &&
       alarm.statistic == "Minimum" &&
       aws_cloudwatch_metric_alarm.firehose_data_freshness[key].region == alarm.region
@@ -111,16 +114,15 @@ run "datadog_can_publish_only_to_the_primary_alarm_topic" {
     enable_observability_pipeline = true
     datadog_external_id           = "0123456789abcdef0123456789abcdef"
   }
-  # SNS 토픽 ARN 은 provider 계산 값이라 override 없이는 plan 시점에 알 수 없다.
-  override_resource {
-    target          = aws_sns_topic.alarms["primary"]
-    override_during = plan
-    values          = { arn = "arn:aws:sns:ap-northeast-2:123456789012:emr-test-observability-alarms" }
+  # 토픽은 남겨 두는 자원이라 이름으로 읽는다. mock 이 아무 ARN 이나 만들지 않게 고정한다.
+  override_data {
+    target = data.aws_sns_topic.alarms["primary"]
+    values = { arn = "arn:aws:sns:ap-northeast-2:123456789012:emr-test-observability-alarms" }
   }
   assert {
     condition = (
       length(aws_iam_role_policy.datadog_notify) == 1 &&
-      [for s in jsondecode(aws_iam_role_policy.datadog_notify[0].policy).Statement : s.Resource if s.Sid == "PublishAlarms"][0] == aws_sns_topic.alarms["primary"].arn &&
+      [for s in jsondecode(aws_iam_role_policy.datadog_notify[0].policy).Statement : s.Resource if s.Sid == "PublishAlarms"][0] == data.aws_sns_topic.alarms["primary"].arn &&
       [for s in jsondecode(aws_iam_role_policy.datadog_notify[0].policy).Statement : s.Action if s.Sid == "ListTopics"][0] == ["sns:ListTopics"]
     )
     error_message = "Datadog must publish only to the primary observability alarm topic."

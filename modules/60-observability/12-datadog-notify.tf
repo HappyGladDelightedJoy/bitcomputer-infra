@@ -20,7 +20,7 @@ resource "aws_iam_role_policy" "datadog_notify" {
         Sid      = "PublishAlarms"
         Effect   = "Allow"
         Action   = ["sns:Publish"]
-        Resource = aws_sns_topic.alarms["primary"].arn
+        Resource = data.aws_sns_topic.alarms["primary"].arn
       },
     ]
   })

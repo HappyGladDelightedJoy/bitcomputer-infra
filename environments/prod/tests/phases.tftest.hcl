@@ -37,6 +37,11 @@ mock_provider "aws" {
   mock_data "aws_cloudwatch_log_group" {
     defaults = { name = "/aws/eks/emr-test-prod/cluster" }
   }
+  # 토픽은 이름으로 읽기만 하는 자원이라 mock 이 임의 문자열을 arn 에 채우면
+  # 알람의 alarm_actions/ok_actions 가 ARN 형식 검증에 걸린다. 고정값을 둔다.
+  mock_data "aws_sns_topic" {
+    defaults = { arn = "arn:aws:sns:ap-northeast-2:123456789012:emr-test-prod-observability-alarms" }
+  }
 }
 mock_provider "aws" { alias = "us_east_1" }
 mock_provider "random" {}

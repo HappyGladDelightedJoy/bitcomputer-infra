@@ -331,6 +331,68 @@ Amazon MQ 비밀번호는 생성 후 Secrets Manager에 저장하지만 Terrafor
 
 구체적인 삭제 순서와 데이터 보존 조치는 실제 배포 상태를 기준으로 결정한다.
 
+### 철거 전에 할 일
+
+- bitcomputer GitOps Deployment 를 0 으로 줄인다(연결 끊긴 채 쓰다 남은 쓰기를 막는다).
+- RDS 수동 스냅샷을 하나 남긴다: `aws rds create-db-snapshot --db-instance-identifier
+  emr-platform-prod-rds --db-snapshot-identifier emr-platform-prod-rds-preserved-<날짜>`.
+- ArangoDB EBS 볼륨과 EFS 를 AWS Backup 온디맨드 작업으로 백업한다(계획을 기다리지
+  않는다): `aws backup start-backup-job --backup-vault-name emr-platform-prod --resource-arn
+  <볼륨/EFS ARN> --iam-role-arn arn:aws:iam::<계정>:role/emr-platform-prod-backup`.
+
+### 남기는 것
+
+아래는 철거 때 `terraform state rm` 으로 state 에서만 지우고 AWS 에서는 **지우지
+않는다.** `prevent_destroy` 가 있는 자원도 있지만, state 에서 빠지면 Terraform 이
+더 이상 보지 않으므로 그것만으로는 안전하지 않다 - 콘솔/CLI 로 직접 지우지 않는
+것이 원칙이다.
+
+| 자원 | 개수 | 비고 |
+|---|---|---|
+| 관측 시크릿(Secrets Manager) | 4 | `datadog`, `observability-db`(이상 서울), `datadog-firehose`(서울·us-east-1) |
+| 경보 SNS 토픽 | 2 (+구독) | 서울·us-east-1. 이메일 구독은 사람이 수동 확인(Confirm)해 둔 것이라 다시 만들면 확인을 또 받아야 한다 |
+| AWS Backup vault + 복구 지점 | 1 | `emr-platform-prod`. ArangoDB EBS·EFS 온디맨드 백업이 여기 쌓인다 |
+| RDS 고객관리형 KMS 키 + 별칭 | 1 | `alias/emr-platform-prod-rds`. 모든 RDS 스냅샷이 이 키로 암호화돼 있어 키를 지우면 스냅샷을 못 쓴다 |
+| RDS 수동 스냅샷 | - | `*-preserved-*`(철거 전 수동), `*-final-*`(RDS 삭제 시 자동) |
+
+module.security.aws_kms_key.rds · aws_kms_alias.rds, module.data.aws_backup_vault.main
+은 이미 60-observability 의 시크릿·토픽과 같은 방식으로 코드에서 데이터소스로
+바뀌어 있다(`ac0f402`). 남은 손 작업은 재구축 때 이들을 다시 state 로 들여오는
+것뿐이다 - [재구축 시 남긴 자원 인수](#재구축-시-남긴-자원-인수) 참고.
+
+### RDS 는 이렇게 지운다
+
+`module.data.aws_db_instance.main` 은 state 에 `final_snapshot_identifier` 를
+넘긴 적이 없고 `deletion_protection = true` 라 `terraform destroy`/state rm 만으로는
+지워지지 않는다. 콘솔이나 CLI 로 직접 지운다.
+
+```bash
+aws rds modify-db-instance --db-instance-identifier emr-platform-prod-rds \
+  --no-deletion-protection --apply-immediately
+aws rds wait db-instance-available --db-instance-identifier emr-platform-prod-rds
+aws rds delete-db-instance --db-instance-identifier emr-platform-prod-rds \
+  --final-db-snapshot-identifier emr-platform-prod-rds-final-<날짜>
+terraform state rm module.data.aws_db_instance.main
+```
+
+### 재구축 시 남긴 자원 인수
+
+`terraform import` 없이 foundation 을 apply 하면 위 KMS 키·별칭·백업 볼트가
+AWS 에 이미 있어 `AlreadyExists` 로 막힌다. `00-backend.tf` 를 두고
+`terraform init` 한 뒤, foundation apply 전에 한 번 돌린다.
+
+```bash
+python scripts/adopt_kept.py --environment prod --dry-run   # 무엇을 가져올지 먼저 확인
+python scripts/adopt_kept.py --environment prod
+```
+
+이름(`alias/emr-platform-prod-rds`)과 볼트 이름(`emr-platform-prod`)으로 AWS 를
+조회해서, state 에 아직 없는 것만 import 한다. 이미 state 에 있거나(재실행)
+AWS 에도 없으면(정말 빈 계정의 첫 구축) 아무것도 하지 않는다.
+
+관측 시크릿·SNS 토픽은 빈 계정에서 시작할 때만 새로 만들면 된다 - [최초
+구축 순서](#최초-구축-순서)의 3단계 앞에 있는 절차를 따른다.
+
 ## 리소스 소유권
 
 | 구성 | 생성·관리 주체 |
@@ -354,6 +416,7 @@ EBS/EFS는 필요하다. Terraform은 공유 EFS 파일시스템과 mount target
 | 0 | AWS 로그인 및 대상 계정 확인 |
 | 1 | 로컬에서 00-bootstrap apply, state 보관, 출력 역할 ARN을 GitHub variables에 등록 |
 | 2 | 인터넷이 있는 실행기에서 GitOps mirror-images.sh로 필요한 이미지·chart를 ECR에 반입 |
+| 2.5 | 빈 계정의 첫 구축이면 관측 시크릿·SNS 토픽을 만들고, 재구축(철거 뒤 다시 세우는 것)이면 남긴 KMS 키·백업 볼트를 인수한다 - 아래 [빈 계정에서 시작할 때](#빈-계정에서-시작할-때) 참고 |
 | 3 | prod foundation apply: Karpenter·Bastion access·Argo CD access·CloudFront 모두 false |
 | 4 | VPC·Subnet 출력을 eksctl YAML에 반영하고 EKS·system nodes·IRSA·addons 생성 |
 | 5 | prod cluster apply: Karpenter와 Bastion access를 true로 변경 |
@@ -377,6 +440,43 @@ plan/apply로 진행한다. 환경당 하나의 실행과 하나의 state lock�
 도메인으로 물으면 403 이 돌아온다 - 브라우저는 겪지 않을 실패다. 그 레코드는 edge 단계가
 막 만든 것이라 세 번까지 20초 간격으로 다시 시도한 뒤에야 실패로 적는다. 커스텀 도메인이
 없는 환경은 예전처럼 CloudFront 도메인을 쓴다.
+
+### 빈 계정에서 시작할 때
+
+60-observability 는 시크릿·SNS 토픽을 만들지 않고 이름으로 읽기만 한다(철거해도
+남기려고 `ac0f402` 에서 데이터소스로 바꿨다). 이 이름의 시크릿·토픽이 계정에
+하나도 없는 **정말 처음 구축하는 계정**이면, `enable_observability_pipeline` 을
+켜기 전에 사람이 먼저 만든다. 재구축(철거 뒤 다시 세우는 것)이면 이 자원들은
+철거에서 살아남으므로 이 단계를 건너뛴다.
+
+```bash
+# 시크릿 4개: 값은 빈 틀로 만들고 값 자체는 modules/60-observability/README.md
+# "플래그를 켠 뒤 손으로 할 일" 절차로 나중에 넣는다.
+aws secretsmanager create-secret --region ap-northeast-2 \
+  --name emr-platform/prod/datadog --description "Datadog API key for the OpenTelemetry gateway"
+aws secretsmanager create-secret --region ap-northeast-2 \
+  --name emr-platform/prod/observability-db --description "Read-only MySQL account for the sqlquery receiver"
+aws secretsmanager create-secret --region ap-northeast-2 \
+  --name emr-platform/prod/datadog-firehose --description "Datadog API key for the metric stream Firehose"
+aws secretsmanager create-secret --region us-east-1 \
+  --name emr-platform/prod/datadog-firehose --description "Datadog API key for the metric stream Firehose"
+
+# SNS 토픽 2개(리전별) + 이메일 구독. 구독은 받는 사람이 메일로 직접 Confirm 해야
+# CloudWatch 경보가 실제로 도착한다.
+aws sns create-topic --region ap-northeast-2 --name emr-platform-prod-observability-alarms
+aws sns create-topic --region us-east-1 --name emr-platform-prod-observability-alarms
+aws sns subscribe --region ap-northeast-2 \
+  --topic-arn arn:aws:sns:ap-northeast-2:<계정>:emr-platform-prod-observability-alarms \
+  --protocol email --notification-endpoint <운영 메일>
+aws sns subscribe --region us-east-1 \
+  --topic-arn arn:aws:sns:us-east-1:<계정>:emr-platform-prod-observability-alarms \
+  --protocol email --notification-endpoint <운영 메일>
+```
+
+RDS KMS 키·백업 볼트는 처음부터 이 저장소의 Terraform 이 만드는 일반 자원이라
+빈 계정에서는 손으로 만들 것이 없다 - foundation apply 가 만든다. 재구축에서
+이들을 이미 있는 AWS 자원으로 되살리는 절차는 [재구축 시 남긴 자원
+인수](#재구축-시-남긴-자원-인수)를 참고한다.
 
 `eksctl privateCluster`의 최초 생성은 인터넷이 있는 실행 영역에서 수행한다.
 이후 Kubernetes API는 private이므로 bootstrap 명령에는 Bastion/SSM 또는 내부
