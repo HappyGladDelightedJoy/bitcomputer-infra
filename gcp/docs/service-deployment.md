@@ -12,6 +12,9 @@
 - `ddl-auto=validate`, `sql.init.mode=never`를 적용하지만 앱 `DataInitializer`의 부서 upsert 등은 남습니다. **외부 복제본에서 앱을 시작하지 않습니다.** 승격된 DB 또는 별도 리허설 DB에만 활성화합니다.
 - Cloud SQL의 기존 업무 스키마·질병/약물 마스터·운영자 계정·암호화에 필요한 키를 AWS와 맞춰 준비합니다. 빈 DB를 이 차트로 초기화하지 않습니다.
 - DB 복제는 DB 사용자 및 파일을 자동 복사하지 않습니다. Cloud SQL 앱 사용자 생성, Filestore 파일 복사/최종 동기화는 별도입니다. Redis의 기존 로그인 상태는 복제하지 않으며 재로그인을 예상합니다.
+- Spring 앱은 같은 Pod의 `127.0.0.1` Auth Proxy에 연결합니다. JDBC의 `sslMode=DISABLED`는 이 loopback 구간에만 적용되고, MySQL 8.4 `caching_sha2_password` 인증을 위해 `allowPublicKeyRetrieval=true`를 사용합니다. Auth Proxy의 private IP 연결과 Proxy→Cloud SQL TLS는 유지됩니다.
+- 외부 접속은 HTTPS 전용이므로 앱의 기존 `AUTH_COOKIE_SECURE=true` 설정을 사용해 인증 쿠키에 `Secure`를 붙입니다.
+- 두 GKE backend의 access log는 `sampleRate=1000000`으로 설정합니다. 이 필드는 0~1,000,000의 정수 백만분율이므로 1,000,000이 전체 요청을 뜻합니다.
 
 ## 2. 로컬 Terraform 설정
 
@@ -152,7 +155,9 @@ curl --resolve emr.your-domain.example:443:GCP_GLOBAL_IP https://emr.your-domain
 - [Private Google Access 설정](https://docs.cloud.google.com/vpc/docs/configure-private-google-access)
 - [Private Services Access](https://docs.cloud.google.com/vpc/docs/private-services-access)
 - [GKE에서 Cloud SQL Auth Proxy 사용](https://docs.cloud.google.com/sql/docs/mysql/connect-kubernetes-engine)
+- [Cloud SQL Auth Proxy의 MySQL 8.4 이상 필수 설정](https://docs.cloud.google.com/sql/docs/mysql/connect-auth-proxy#required_configurations_for_using_the_cloud_sql_auth_proxy_with_mysql_84_and_later)
 - [GKE Gateway 인증서](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/secure-gateway)
 - [GKE HealthCheck/Cloud Armor 정책](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/configure-gateway-resources)
+- [GKE Gateway HTTP access logging](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/configure-gateway-resources#http_access_logging)
 - [ESO의 GKE Workload Identity 인증](https://external-secrets.io/latest/provider/google-secrets-manager/)
 - [Memorystore CA 관리](https://docs.cloud.google.com/memorystore/docs/redis/manage-in-transit-encryption)

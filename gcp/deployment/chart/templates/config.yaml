@@ -5,7 +5,7 @@ metadata:
 data:
   SPRING_PROFILES_ACTIVE: docker,dr
   FEATURES_AI_ENABLED: 'false'
-  SPRING_DATASOURCE_URL: {{ printf "jdbc:mysql://127.0.0.1:3306/%s?sslMode=DISABLED&serverTimezone=UTC&useUnicode=true&characterEncoding=utf8" .Values.sql.database | quote }}
+  SPRING_DATASOURCE_URL: {{ printf "jdbc:mysql://127.0.0.1:3306/%s?sslMode=DISABLED&allowPublicKeyRetrieval=true&serverTimezone=UTC&useUnicode=true&characterEncoding=utf8" .Values.sql.database | quote }}
   MYSQL_HOST: '127.0.0.1'
   MYSQL_PORT: '3306'
   MYSQL_DATABASE: {{ .Values.sql.database | quote }}
@@ -13,6 +13,7 @@ data:
   SPRING_SQL_INIT_MODE: never
   SPRING_JPA_SHOW_SQL: 'false'
   SERVER_FORWARD_HEADERS_STRATEGY: framework
+  AUTH_COOKIE_SECURE: 'true'
   LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
   REDIS_HOST: {{ required "redis.host required" .Values.redis.host | quote }}
   REDIS_PORT: {{ .Values.redis.port | quote }}

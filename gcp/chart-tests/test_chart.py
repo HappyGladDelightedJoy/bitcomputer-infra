@@ -67,6 +67,17 @@ class ChartTests(unittest.TestCase):
         self.assertEqual(data['SPRING_DATA_REDIS_SSL_ENABLED'], 'true')
         self.assertEqual(data['EMR_REDIS_SSL_VERIFY_MODE'], 'CA')
 
+    def test_mysql_84_auth_uses_public_key_retrieval_only_on_proxy_loopback(self):
+        data = self.item('ConfigMap', 'emr-dr-config')['data']
+        url = data['SPRING_DATASOURCE_URL']
+        self.assertTrue(url.startswith('jdbc:mysql://127.0.0.1:3306/emr?'))
+        self.assertIn('sslMode=DISABLED', url)
+        self.assertIn('allowPublicKeyRetrieval=true', url)
+
+    def test_https_deployment_marks_auth_cookie_secure(self):
+        data = self.item('ConfigMap', 'emr-dr-config')['data']
+        self.assertEqual(data['AUTH_COOKIE_SECURE'], 'true')
+
     def test_pdf_and_images_use_retained_shared_storage(self):
         spec = self.item('Deployment', 'spring-boot')['spec']['template']['spec']
         mounts = spec['containers'][0]['volumeMounts']
@@ -84,6 +95,12 @@ class ChartTests(unittest.TestCase):
         route = self.item('HTTPRoute', 'emr-dr')
         self.assertEqual(route['spec']['rules'][0]['backendRefs'][0]['name'], 'spring-boot')
         self.assertEqual(self.item('HealthCheckPolicy', 'frontend')['spec']['default']['config']['httpHealthCheck']['port'], 3000)
+
+    def test_both_backends_sample_every_request_for_access_logging(self):
+        for name in ('frontend', 'spring-boot'):
+            logging = self.item('GCPBackendPolicy', name)['spec']['default']['logging']
+            self.assertTrue(logging['enabled'])
+            self.assertEqual(logging['sampleRate'], 1_000_000)
 
     def test_prepare_renders_no_application_pods(self):
         data = fixture()

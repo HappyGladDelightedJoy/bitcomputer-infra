@@ -65,6 +65,6 @@ spec:
     securityPolicy: {{ required "securityPolicy required" $.Values.gateway.securityPolicy | quote }}
     logging:
       enabled: true
-      sampleRate: 1
+      sampleRate: 1000000
   targetRef: {group: '', kind: Service, name: {{ $app }}}
 {{- end }}

@@ -12,9 +12,10 @@
 | kubectl | 선택한 GKE 버전과 지원 범위 안의 클라이언트 |
 | Helm 3 | Artifact Registry OCI 차트 설치 |
 | Python 3.11 이상 | 저장소 운영 스크립트, 추가 pip 패키지는 없음 |
+| `nfs-common` (Debian/Ubuntu) | Filestore NFSv3 마운트의 `mount.nfs`; 불변 이미지에 미리 설치 |
 | tar, gzip, CA 인증서, 필요 시 MySQL/Redis 클라이언트 | 파일 전달·TLS 연결 점검 |
 
-도구마다 버전·배포 파일 SHA256을 이미지 빌드 기록에 남깁니다. gcloud는 `clusters create`의 private endpoint / authorized networks 옵션을 지원하는 버전이어야 합니다. node OS 이미지는 이 Bastion 이미지와 별개인 GKE `COS_CONTAINERD`입니다.
+도구마다 버전·배포 파일 SHA256을 이미지 빌드 기록에 남깁니다. gcloud는 `clusters create`의 private endpoint / authorized networks 옵션을 지원하는 버전이어야 합니다. `nfs-common`은 이미지 제작 중 설치하며 인터넷이 차단된 운영 VPC에서 런타임에 설치하지 않습니다. node OS 이미지는 이 Bastion 이미지와 별개인 GKE `COS_CONTAINERD`입니다.
 
 ## 준비 방법
 
@@ -30,6 +31,7 @@
    gke-gcloud-auth-plugin --version
    kubectl version --client
    helm version --short
+   command -v mount.nfs
    gcloud container clusters create --help
    ```
 
