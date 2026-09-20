@@ -1,0 +1,17 @@
+# 기본 tfvars와 병합하여 사용. 주소/ASN/BGP CIDR은 실제 AWS tunnel 설정에서 복사합니다.
+vpn_enabled = true
+aws_cidrs = ["10.20.0.0/16"]
+peer_interfaces = {
+  "0" = "REPLACE_AWS_PUBLIC_IP_A"
+  "1" = "REPLACE_AWS_PUBLIC_IP_B"
+  "2" = "REPLACE_AWS_PUBLIC_IP_C"
+  "3" = "REPLACE_AWS_PUBLIC_IP_D"
+}
+tunnels = {
+  aws-a = { gateway_interface = 0, peer_interface = 0, local_bgp_ip = "169.254.10.1", peer_bgp_ip = "169.254.10.2", bgp_cidr = "169.254.10.0/30", peer_asn = 64512 }
+  aws-b = { gateway_interface = 0, peer_interface = 1, local_bgp_ip = "169.254.11.1", peer_bgp_ip = "169.254.11.2", bgp_cidr = "169.254.11.0/30", peer_asn = 64512 }
+  aws-c = { gateway_interface = 1, peer_interface = 2, local_bgp_ip = "169.254.12.1", peer_bgp_ip = "169.254.12.2", bgp_cidr = "169.254.12.0/30", peer_asn = 64512 }
+  aws-d = { gateway_interface = 1, peer_interface = 3, local_bgp_ip = "169.254.13.1", peer_bgp_ip = "169.254.13.2", bgp_cidr = "169.254.13.0/30", peer_asn = 64512 }
+}
+# shared_secrets = 민감 입력; 키는 aws-a, aws-b, aws-c, aws-d입니다.
+

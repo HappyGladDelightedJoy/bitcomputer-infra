@@ -1,0 +1,74 @@
+# 모든 REPLACE/replace 값을 실제 값으로 바꾸고 ignored terraform.tfvars로 복사합니다.
+project_id = "replace-project-id"
+region = "asia-northeast3"
+zone = "asia-northeast3-a"
+name = "emr-platform-dr"
+cluster_name = "emr-platform-dr"
+bastion_image = "projects/replace-image-project/global/images/replace-immutable-image"
+operator_members = ["group:replace-operators@example.invalid"]
+# bootstrap의 이름과 동일해야 합니다.
+repository_names = {
+  images = "emr-images"
+  mirror = "emr-mirror"
+  charts = "emr-charts"
+}
+# tools_bucket_name = "replace-project-id-dr-tools"
+app_cidr = "10.80.0.0/20"
+pod_cidr = "10.84.0.0/14"
+service_cidr = "10.88.0.0/20"
+psa_cidr = "10.90.0.0/16"
+master_cidr = "172.20.0.0/28"
+# 반드시 실제 AWS CIDR과 모든 피어 중복을 확인합니다.
+aws_cidrs = []
+
+# 첫 번째 apply에서 gateway IP만 확보한 후 AWS 쪽을 별도로 구성합니다.
+vpn_enabled = false
+router_asn = 64514
+peer_interfaces = {}
+tunnels = {}
+# 2개 endpoint 예시(실제 AWS 설정 값으로 변경). 4개는 examples/vpn-four-endpoints.tfvars.example 참고.
+# peer_interfaces = { "0" = "REPLACE_AWS_PUBLIC_IP_A", "1" = "REPLACE_AWS_PUBLIC_IP_B" }
+# tunnels = {
+#   aws-a = { gateway_interface = 0, peer_interface = 0, local_bgp_ip = "169.254.10.1", peer_bgp_ip = "169.254.10.2", bgp_cidr = "169.254.10.0/30", peer_asn = 64512 }
+#   aws-b = { gateway_interface = 1, peer_interface = 1, local_bgp_ip = "169.254.11.1", peer_bgp_ip = "169.254.11.2", bgp_cidr = "169.254.11.0/30", peer_asn = 64512 }
+# }
+# shared_secrets는 TF_VAR_shared_secrets 또는 ignored 파일로 제공합니다. state에는 남습니다.
+
+# false 기본값은 데이터 서비스를 생성하지 않습니다.
+# 빈 primary를 DR replica로 취급하지 마세요.
+sql_enabled = false
+sql_role = "primary"
+database_name = "bitcomputer"
+sql_tier = "db-custom-2-7680"
+# 진짜 외부 복제는 VPN/GTID/binlog/권한 확인 뒤 설정합니다.
+# sql_enabled = true
+# sql_role = "replica"
+# external_source = {
+#   host = "REPLACE_AWS_PRIVATE_IPV4"
+#   username = "REPLACE_REPLICATION_USER"
+#   database_version = "MYSQL_8_4"
+#   # dump_file_path = "gs://REPLACE_BUCKET/REPLACE_LOGICAL_DUMP.sql.gz"
+#   # tfvars에서 file() 함수를 호출하지 않습니다. 필요 시 PEM 문자열을 직접 지정합니다.
+#   # ca_certificate = <<-PEM
+#   # -----BEGIN CERTIFICATE-----
+#   # REPLACE_CA_CERTIFICATE_CONTENT
+#   # -----END CERTIFICATE-----
+#   # PEM
+# }
+# replication_password는 TF_VAR_replication_password로 전달합니다.
+# verifyExternalSync/startExternalSync 및 복제 상태 확인은 별도 수동 절차입니다.
+# 수동 승격 이후 sql_role = "primary"로 바꿔도 external_source는 유지합니다.
+
+redis_enabled = false
+redis_tls_enabled = true
+redis_memory_gb = 1
+filestore_enabled = false
+filestore_tier = "BASIC_HDD"
+filestore_capacity_gb = 1024
+gateway_backend_ports = ["80", "443", "8080"]
+
+# 클러스터의 PROJECT.svc.id.goog workload pool 생성 이후 두 번째 apply에서 true.
+enable_workload_identity_bindings = false
+eso_kubernetes_service_account = "external-secrets/external-secrets"
+app_kubernetes_service_account = "bitcomputer/bitcomputer"
+notification_channels = []

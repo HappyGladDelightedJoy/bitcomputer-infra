@@ -1,0 +1,10 @@
+project_id = "replace-project-id"
+region = "asia-northeast3"
+# state_bucket_name = "replace-project-id-terraform-state"
+# tools_bucket_name = "replace-project-id-dr-tools"
+repository_names = {
+  images = "emr-images"
+  mirror = "emr-mirror"
+  charts = "emr-charts"
+}
+
