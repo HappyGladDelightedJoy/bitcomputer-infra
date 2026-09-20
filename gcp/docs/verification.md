@@ -6,7 +6,7 @@
 | --- | --- |
 | Python handoff·GKE 운영·미러링·배포·smoke | 47개 통과 |
 | Terraform plan 정책 검사 자체의 회귀 테스트 | 9개 통과 |
-| Helm 실제 렌더: GCP 앱 차트·ESO 2.1.0 | 7개 통과 |
+| Helm 실제 렌더: GCP 앱 차트·ESO 2.1.0 | 10개 통과 |
 | Bootstrap Terraform mock | 2개 통과 |
 | DR Terraform mock | 27개 통과 |
 | mock plan의 리소스/출력 정책 검사 | Bootstrap 46개, DR 464개 resource change 검사 통과 |
@@ -25,6 +25,8 @@
 Bastion 고정 내부 IP, Filestore 초기 소유권 설정용 관리자 /32, Basic Filestore의 export 대역 중복 금지, 외부 SQL의 사설 source 주소·민감값 출력 금지도 검사했습니다. 서비스 확장에서는 모듈 주소 이동, 인증서·Cloud Armor, Redis CA/SQL Proxy 설정, 프론트에 DB secret 미주입, replica 배포 차단, 활성 릴리스의 prepare 덮어쓰기 거절, namespace 불일치 거절을 검증했습니다.
 
 연계 EMR 브랜치 `feat/gcp-dr-redis-tls`의 Redis 인증·TLS 관련 30개 검사는 통과했습니다. API 전체 308개 중 3개 실패·1개 skip이 있었고, 실패 3개는 변경 전 코드에서도 동일하게 재현했습니다. 환자 생성 테스트의 필수 내원번호 누락/기대 상태 불일치 2개와 대기 등록 테스트의 DeptRepository mock 누락 1개입니다. 이번 Redis 변경에서 수정하지 않았으며 전체 API suite가 통과했다고 주장하지 않습니다.
+
+최종 리뷰의 JDBC MySQL 8.4 인증 옵션, HTTPS Secure 쿠키, GKE 접근 로그 샘플링 단위 문제는 렌더 테스트 세 개로 먼저 재현했습니다. 설정을 수정한 뒤 전체 차트 검사 10개를 다시 통과했습니다. SQL Proxy 사설 IP·TLS 연결 경계는 유지합니다. 실제 신규 DB 사용자 인증, HTTPS 로그인 쿠키, 요청별 Cloud Logging 수신은 배포 리허설에서 확인해야 합니다.
 
 재실행:
 
