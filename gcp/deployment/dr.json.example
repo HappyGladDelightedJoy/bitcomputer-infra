@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "project_id": "replace-project-id",
+  "region": "asia-northeast3",
+  "cluster": {
+    "name": "emr-platform-dr",
+    "node_pool": "default-pool",
+    "node_locations": ["asia-northeast3-a", "asia-northeast3-c"],
+    "release_channel": "regular",
+    "machine_type": "e2-standard-4",
+    "disk_size_gb": 50,
+    "max_pods_per_node": 32,
+    "initial_nodes_per_zone": 1,
+    "active_nodes_per_zone": 1,
+    "autoscaling": {
+      "enabled": false,
+      "min_nodes_per_zone": 1,
+      "max_nodes_per_zone": 3
+    }
+  },
+  "kubernetes": {
+    "namespace": "bitcomputer",
+    "required_deployments": ["frontend", "spring-boot"],
+    "required_claims": []
+  }
+}
