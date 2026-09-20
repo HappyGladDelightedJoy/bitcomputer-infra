@@ -3,7 +3,7 @@ resource "google_compute_address" "bastion" {
   name         = "${var.name}-bastion"
   region       = var.region
   address_type = "INTERNAL"
-  subnetwork   = module.network.subnetwork
+  subnetwork   = var.subnetwork
   address      = cidrhost(var.app_cidr, 2)
 }
 
@@ -13,7 +13,7 @@ resource "google_compute_instance" "bastion" {
   zone                      = var.zone
   machine_type              = var.bastion_machine_type
   allow_stopping_for_update = true
-  tags                      = [module.network.bastion_network_tag]
+  tags                      = [var.bastion_network_tag]
   boot_disk {
     initialize_params {
       image = var.bastion_image
@@ -22,7 +22,7 @@ resource "google_compute_instance" "bastion" {
     }
   }
   network_interface {
-    subnetwork = module.network.subnetwork
+    subnetwork = var.subnetwork
     network_ip = google_compute_address.bastion.address
   }
   metadata = {
@@ -36,7 +36,7 @@ resource "google_compute_instance" "bastion" {
     enable_integrity_monitoring = true
   }
   service_account {
-    email  = google_service_account.workload["bastion"].email
+    email  = var.bastion_service_account
     scopes = ["cloud-platform"]
   }
 }

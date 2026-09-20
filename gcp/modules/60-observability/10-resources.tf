@@ -19,4 +19,3 @@ resource "google_monitoring_alert_policy" "sql_cpu" {
   }
   alert_strategy { auto_close = "1800s" }
 }
-

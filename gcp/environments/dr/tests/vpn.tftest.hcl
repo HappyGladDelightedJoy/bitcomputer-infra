@@ -9,7 +9,7 @@ variables {
 }
 run "gateway_only_stage" {
   command = plan
-  module { source = "../../modules/20-vpn" }
+  module { source = "../../modules/25-vpn" }
   variables { enabled = true }
   assert {
     condition     = length(google_compute_ha_vpn_gateway.main) == 1 && length(google_compute_vpn_tunnel.aws) == 0
@@ -18,13 +18,13 @@ run "gateway_only_stage" {
 }
 run "default_advertisement_rejected" {
   command = plan
-  module { source = "../../modules/20-vpn" }
+  module { source = "../../modules/25-vpn" }
   variables { advertised_cidrs = ["0.0.0.0/0"] }
   expect_failures = [var.advertised_cidrs]
 }
 run "missing_peer_rejected" {
   command = plan
-  module { source = "../../modules/20-vpn" }
+  module { source = "../../modules/25-vpn" }
   variables {
     enabled        = true
     tunnels        = { first = { gateway_interface = 0, peer_interface = 0, local_bgp_ip = "169.254.10.1", peer_bgp_ip = "169.254.10.2", bgp_cidr = "169.254.10.0/30", peer_asn = 64512 } }

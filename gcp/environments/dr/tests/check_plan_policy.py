@@ -52,6 +52,15 @@ def check_resource(resource: dict) -> None:
         require(not (after.get("direction") == "EGRESS" and after.get("allow")
                      and "0.0.0.0/0" in (after.get("destination_ranges") or [])),
                 f"General internet egress: {address}")
+    if kind == "google_project_iam_member":
+        require(after.get("role") not in {
+            "roles/compute.osAdminLogin", "roles/iap.tunnelResourceAccessor",
+        }, f"Instance access expanded to project scope: {address}")
+    if kind == "google_iap_tunnel_instance_iam_member":
+        require(after.get("role") == "roles/iap.tunnelResourceAccessor"
+                and len(after.get("condition") or []) == 1
+                and after["condition"][0].get("expression") == "destination.port == 22",
+                f"IAP must be SSH-only: {address}")
     if kind.endswith("_iam_member"):
         require(after.get("member") not in {"allUsers", "allAuthenticatedUsers"}
                 and after.get("role") not in {"roles/owner", "roles/editor"},

@@ -12,6 +12,22 @@ def resource(kind, after):
 
 
 class PlanPolicyTests(unittest.TestCase):
+    def test_project_level_operator_access_is_rejected(self):
+        for role in ("roles/compute.osAdminLogin", "roles/iap.tunnelResourceAccessor"):
+            with self.subTest(role=role), self.assertRaisesRegex(ValueError, "project scope"):
+                check_resource(resource("google_project_iam_member", {"role": role}))
+
+    def test_iap_requires_ssh_condition_at_new_module_address(self):
+        grant = resource("google_iap_tunnel_instance_iam_member", {
+            "role": "roles/iap.tunnelResourceAccessor",
+            "condition": [{"expression": "destination.port == 22"}],
+        })
+        grant["address"] = 'module.bastion_access.google_iap_tunnel_instance_iam_member.ssh["group:ops@example.invalid"]'
+        check_resource(grant)
+        grant["change"]["after"]["condition"] = []
+        with self.assertRaisesRegex(ValueError, "SSH-only"):
+            check_resource(grant)
+
     def test_nat_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Forbidden"):
             check_resource(resource("google_compute_router_nat", {}))

@@ -16,7 +16,7 @@ variables {
 }
 run "two_endpoint_ha" {
   command = plan
-  module { source = "../../modules/20-vpn" }
+  module { source = "../../modules/25-vpn" }
   assert {
     condition     = length(google_compute_vpn_tunnel.aws) == 2 && google_compute_external_vpn_gateway.aws[0].redundancy_type == "TWO_IPS_REDUNDANCY"
     error_message = "2 endpoint topology가 GCP 양쪽 interface를 사용해야 합니다."
@@ -36,7 +36,7 @@ run "two_endpoint_ha" {
 }
 run "four_endpoint_ha" {
   command = plan
-  module { source = "../../modules/20-vpn" }
+  module { source = "../../modules/25-vpn" }
   variables {
     peer_interfaces = { "0" = "198.51.100.10", "1" = "198.51.100.11", "2" = "198.51.100.12", "3" = "198.51.100.13" }
     tunnels = {
@@ -54,19 +54,19 @@ run "four_endpoint_ha" {
 }
 run "disabled_tunnels_rejected" {
   command = plan
-  module { source = "../../modules/20-vpn" }
+  module { source = "../../modules/25-vpn" }
   variables { enabled = false }
   expect_failures = [var.tunnels]
 }
 run "empty_secret_rejected" {
   command = plan
-  module { source = "../../modules/20-vpn" }
+  module { source = "../../modules/25-vpn" }
   variables { shared_secrets = { aws-a = "", aws-b = "TEST-ONLY-SHARED-SECRET-B" } }
   expect_failures = [var.shared_secrets]
 }
 run "default_import_rejected" {
   command = plan
-  module { source = "../../modules/20-vpn" }
+  module { source = "../../modules/25-vpn" }
   variables { aws_cidrs = ["0.0.0.0/0"] }
   expect_failures = [var.aws_cidrs]
 }
