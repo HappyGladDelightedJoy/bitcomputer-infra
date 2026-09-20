@@ -57,7 +57,7 @@ python gcp/scripts/validate.py --init
 
 Provider가 이미 준비됐다면 `--init`을 생략합니다. [검증 기록](docs/verification.md)에 범위와 결과를 남겼습니다. 운영 스크립트는 `--execute`가 없으면 API를 호출하지 않고 명령만 보여줍니다. 실제 변경에는 `--confirm-project`가 필요합니다.
 
-차트 검사는 Python 환경에 PyYAML 6.0.3을 설치하고 공식 ESO 2.1.0 차트를 미리 받은 뒤 함께 실행합니다. 설치/다운로드는 인터넷이 있는 제작 환경에서 수행합니다.
+차트 검사는 Python 환경에 PyYAML 6.0.3을 설치하고 공식 ESO 2.10.0 차트를 미리 받은 뒤 함께 실행합니다. 설치/다운로드는 인터넷이 있는 제작 환경에서 수행합니다.
 
 ```sh
 python gcp/scripts/validate.py --helm helm --eso-chart PATH_TO_EXTERNAL_SECRETS_CHART

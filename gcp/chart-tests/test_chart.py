@@ -111,7 +111,7 @@ class ChartTests(unittest.TestCase):
 
     def test_actual_eso_chart_uses_mirror_for_all_three_deployments(self):
         data = release()
-        data['externalSecrets'] = {'version': '2.1.0', 'image':
+        data['externalSecrets'] = {'version': '2.10.0', 'image':
             'asia-northeast3-docker.pkg.dev/emr-dr-example/emr-mirror/external-secrets@sha256:' + 'd' * 64}
         values = eso_values(fixture(), data)
         docs = render(values, os.environ['ESO_CHART_PATH'], 'external-secrets')

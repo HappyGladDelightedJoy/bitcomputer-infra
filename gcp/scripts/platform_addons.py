@@ -13,7 +13,7 @@ def eso_values(outputs, release):
     info = outputs['service_handoff']['value']
     require(info['workload_identity_enabled'], 'Workload Identity 연결 apply가 필요합니다')
     addon = release['externalSecrets']
-    require(addon['version'] == '2.1.0', '검증한 ESO 차트 2.1.0을 사용하세요. 업그레이드 시 렌더 테스트도 갱신하세요')
+    require(addon['version'] == '2.10.0', '검증한 ESO 차트 2.10.0을 사용하세요. 업그레이드 시 렌더 테스트도 갱신하세요')
     image = addon['image']
     require(re.fullmatch(re.escape(infra['artifact_registry']['mirror']) + r'/external-secrets@sha256:[0-9a-f]{64}', image) is not None, 'ESO 미러 이미지 digest가 필요합니다')
     repository, digest = image.split('@')

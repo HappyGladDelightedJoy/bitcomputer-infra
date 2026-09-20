@@ -15,7 +15,7 @@ def main(argv=None):
     parser.add_argument("--terraform", default="terraform")
     parser.add_argument("--init", action="store_true", help="Provider 다운로드를 허용하는 로컬 init; GCP API는 호출하지 않음")
     parser.add_argument("--helm", help="지정하면 GCP/ESO 실제 차트 렌더 검사도 실행합니다")
-    parser.add_argument("--eso-chart", help="미리 받은 ESO 2.1.0 차트 디렉터리")
+    parser.add_argument("--eso-chart", help="미리 받은 ESO 2.10.0 차트 디렉터리 또는 tgz")
     args = parser.parse_args(argv)
     root = Path(__file__).resolve().parents[1]
     terraform = shutil.which(args.terraform)

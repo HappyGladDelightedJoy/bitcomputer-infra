@@ -54,7 +54,7 @@ python gcp/scripts/handoff.py --help
 | --- | --- | --- |
 | emr-images | frontend, Redis 호환 수정이 포함된 spring-boot | GKE의 업무 Pod |
 | emr-mirror | Cloud SQL Auth Proxy, external-secrets | Spring Pod의 SQL sidecar, ESO/controller/webhook |
-| emr-charts | emr-gcp-dr 0.1.0, external-secrets 2.1.0 | Bastion Helm이 가져오는 Kubernetes 선언 |
+| emr-charts | emr-gcp-dr 0.1.0, external-secrets 2.10.0 | Bastion Helm이 가져오는 Kubernetes 선언 |
 
 앱 이미지는 기존 앱 CI의 테스트·빌드·스캔을 통과한 버전을 사용합니다. 아직 AWS에 없는 수정 브랜치 이미지는 기존 EMR Dockerfile로 제작 PC/CI에서 빌드·스캔 후 GCP에 게시해야 합니다. 이번 변경은 EMR main CI에 GCP 자동 push를 연결하지 않습니다. 배포 산출물 목록에 실제 앱 commit과 digest를 기록합니다.
 
@@ -73,11 +73,11 @@ python gcp/scripts/mirror.py --terraform-output gcp/build/operator/service-input
 gcloud auth print-access-token | helm registry login asia-northeast3-docker.pkg.dev --username oauth2accesstoken --password-stdin
 helm package gcp/deployment/chart --destination gcp/build/operator
 helm push gcp/build/operator/emr-gcp-dr-0.1.0.tgz oci://asia-northeast3-docker.pkg.dev/PROJECT_ID/emr-charts
-helm pull oci://ghcr.io/external-secrets/charts/external-secrets --version 2.1.0 --destination gcp/build/operator
-helm push gcp/build/operator/external-secrets-2.1.0.tgz oci://asia-northeast3-docker.pkg.dev/PROJECT_ID/emr-charts
+helm pull oci://ghcr.io/external-secrets/charts/external-secrets --version 2.10.0 --destination gcp/build/operator
+helm push gcp/build/operator/external-secrets-2.10.0.tgz oci://asia-northeast3-docker.pkg.dev/PROJECT_ID/emr-charts
 ```
 
-검토한 ESO 차트 manifest digest는 `sha256:447e6cdcc323b70bcc4f487672f7ca98ba581ba9b68789be87ce159a6caeed9c`입니다. 차트를 바꾸면 테스트 기준도 갱신합니다. Artifact Registry 태그는 immutable이므로 바뀐 차트를 기존 버전으로 덮어쓰지 않습니다.
+검토한 ESO 2.10.0 차트 archive SHA-256은 `b96e948fff3674638b5d3f9e43886f3796e04739c4b4127929aed2ddac7d1418`, 이미지 digest는 `sha256:7881e1d92c771428f4f180f607b7418515a577094f911fd72cd8740f0234450e`입니다. 차트나 이미지를 바꾸면 테스트 기준도 갱신합니다. Artifact Registry 태그는 immutable이므로 바뀐 차트를 기존 버전으로 덮어쓰지 않습니다.
 
 `deployment/release.json.example`에 실제 이미지 digest와 검증한 앱 revision을 채웁니다. `redis_tls_compatible`은 이 앱 변경을 포함해 검증했다는 릴리스 기록이며 바이너리를 자동 분석하는 기능은 아닙니다.
 
@@ -118,7 +118,7 @@ export KUBECONFIG="$PWD/dr.kubeconfig"
 export DR_CONTEXT="gke_${DR_PROJECT}_asia-northeast3_emr-platform-dr"
 gcloud auth print-access-token | helm registry login asia-northeast3-docker.pkg.dev --username oauth2accesstoken --password-stdin
 python3 scripts/platform_addons.py --terraform-output service-inputs.json --release release.json --output eso-values.json
-helm upgrade --install external-secrets oci://asia-northeast3-docker.pkg.dev/PROJECT_ID/emr-charts/external-secrets --version 2.1.0 --namespace external-secrets --create-namespace --kube-context "$DR_CONTEXT" --kubeconfig "$KUBECONFIG" -f eso-values.json --wait --timeout 10m
+helm upgrade --install external-secrets oci://asia-northeast3-docker.pkg.dev/PROJECT_ID/emr-charts/external-secrets --version 2.10.0 --namespace external-secrets --create-namespace --kube-context "$DR_CONTEXT" --kubeconfig "$KUBECONFIG" -f eso-values.json --wait --timeout 10m
 python3 scripts/service.py prepare --terraform-output service-inputs.json --release release.json --values-output prepare-values.json --config dr-config.json --kubeconfig "$KUBECONFIG"
 python3 scripts/service.py prepare --terraform-output service-inputs.json --release release.json --values-output prepare-values.json --config dr-config.json --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
 ```

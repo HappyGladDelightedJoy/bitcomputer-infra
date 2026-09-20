@@ -8,7 +8,7 @@
     "sqlProxy": "asia-northeast3-docker.pkg.dev/replace-project-id/emr-mirror/cloud-sql-proxy@sha256:REPLACE_WITH_DIGEST"
   },
   "externalSecrets": {
-    "version": "2.1.0",
+    "version": "2.10.0",
     "image": "asia-northeast3-docker.pkg.dev/replace-project-id/emr-mirror/external-secrets@sha256:REPLACE_WITH_DIGEST"
   }
 }

@@ -4,9 +4,9 @@
 
 | 검사 | 결과 |
 | --- | --- |
-| Python handoff·GKE 운영·미러링·배포·smoke | 47개 통과 |
+| Python handoff·GKE 운영·미러링·배포·smoke | 49개 통과 |
 | Terraform plan 정책 검사 자체의 회귀 테스트 | 9개 통과 |
-| Helm 실제 렌더: GCP 앱 차트·ESO 2.1.0 | 10개 통과 |
+| Helm 실제 렌더: GCP 앱 차트·ESO 2.10.0 | 10개 통과 |
 | Bootstrap Terraform mock | 2개 통과 |
 | DR Terraform mock | 27개 통과 |
 | mock plan의 리소스/출력 정책 검사 | Bootstrap 46개, DR 464개 resource change 검사 통과 |
@@ -14,6 +14,8 @@
 | 기존 AWS Python 회귀 테스트 | 기반 브랜치 단계에서 356개 통과; 이후 변경도 gcp/에 한정 |
 
 검증 도구: Terraform 1.16.0, lock된 Google Provider 7.46.1, Python 3.12.14, Helm 3.19.0, PyYAML 6.0.3. 실제 GCP 자격 증명 없이 mock provider로 실행했습니다. 운영 스크립트 CLI의 handoff 생성·create/standby/smoke dry-run도 확인했습니다. Resource change 수는 테스트 시나리오를 합한 값이며 실제 배포 리소스 수가 아닙니다.
+
+ESO 2.1.0 이미지에서 수정 가능한 Critical `CVE-2026-33186`이 확인되어 2.10.0으로 올렸습니다. 검증한 2.10.0 이미지 digest는 `sha256:7881e1d92c771428f4f180f607b7418515a577094f911fd72cd8740f0234450e`이며 수정 가능한 Critical은 0개입니다. 남은 High 2개는 이번 검증의 수용 기준에 포함했습니다. 실제 2.10.0 차트 렌더에서 controller·webhook·cert-controller 세 Deployment가 모두 같은 미러 digest를 사용함을 확인했습니다.
 
 초기 Windows 검사에서 PyYAML 접근 권한과 Git 작업 트리 소유자 차이로 발생한 실행 환경 문제는 의존성 접근 및 프로세스 범위의 `safe.directory` 설정으로 해결했습니다. 이를 위해 AWS 코드를 수정하지 않았습니다.
 
@@ -32,7 +34,7 @@ Bastion 고정 내부 IP, Filestore 초기 소유권 설정용 관리자 /32, Ba
 
 ```sh
 python gcp/scripts/validate.py --init
-# PyYAML을 설치하고 검토한 ESO 2.1.0 차트를 준비한 뒤:
+# PyYAML을 설치하고 검토한 ESO 2.10.0 차트를 준비한 뒤:
 python gcp/scripts/validate.py --helm helm --eso-chart PATH_TO_UNPACKED_ESO_CHART
 ```
 
