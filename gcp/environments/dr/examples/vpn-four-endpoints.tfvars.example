@@ -14,4 +14,3 @@ tunnels = {
   aws-d = { gateway_interface = 1, peer_interface = 3, local_bgp_ip = "169.254.13.1", peer_bgp_ip = "169.254.13.2", bgp_cidr = "169.254.13.0/30", peer_asn = 64512 }
 }
 # shared_secrets = 민감 입력; 키는 aws-a, aws-b, aws-c, aws-d입니다.
-

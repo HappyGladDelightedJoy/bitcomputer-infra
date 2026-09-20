@@ -32,4 +32,3 @@ run "missing_peer_rejected" {
   }
   expect_failures = [var.tunnels]
 }
-

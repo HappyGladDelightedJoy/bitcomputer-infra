@@ -83,4 +83,3 @@ variable "shared_secrets" {
     error_message = "각 tunnel에 별도 sensitive shared secret(16자 이상)을 제공하세요."
   }
 }
-

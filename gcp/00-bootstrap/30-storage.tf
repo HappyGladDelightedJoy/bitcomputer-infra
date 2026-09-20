@@ -20,4 +20,3 @@ resource "google_storage_bucket" "tools" {
   lifecycle { prevent_destroy = true }
   depends_on = [google_project_service.required]
 }
-

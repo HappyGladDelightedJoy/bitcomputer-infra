@@ -83,4 +83,3 @@ resource "google_compute_network_peering_routes_config" "psa" {
   import_custom_routes = true
   export_custom_routes = true
 }
-

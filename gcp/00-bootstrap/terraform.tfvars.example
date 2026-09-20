@@ -7,4 +7,3 @@ repository_names = {
   mirror = "emr-mirror"
   charts = "emr-charts"
 }
-

@@ -48,4 +48,3 @@ output "service_handoff" {
     workload_identity_enabled = var.enable_workload_identity_bindings
   })
 }
-

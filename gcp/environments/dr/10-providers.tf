@@ -7,4 +7,3 @@ provider "google" {
     managed_by  = "terraform"
   }
 }
-

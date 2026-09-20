@@ -34,4 +34,3 @@ resource "google_dns_record_set" "apex" {
   ttl          = 300
   rrdatas      = ["199.36.153.8", "199.36.153.9", "199.36.153.10", "199.36.153.11"]
 }
-

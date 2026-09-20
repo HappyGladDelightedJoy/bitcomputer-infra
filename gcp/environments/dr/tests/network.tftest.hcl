@@ -35,4 +35,3 @@ run "overlap_rejected" {
   }
   expect_failures = [google_compute_network.main]
 }
-

@@ -70,4 +70,3 @@ resource "google_sql_database" "mysql" {
   deletion_policy = "ABANDON"
   lifecycle { prevent_destroy = true }
 }
-

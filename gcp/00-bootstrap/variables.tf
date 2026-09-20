@@ -22,4 +22,3 @@ variable "repository_names" {
   type    = object({ images = string, mirror = string, charts = string })
   default = { images = "emr-images", mirror = "emr-mirror", charts = "emr-charts" }
 }
-

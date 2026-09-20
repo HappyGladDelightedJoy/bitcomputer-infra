@@ -70,4 +70,3 @@ run "default_import_rejected" {
   variables { aws_cidrs = ["0.0.0.0/0"] }
   expect_failures = [var.aws_cidrs]
 }
-

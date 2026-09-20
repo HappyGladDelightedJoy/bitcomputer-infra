@@ -8,4 +8,3 @@ output "gateway" {
     tunnel_names       = [for t in google_compute_vpn_tunnel.aws : t.name]
   } : null
 }
-

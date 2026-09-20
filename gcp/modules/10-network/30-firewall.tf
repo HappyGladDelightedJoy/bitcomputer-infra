@@ -88,4 +88,3 @@ resource "google_compute_firewall" "gateway_probes" {
     ports    = var.gateway_backend_ports
   }
 }
-

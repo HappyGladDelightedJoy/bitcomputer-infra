@@ -92,4 +92,3 @@ resource "google_compute_router_peer" "aws" {
   enable_ipv6     = false
   import_policies = [google_compute_router_route_policy.aws_import[0].name]
 }
-
