@@ -5,7 +5,8 @@ locals {
     "dns.googleapis.com", "servicenetworking.googleapis.com", "sqladmin.googleapis.com",
     "redis.googleapis.com", "file.googleapis.com", "storage.googleapis.com",
     "artifactregistry.googleapis.com", "secretmanager.googleapis.com",
-    "logging.googleapis.com", "monitoring.googleapis.com", "serviceusage.googleapis.com"
+    "logging.googleapis.com", "monitoring.googleapis.com", "serviceusage.googleapis.com",
+    "certificatemanager.googleapis.com"
   ])
 }
 resource "google_project_service" "required" {
@@ -14,4 +15,3 @@ resource "google_project_service" "required" {
   service            = each.key
   disable_on_destroy = false
 }
-

@@ -60,5 +60,5 @@ def live_cluster():
         "workloadIdentityConfig": {"workloadPool": "emr-dr-example.svc.id.goog"},
         "controlPlaneEndpointsConfig": {"dnsEndpointConfig": {"allowExternalTraffic": False}, "ipEndpointsConfig": {"enablePublicEndpoint": False}},
         "masterAuthorizedNetworksConfig": {"enabled": True, "privateEndpointEnforcementEnabled": True, "cidrBlocks": [{"cidrBlock": "10.80.0.2/32"}]},
-        "nodePools": [{"name": "default-pool", "status": "RUNNING", "config": {"serviceAccount": "emr-platform-dr-node@emr-dr-example.iam.gserviceaccount.com", "machineType": "e2-standard-4", "tags": ["emr-platform-dr-node"]}}],
+        "nodePools": [{"name": "default-pool", "status": "RUNNING", "config": {"serviceAccount": "emr-platform-dr-node@emr-dr-example.iam.gserviceaccount.com", "machineType": "e2-standard-4", "tags": ["emr-platform-dr-node"], "workloadMetadataConfig": {"mode": "GKE_METADATA"}}}],
     }

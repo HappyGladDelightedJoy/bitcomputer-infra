@@ -63,3 +63,8 @@ variable "tools_bucket_name" {
   type    = string
   default = null
 }
+
+variable "sql_enabled" {
+  type    = bool
+  default = false
+}

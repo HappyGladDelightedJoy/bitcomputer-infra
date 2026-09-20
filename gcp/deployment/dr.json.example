@@ -21,6 +21,6 @@
   "kubernetes": {
     "namespace": "bitcomputer",
     "required_deployments": ["frontend", "spring-boot"],
-    "required_claims": []
+    "required_claims": ["emr-files"]
   }
 }

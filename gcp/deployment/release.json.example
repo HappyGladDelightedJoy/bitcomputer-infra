@@ -1,0 +1,14 @@
+{
+  "version": "0.1.0",
+  "app_revision": "REPLACE_WITH_TESTED_40_CHARACTER_COMMIT",
+  "redis_tls_compatible": true,
+  "images": {
+    "frontend": "asia-northeast3-docker.pkg.dev/replace-project-id/emr-images/frontend@sha256:REPLACE_WITH_DIGEST",
+    "springBoot": "asia-northeast3-docker.pkg.dev/replace-project-id/emr-images/spring-boot@sha256:REPLACE_WITH_DIGEST",
+    "sqlProxy": "asia-northeast3-docker.pkg.dev/replace-project-id/emr-mirror/cloud-sql-proxy@sha256:REPLACE_WITH_DIGEST"
+  },
+  "externalSecrets": {
+    "version": "2.1.0",
+    "image": "asia-northeast3-docker.pkg.dev/replace-project-id/emr-mirror/external-secrets@sha256:REPLACE_WITH_DIGEST"
+  }
+}

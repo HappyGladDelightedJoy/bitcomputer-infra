@@ -33,7 +33,7 @@ def command_plan(config, operation):
             f"--disk-size={cluster['disk_size_gb']}", "--disk-type=pd-balanced", "--image-type=COS_CONTAINERD",
             f"--max-pods-per-node={cluster['max_pods_per_node']}", f"--release-channel={cluster['release_channel']}",
             f"--service-account={infra['node_service_account']}", "--scopes=https://www.googleapis.com/auth/cloud-platform",
-            f"--tags={infra['node_network_tag']}", f"--workload-pool={infra['project_id']}.svc.id.goog",
+            f"--tags={infra['node_network_tag']}", f"--workload-pool={infra['project_id']}.svc.id.goog", "--workload-metadata=GKE_METADATA",
             "--gateway-api=standard", "--addons=HttpLoadBalancing,HorizontalPodAutoscaling,GcePersistentDiskCsiDriver,GcpFilestoreCsiDriver",
             "--enable-shielded-nodes", "--shielded-secure-boot", "--shielded-integrity-monitoring",
             "--no-enable-basic-auth", "--no-issue-client-certificate", "--no-enable-autoscaling", "--no-enable-autoprovisioning",
@@ -89,6 +89,7 @@ def validate_live_cluster(config, live):
     require(pool.get("status") == "RUNNING", "Node pool이 RUNNING 상태가 아닙니다")
     node = pool.get("config") or {}
     require(node.get("serviceAccount") == infra["node_service_account"], "기존 node service account가 다릅니다")
+    require((node.get("workloadMetadataConfig") or {}).get("mode") == "GKE_METADATA", "Node pool의 GKE metadata server가 활성화되지 않았습니다")
     require(node.get("machineType") == desired["machine_type"], "기존 node machine type이 다릅니다")
     require(infra["node_network_tag"] in node.get("tags", []), "Node firewall tag가 없습니다")
 

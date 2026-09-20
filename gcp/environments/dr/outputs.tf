@@ -32,3 +32,20 @@ output "vpn" { value = module.vpn.gateway }
 output "app_service_account" { value = module.security.service_account_emails["app"] }
 output "redis_tls_enabled" { value = var.redis_enabled ? var.redis_tls_enabled : null }
 
+output "service_handoff" {
+  description = "GCP 전용 DR 차트용 비민감 설정. DNS 인증 CNAME은 Route 53에 사전 등록합니다."
+  value = merge(module.platform.edge == null ? {
+    domain          = null, address_name = null, address = null, certificate_map = null,
+    security_policy = null, dns_authorization = []
+    } : module.platform.edge, {
+    app_service_account       = module.security.service_account_emails["app"]
+    app_ksa                   = var.app_kubernetes_service_account
+    eso_ksa                   = var.eso_kubernetes_service_account
+    filestore_instance        = var.filestore_enabled ? "${var.name}-files" : null
+    filestore_zone            = var.zone
+    filestore_capacity_gb     = var.filestore_capacity_gb
+    redis_tls_enabled         = var.redis_enabled && var.redis_tls_enabled
+    workload_identity_enabled = var.enable_workload_identity_bindings
+  })
+}
+

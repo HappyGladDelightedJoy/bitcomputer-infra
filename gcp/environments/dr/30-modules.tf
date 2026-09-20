@@ -65,6 +65,7 @@ module "security" {
   region                            = var.region
   repository_names                  = var.repository_names
   tools_bucket_name                 = var.tools_bucket_name
+  sql_enabled                       = var.sql_enabled
 }
 
 module "bastion_access" {
@@ -90,6 +91,7 @@ module "platform" {
   region                  = var.region
   subnetwork              = module.network.subnetwork
   zone                    = var.zone
+  service_domain          = var.service_domain
 }
 
 module "app" {

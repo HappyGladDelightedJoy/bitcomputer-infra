@@ -10,7 +10,8 @@
 - Cloud SQL 외부 복제는 명시적인 입력이 있을 때만 구성한다. 빈 독립 DB를 DR 준비 완료로 취급하지 않는다.
 - DB 승격·AWS로의 역동기화·Route 53 전환은 자동 실행하지 않는다. 노드 축소에는 별도의 확인을 요구한다.
 - 일반 인터넷 egress와 Cloud NAT, 공인 VM IP는 사용하지 않는다. IAP의 제한된 SSH 인바운드는 허용한다.
-- 파일·DB 복제의 실동작, 앱의 GCP values 변경, AWS VPN 연결 반대쪽 작업은 배포 전 통합 검증 항목이다.
+- `service_domain`을 설정하면 HTTPS IP·인증서·Cloud Armor를 준비하고, GCP 전용 차트가 GKE Gateway·ESO 연결·frontend/Spring Boot·Filestore PV/PVC를 배포한다. 앱은 Redis 호환 수정이 포함된 이미지를 사용한다.
+- 파일·DB 복제의 실동작, 앱 배포 결과, AWS VPN 연결 반대쪽 작업은 계정에서 수행할 통합 검증 항목이다. 구현 범위와 실행 순서는 [서비스 배포 런북](service-deployment.md)을 따른다.
 
 ## 관리 경계
 
@@ -45,7 +46,7 @@ root output `handoff`의 값은 다음 형식이다. 값이 없는 선택 리소
   "bastion": {"name": "emr-platform-dr-bastion", "zone": "asia-northeast3-a", "private_ip": "10.80.0.2"},
   "artifact_registry": {"images": "asia-northeast3-docker.pkg.dev/example-project/emr-images", "mirror": "asia-northeast3-docker.pkg.dev/example-project/emr-mirror", "charts": "asia-northeast3-docker.pkg.dev/example-project/emr-charts"},
   "sql": {"instance_name": "emr-platform-dr-mysql", "connection_name": "example-project:asia-northeast3:emr-platform-dr-mysql", "private_ip": "10.90.0.2", "database_name": "bitcomputer", "role": "primary"},
-  "redis": {"host": "10.90.1.2", "port": 6379},
+  "redis": {"host": "10.90.1.2", "port": 6378},
   "filestore": {"ip_address": "10.90.2.2", "file_share": "emr"},
   "app_bucket": "example-project-emr-platform-dr-files",
   "secrets": {"app_secret_id": "emr-platform-dr-app", "eso_service_account": "emr-platform-dr-eso@example-project.iam.gserviceaccount.com"}

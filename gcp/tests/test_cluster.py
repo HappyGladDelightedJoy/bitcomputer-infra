@@ -28,6 +28,13 @@ class FakeCloud:
 
 
 class ClusterTests(unittest.TestCase):
+    def test_node_metadata_identity_is_required_for_eso_and_sql_proxy(self):
+        self.assertIn('--workload-metadata=GKE_METADATA', command_plan(config(), 'create')[0])
+        live = live_cluster()
+        live['nodePools'][0]['config']['workloadMetadataConfig'] = {'mode': 'GCE_METADATA'}
+        with self.assertRaises(ConfigError):
+            validate_live_cluster(config(), live)
+
     def test_create_has_private_identity_and_named_ranges(self):
         commands = command_plan(config(), "create")
         self.assertEqual(len(commands), 1)

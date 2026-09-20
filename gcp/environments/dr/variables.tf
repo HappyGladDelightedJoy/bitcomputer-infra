@@ -122,7 +122,7 @@ variable "aws_cidrs" {
 }
 variable "gateway_backend_ports" {
   type        = list(string)
-  default     = ["80", "443", "8080"]
+  default     = ["80", "443", "3000", "8080"]
   description = "global external GKE Gateway backend/health check 포트."
   validation {
     condition     = alltrue([for p in var.gateway_backend_ports : try(tonumber(p) >= 1 && tonumber(p) <= 65535, false)])

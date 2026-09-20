@@ -132,39 +132,9 @@ python3 scripts/smoke.py --mode platform --config dr-config.json --kubeconfig "$
 
 ## 7. OCI 산출물·시크릿·앱 연결
 
-이 저장소가 만드는 Artifact Registry는 세 종류입니다.
+[서비스 배포 런북](service-deployment.md)의 로컬 Terraform 진입점 준비 → 이미지/차트 게시 → Secret/파일 준비 → Bastion ESO/prepare → 수동 승격 후 activate 순서를 사용합니다.
 
-| 저장소 | 게시할 산출물 | 사용하는 주체 |
-| --- | --- | --- |
-| `emr-images` | frontend, Spring Boot 등 DR에 필요한 앱 이미지 | GKE kubelet |
-| `emr-mirror` | ESO 등 외부 플랫폼 이미지, 필요 시 도구 sidecar | GKE kubelet |
-| `emr-charts` | 앱과 외부 플랫폼의 OCI Helm 차트 | Bastion Helm 또는 향후 GCP 독립 CD |
-
-이미지와 차트는 장애 전에 인터넷이 있는 CI/제작 환경에서 게시합니다. Repository 생성만으로 이미지가 복사되지 않습니다. AWS ECR에서 장애 후 가져오는 절차에 의존하지 않습니다. 태그는 immutable이므로 같은 태그에 다른 digest를 덮어쓰지 않고 검증한 릴리스 버전을 사용합니다. 이 브랜치는 GitHub Actions의 GCP 게시 workflow를 추가하지 않습니다.
-
-Bastion은 Registry 읽기 권한만 있습니다. 실제 존재하는 차트와 GCP overlay를 확보한 뒤:
-
-```sh
-gcloud auth print-access-token | helm registry login asia-northeast3-docker.pkg.dev --username oauth2accesstoken --password-stdin
-helm template bitcomputer oci://asia-northeast3-docker.pkg.dev/PROJECT_ID/emr-charts/bitcomputer --version CHART_VERSION --namespace bitcomputer -f reviewed-gcp-values.yaml > rendered.yaml
-# 렌더링에서 AWS 주소·AI/MQ/ArangoDB·AWS StorageClass·원하지 않는 seed Job이 없는지 확인
-helm upgrade --install bitcomputer oci://asia-northeast3-docker.pkg.dev/PROJECT_ID/emr-charts/bitcomputer --version CHART_VERSION --namespace bitcomputer --create-namespace -f reviewed-gcp-values.yaml --wait --timeout 15m
-```
-
-ESO 플랫폼 차트와 SecretStore/ExternalSecret은 앱보다 먼저 배포합니다. 앱 Secret Manager는 **secret container만 생성**하며 버전 값은 운영자가 넣습니다. 평문을 명령 인자나 저장소에 쓰지 않고 접근이 제한된 로컬 파일을 사용해 `gcloud secrets versions add SECRET_ID --data-file=PRIVATE_FILE --project=PROJECT_ID`로 등록합니다. 코드의 secret 읽기 권한은 ESO와 운영 Bastion이 해당 앱 secret 한 개를 읽는 범위입니다. 서비스별 KSA annotation도 설정합니다.
-
-현재 앱/차트의 AWS 설정을 그대로 쓸 수 없습니다. 최소한 다음을 별도 앱/GitOps 변경에서 검증해야 합니다.
-
-- DR profile, AI/MQ/ArangoDB 비활성화, Registry 주소, GKE GatewayClass·HealthCheckPolicy·HTTPRoute·외부 주소/인증서.
-- Spring datasource를 Cloud SQL로, Redis를 Memorystore로 변경. 기본 SQL TLS 강제·Redis TLS+AUTH에 맞는 CA/클라이언트 설정. Java datasource의 기존 `useSSL=false` 기본값을 그대로 쓰지 않기.
-- 복제 데이터 위에서 `SPRING_JPA_HIBERNATE_DDL_AUTO=validate` 또는 검토한 값, `SPRING_SQL_INIT_MODE=never`. 별도 Java 초기화 코드나 seed Job이 있다면 이 옵션만으로 꺼지지 않으므로 개별 확인.
-- GCP SecretStore/Workload Identity, 파일 경로·PVC·Filestore, 수기 진단서 PDF 보존. Cloud Storage는 AWS S3 SDK 설정을 주소만 바꿔 자동 호환하지 않음.
-- 기존 `values-gcp-dr.yaml`의 profile·외부 시크릿·스토리지·ingress 비활성화 항목을 확인. 이 파일의 존재만으로 배포 완료를 판단하지 않기.
-- AWS 가용성과 무관하게 GCP 로그인/세션/파일 조회가 가능한지 확인. Redis 세션 복제를 전제로 하지 않으며 필요하면 재로그인.
-
-Filestore를 켰다면 Bastion의 예약 IP /32에만 관리자 NFS 권한을 둡니다. Bastion에서 share를 마운트하고, 앱이 사용할 디렉터리에 실제 컨테이너의 UID/GID 소유권과 필요한 쓰기 권한을 설정합니다. 앱·노드 대역에는 ROOT_SQUASH가 적용되므로 PVC가 Bound인 것만으로 쓰기 가능하다고 판단하지 않습니다. 임의의 `chmod 777` 대신 PDF 생성·저장·재조회로 검증합니다. Terraform이 만든 Filestore는 static PV/PVC로 연결하며 동적 StorageClass로 또 하나의 Filestore를 생성하지 않습니다. [Filestore 초기 권한](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/persistent-volumes/filestore-csi-driver)
-
-외부 HTTPS Load Balancer, TLS 인증서·Cloud Armor 정책·앱 GitOps 선언은 이 Terraform 구현 범위 밖입니다. Gateway controller를 켜고 방화벽을 준비한 것이 외부 업무 접속 경로가 완성됐다는 뜻은 아닙니다. GCP GatewayClass는 이 네트워크 구성에 맞는 **global external Application Load Balancer**를 기준으로 준비합니다.
+이 브랜치의 GCP 전용 차트는 frontend·Spring Boot, SQL Auth Proxy, ESO, Filestore PV/PVC, GKE Gateway/HTTPRoute를 연결합니다. 기존 AWS 차트의 GCP values만 사용하지 않습니다. IAM·PGA·PSA 및 사용자 요청 흐름은 [모듈·통신 비교](network-and-modules.md)를 참고하세요.
 
 ## 8. 실제 리허설 후 standby
 
@@ -178,7 +148,7 @@ python3 scripts/smoke.py --mode active --config dr-config.json --kubeconfig "$KU
 
 1. VPN과 실제 binlog 복제, 정한 RPO 이내 지연과 test 데이터 일치.
 2. AWS 연결을 업무가 의존하지 않는 조건에서 GCP 로그인·환자 조회·접수·진료 저장·진료 완료·수기 진단서 PDF 저장/재조회.
-3. AI UI가 비활성화되고 MQ/AI endpoint 장애가 핵심 업무를 막지 않음.
+3. AI 기능 요청에 DR 제한 안내가 나오고 MQ/AI endpoint 장애가 핵심 업무를 막지 않음. 버튼을 모두 숨기는 변경은 아님.
 4. 테스트 전용 DB/복제본으로 승격·역방향 이관·failback을 리허설. 운영 replica를 리허설 때문에 무조건 승격하지 않음.
 5. 데이터/파일을 보존한 채 노드 0 → 활성화를 반복하고 실제 복구 소요 시간을 측정.
 
@@ -201,10 +171,10 @@ standby는 autoscaling을 먼저 끄고 **모든 지정 존의 default-pool을 0
 
    ```sh
    python3 scripts/cluster.py activate --config dr-config.json --execute --confirm-project "$DR_PROJECT"
-   python3 scripts/smoke.py --mode active --config dr-config.json --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
+   python3 scripts/smoke.py --mode platform --config dr-config.json --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
    ```
 
-5. SecretStore/ESO, DB 쓰기, 파일, HTTPS 인증서와 실제 핵심 업무를 확인합니다. GKE 생성·노드 증설에 필요한 quota가 확보되어 있어야 합니다.
+5. 갱신한 output으로 서비스 런북의 `service.py activate`와 `smoke.py --mode active`를 실행하고 SecretStore/ESO, DB 쓰기, 파일, HTTPS 인증서와 실제 핵심 업무를 확인합니다. GKE 생성·노드 증설에 필요한 quota가 확보되어 있어야 합니다.
 6. GCP 진입점으로 Route 53을 **수동 전환**하고 DNS 캐시/TTL이 남는 동안 두 클라우드에 쓰기가 나뉘지 않게 합니다. 전환 시각·최종 DB 위치·검증 결과를 기록합니다.
 
 SQL의 `sql_role=primary`는 수동 승격 이후 Terraform 구성을 맞추기 위한 값입니다. 승격 전에 그 값만 바꿔 apply하는 방식으로 DB를 승격하지 않습니다. GKE의 active/standby는 용량 설정일 뿐 DB 역할·DNS·사람의 DR 결정을 뜻하지 않습니다.
