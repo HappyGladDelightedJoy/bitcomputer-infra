@@ -62,3 +62,14 @@ run "redis_tls_opt_out_is_explicit" {
     error_message = "TLS opt-out도 AUTH를 비활성화하면 안 됩니다."
   }
 }
+run "source_password_exceeding_cloud_sql_limit_is_rejected" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    sql_enabled          = true
+    sql_role             = "replica"
+    external_source      = { host = "10.20.0.10", username = "replicator", database_version = "MYSQL_8_4" }
+    replication_password = "123456789012345678901234567890123"
+  }
+  expect_failures = [var.replication_password]
+}

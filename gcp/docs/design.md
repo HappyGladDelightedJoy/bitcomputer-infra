@@ -25,6 +25,8 @@ Terraform state는 bootstrap과 dr 두 개다. bootstrap은 로컬로 먼저 생
 - Bastion은 검증된 커스텀 이미지 self-link를 받는다. 부팅 시 인터넷에서 설치하지 않는다. 도구 묶음은 별도 GCS 경로로 준비할 수 있다.
 - SQL·파일·버킷에는 삭제 보호를 적용한다. Secret 값은 handoff에 포함하지 않는다. 민감한 Terraform 입력은 state에 남을 수 있으므로 GCS 접근을 제한한다.
 - 업무 앱은 AI 제외, RabbitMQ·ArangoDB·Bedrock·GPU 리소스를 만들지 않는다.
+- 신규 DR 데이터는 REGIONAL SQL·Filestore와 STANDARD_HA Redis를 기본으로 하되 생성 여부는 기존 enabled 입력으로 결정한다. 기존 단일 존 PoC는 명시적 override로 유지한다. HA 전환이 기존 데이터 이전을 자동 수행하지 않는다.
+- 활성 앱은 HPA·PDB와 존 분산을 사용한다. regional GKE의 제어 영역 HA와 앱/데이터 HA는 따로 검증한다. [설계 의도와 이관 경계](aws-intent-and-dr-readiness.md)를 따른다.
 
 ## Terraform → 스크립트 인터페이스
 

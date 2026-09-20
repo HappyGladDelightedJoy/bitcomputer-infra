@@ -20,7 +20,7 @@ resource "google_filestore_instance" "shared" {
   count                       = var.filestore_enabled ? 1 : 0
   project                     = var.project_id
   name                        = "${var.name}-files"
-  location                    = var.zone
+  location                    = var.filestore_tier == "REGIONAL" ? var.region : var.zone
   tier                        = var.filestore_tier
   deletion_protection_enabled = true
   deletion_protection_reason  = "DR 공유 파일 보존"

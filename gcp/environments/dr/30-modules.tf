@@ -40,6 +40,11 @@ module "data" {
   sql_enabled                    = var.sql_enabled
   sql_role                       = var.sql_role
   sql_tier                       = var.sql_tier
+  sql_availability_type          = var.sql_availability_type
+  sql_primary_zone               = var.sql_primary_zone
+  secondary_zone                 = var.secondary_zone
+  redis_tier                     = var.redis_tier
+  redis_primary_zone             = var.redis_primary_zone
   database_name                  = var.database_name
   external_source                = var.external_source
   replication_password           = var.replication_password
@@ -104,9 +109,11 @@ module "app" {
 }
 
 module "observability" {
-  source                = "../../modules/60-observability"
-  name                  = var.name
-  notification_channels = var.notification_channels
-  project_id            = var.project_id
-  sql_enabled           = var.sql_enabled
+  source                            = "../../modules/60-observability"
+  name                              = var.name
+  notification_channels             = var.notification_channels
+  project_id                        = var.project_id
+  sql_enabled                       = var.sql_enabled
+  sql_role                          = var.sql_role
+  sql_replica_lag_threshold_seconds = var.sql_replica_lag_threshold_seconds
 }

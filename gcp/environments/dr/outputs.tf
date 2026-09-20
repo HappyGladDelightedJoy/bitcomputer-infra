@@ -43,8 +43,10 @@ output "service_handoff" {
     eso_ksa                   = var.eso_kubernetes_service_account
     filestore_instance        = var.filestore_enabled ? "${var.name}-files" : null
     filestore_zone            = var.zone
+    filestore_location        = var.filestore_tier == "REGIONAL" ? var.region : var.zone
     filestore_capacity_gb     = var.filestore_capacity_gb
     redis_tls_enabled         = var.redis_enabled && var.redis_tls_enabled
     workload_identity_enabled = var.enable_workload_identity_bindings
   })
 }
+output "gitops_handoff" { value = module.gitops.handoff }

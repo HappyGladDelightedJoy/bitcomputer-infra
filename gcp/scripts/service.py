@@ -14,9 +14,13 @@ from common import (CommandError, ConfigError, kube_context, name, read_json,
 def export_inputs(outputs):
     fields = ('domain', 'address_name', 'certificate_map', 'security_policy',
               'app_service_account', 'app_ksa', 'eso_ksa', 'filestore_instance',
-              'filestore_zone', 'filestore_capacity_gb', 'redis_tls_enabled', 'workload_identity_enabled')
+              'filestore_capacity_gb', 'redis_tls_enabled', 'workload_identity_enabled')
+    edge = select(outputs['service_handoff']['value'], fields, 'service_handoff')
+    for key in ('filestore_location', 'filestore_zone'):
+        if key in outputs['service_handoff']['value']:
+            edge[key] = outputs['service_handoff']['value'][key]
     return {'handoff': {'value': sanitize_handoff(outputs['handoff']['value'])},
-            'service_handoff': {'value': select(outputs['service_handoff']['value'], fields, 'service_handoff')}}
+            'service_handoff': {'value': edge}}
 
 
 def build_values(outputs, release, *, activate=True):
@@ -45,11 +49,15 @@ def build_values(outputs, release, *, activate=True):
         name(item, 'KSA')
     service_account(edge['app_service_account'], infra['project_id'], 'app_service_account')
     name(edge['filestore_instance'], 'filestore_instance')
-    require(re.fullmatch(re.escape(infra['region']) + r'-[a-z]', edge['filestore_zone']) is not None, 'Filestore zone 불일치')
+    location = edge.get('filestore_location', edge.get('filestore_zone'))
+    require(isinstance(location, str) and re.fullmatch(re.escape(infra['region']) + r'(?:-[a-z])?', location) is not None,
+            'Filestore location/region 불일치')
     require(type(edge['filestore_capacity_gb']) is int and edge['filestore_capacity_gb'] >= 1024, 'Filestore 용량 오류')
     return {
         'projectId': infra['project_id'], 'appEnabled': activate,
         'namespace': app_parts[0], 'replicas': 2, 'images': images,
+        'autoscaling': {'enabled': True, 'minReplicas': 2, 'maxReplicas': 6,
+                        'targetCPUUtilizationPercentage': 70},
         'revision': release['app_revision'], 'chartVersion': release['version'],
         'registry': infra['artifact_registry']['charts'],
         'serviceAccount': {'name': app_parts[1], 'email': edge['app_service_account']},
@@ -60,7 +68,8 @@ def build_values(outputs, release, *, activate=True):
                 'connectionName': infra['sql']['connection_name'], 'database': infra['sql']['database_name']},
         'redis': infra['redis'],
         'filestore': {'ip': infra['filestore']['ip_address'], 'share': infra['filestore']['file_share'],
-                      'instance': edge['filestore_instance'], 'zone': edge['filestore_zone'],
+                      'instance': edge['filestore_instance'], 'location': location,
+                      'zone': edge.get('filestore_zone', ''),
                       'capacity': f"{edge['filestore_capacity_gb']}Gi"},
         'gateway': {'hostname': edge['domain'], 'addressName': edge['address_name'],
                     'certificateMap': edge['certificate_map'], 'securityPolicy': edge['security_policy']},
@@ -75,6 +84,12 @@ def check_writable_primary(live):
 def check_prepare_allowed(previous_values):
     require(previous_values.get('appEnabled') is not True,
             '운영 중인 릴리스를 prepare로 덮으면 앱이 삭제됩니다. prepare는 사전 준비에만 사용하세요')
+
+
+def check_gitops_owner(configmaps, namespace):
+    require(not any(item.get('metadata', {}).get('namespace') == namespace and item.get('data', {}).get('owner') == 'argocd'
+                    for item in configmaps.get('items', [])),
+            'Argo CD가 관리하는 배포입니다. Helm 대신 GitOps values를 변경하세요')
 
 
 def deployment_commands(values, values_file, chart, context, kubeconfig):
@@ -126,6 +141,9 @@ def main():
             return 0
         require(args.confirm_project == values['projectId'], '--confirm-project가 일치해야 합니다')
         require(Path(args.kubeconfig).is_file() and not Path(args.kubeconfig).is_symlink(), '격리된 kubeconfig 파일이 필요합니다')
+        owners = run_json(['kubectl', f'--context={kube_context(config)}', f'--kubeconfig={args.kubeconfig}',
+                          'get', 'configmap', '-A', '--field-selector=metadata.name=emr-dr-deployment-owner', '-o=json'])
+        check_gitops_owner(owners, values['namespace'])
         if not values['appEnabled']:
             flags = [f"--namespace={values['namespace']}", f'--kube-context={kube_context(config)}', f'--kubeconfig={args.kubeconfig}']
             existing = run_json(['helm', 'list', '--all', '--filter=^emr-dr$', '--output=json', *flags])

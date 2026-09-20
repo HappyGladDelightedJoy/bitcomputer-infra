@@ -3,7 +3,9 @@ resource "google_redis_instance" "cache" {
   project                 = var.project_id
   name                    = "${var.name}-redis"
   region                  = var.region
-  tier                    = "BASIC"
+  tier                    = var.redis_tier
+  location_id             = coalesce(var.redis_primary_zone, var.zone)
+  alternative_location_id = var.redis_tier == "STANDARD_HA" ? local.secondary_zone : null
   memory_size_gb          = var.redis_memory_gb
   redis_version           = "REDIS_7_2"
   authorized_network      = var.network

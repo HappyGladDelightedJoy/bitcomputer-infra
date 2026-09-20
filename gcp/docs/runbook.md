@@ -1,5 +1,7 @@
 # GCP DR 구축·운영 런북
 
+> 2026-09-21: 이 문서의 직접 Helm 배포는 기존 호환 경로입니다. 새 배포는 [사설 GitOps 런북](gitops-pilot-light.md)을 따릅니다. Argo 인수 후 같은 앱/ESO를 Helm으로 변경하지 않습니다.
+
 로컬 Terraform → GCP Bastion → gcloud GKE → kubectl/Helm 순서입니다. 아래 `PROJECT_ID`와 예제값은 실제 프로젝트 값으로 바꿉니다. **이 문서는 코드 검증 결과와 실제 배포 성공을 구분합니다.** 최초 구축 뒤 업무 리허설까지 마쳐야 DR 준비가 끝납니다.
 
 ## 1. 로컬 인증과 입력값
@@ -68,11 +70,14 @@ VPC에는 기본 인터넷 경로·NAT·VM 공인 IP가 없습니다. `199.36.15
 | --- | --- |
 | `sql_enabled`, `sql_role`, `external_source` | 외부 복제 replica 생성. 원본 private IPv4·엔진·계정·TLS/초기 적재 방식 |
 | `replication_password` | 민감 tfvars 또는 안전한 환경 변수. Git에 저장하지 않음 |
-| `redis_enabled`, `redis_tls_enabled` | 기본 TLS+AUTH. 앱 연결 설정과 CA 준비 |
-| `filestore_enabled` | PDF 등 공유 파일 보존이 필요한 경우. BASIC_HDD 최소 1TiB 비용 고려 |
+| `sql_availability_type`, `secondary_zone` | REGIONAL HA 및 별도 보조 존. 기존 PoC를 유지하면 ZONAL을 명시 |
+| `redis_enabled`, `redis_tier`, `redis_tls_enabled` | STANDARD_HA와 TLS+AUTH. 앱 연결 설정과 CA 준비 |
+| `filestore_enabled`, `filestore_tier` | REGIONAL 공유 파일. 서울 기본 용량 1TiB와 상시 비용 고려 |
 | `notification_channels` | 실제 수신자를 확인한 Monitoring 채널. 비어 있으면 알림 정책은 있어도 사람에게 통보되지 않음 |
 
 데이터 리소스와 PSA/state 버킷에는 삭제 보호를 둡니다. 정리할 때 설정에서 false로 바꾸는 것만으로 삭제되지 않을 수 있습니다. 이는 DR 준비 데이터가 실수로 없어지는 것을 방지하기 위한 설정입니다.
+
+기존 PoC의 BASIC/ZONAL 값을 새 기본값으로 덮어쓰기 전에 [HA 이관 주의점](aws-intent-and-dr-readiness.md)을 확인합니다. 특히 Filestore tier/location과 PV의 CSI source 변경은 파일 복사 및 새 PV/PVC 준비가 필요할 수 있습니다. 삭제 보호를 해제해 plan을 강제로 통과시키지 않습니다.
 
 ## 4. VPN과 RDS → Cloud SQL 복제 준비
 
@@ -82,11 +87,13 @@ GCP HA VPN을 먼저 만들고 출력된 2개 인터페이스 IP를 AWS 측 VPN 
 2. `terraform ... output vpn`의 GCP gateway IP를 기준으로 AWS Customer Gateway, Site-to-Site VPN 및 라우팅을 준비합니다. AWS 측은 기존 AWS state/담당 절차에서 관리하며 이 GCP root가 변경하지 않습니다.
 3. AWS에서 받은 외부 터널 IP·BGP IP/ASN·PSK를 DR 예제의 `peer_interfaces`, `tunnels`, `shared_secrets`에 넣습니다. 2개 또는 4개 터널을 지원하며 GCP의 두 gateway interface를 사용해야 합니다. PSK 파일은 Git에서 제외합니다.
 4. 두 방향 BGP 경로와 방화벽을 확인합니다. GCP는 명시한 AWS 대역만 가져오며 기본 경로를 가져오지 않습니다. Cloud SQL의 PSA 대역도 AWS에 광고하고 Service Networking peering의 custom route 교환을 사용합니다. AWS RDS SG/라우팅도 이 연결을 허용해야 합니다.
-5. RDS의 GTID/binlog 보존·복제 계정 권한·버전 호환·초기 적재 방법을 확인합니다. RDS endpoint가 IP로 바뀌는 경우 source representation의 host 갱신 절차가 필요합니다. 엔드포인트 DNS를 한 번 조회한 IP가 영구 고정이라고 가정하지 않습니다. Cloud SQL 외부 복제는 DB 사용자 계정을 복사하지 않으므로, 복제 시작 전에 대상 root 비밀번호·앱 DB 계정을 별도로 준비하고 앱 secret과 맞춥니다.
-6. source representation과 Cloud SQL replica 생성 후, 공식 절차의 `verifyExternalSync` → 초기 적재 → `startExternalSync`를 수행합니다. Terraform은 SQL API의 복제 리소스를 준비할 뿐 초기 적재나 복제 시작을 대신하지 않습니다. Cloud SQL 서비스 계정이 dump GCS를 읽어야 하는 방식이라면 해당 버킷에 한정된 읽기 권한도 별도로 준비합니다.
+5. RDS의 ROW binlog·보존 시간·복제 계정 권한·버전 호환·초기 적재 방법을 확인합니다. GTID 조건은 적재 방식에 따라 다릅니다. RDS endpoint의 IP가 바뀌면 source representation 갱신 절차가 필요합니다. DNS를 한 번 조회한 IP가 영구 고정이라고 가정하지 않습니다. Cloud SQL 외부 복제는 DB 사용자 계정을 복사하지 않으므로 대상 root 비밀번호·앱 DB 계정을 별도로 준비하고 앱 secret과 맞춥니다.
+6. source representation과 Cloud SQL replica 생성 후 `verifyExternalSyncSettings`의 오류·경고를 확인하고, 선택한 적재 방식의 준비를 마친 뒤 `startExternalSync`로 초기 적재·연속 복제를 시작합니다. managed import에서는 이 시작 요청이 원본의 초기 적재도 수행합니다. dump 방식은 일관된 dump·복제 위치와 GCS 파일을 먼저 준비합니다. Terraform은 초기 적재나 복제 시작을 대신하지 않습니다. dump를 사용하는 경우 Cloud SQL 서비스 계정에 해당 GCS 버킷의 읽기 권한도 별도로 준비합니다.
 7. replication 상태·지연·최근 적용 시각과 테스트 행의 실제 일치를 확인합니다. 생성 성공이나 VPN 연결 성공만으로 복제 성공을 판정하지 않습니다.
 
 DB 트래픽은 **VPN + PSA**로 연결합니다. 이 구현에서 Cloud SQL용 PSC endpoint를 중복 생성하지 않습니다. DB 복제에는 Redis 세션, EFS/PDF 파일, S3 객체가 포함되지 않습니다. 파일은 별도 GCS/Filestore 복사·검증 및 RPO를 정해야 합니다.
+
+[오프라인 복제 준비 도구](replication-preparation.md)는 미리 확보한 설정 증거를 검사하고 검토할 API 요청 파일만 만듭니다. 클라우드 호출·DB 접속·초기 적재·복제 지연 PoC를 수행하지 않습니다.
 
 공식 절차: [외부 MySQL 복제](https://docs.cloud.google.com/sql/docs/mysql/replication/configure-replication-from-external), [dump를 이용한 초기 적재](https://docs.cloud.google.com/sql/docs/mysql/replication/dump-file-replication-from-external), [HA VPN과 AWS](https://docs.cloud.google.com/network-connectivity/docs/vpn/how-to/creating-ha-vpn2).
 
@@ -191,6 +198,6 @@ SQL의 `sql_role=primary`는 수동 승격 이후 Terraform 구성을 맞추기 
 
 - 자동: HCL fmt/validate, mock plan 계약/거부 테스트, Python handoff·잘못된 대상 차단·node capacity·read-only smoke 테스트.
 - 실제 계정 필요: API 권한/서비스 제한, 이미지 도구 버전, GKE 생성, quota, IAP/PSA/VPN 도달성, 복제·TLS·ESO·Helm 배포 및 업무 PoC.
-- 별도 작업: AWS VPN peer, 앱/GitOps GCP 호환, OCI 게시 CI, 외부 Gateway/TLS/WAF, 파일 동기화, DB 초기 적재/승격/역방향 복제, DNS 전환.
+- 별도 운영 작업: AWS VPN peer 설정, 호환 앱 이미지·OCI 게시 및 CI 연계, 선언한 Gateway/TLS/Cloud Armor의 실접속 검증, 파일 동기화, DB 초기 적재/승격/역방향 복제, DNS 전환.
 
 이 브랜치의 스크립트에는 Terraform apply나 DB 승격/DNS 전환을 묶어 실행하는 명령이 없습니다. 적용은 각 단계의 plan과 실제 상태를 확인하며 진행합니다.

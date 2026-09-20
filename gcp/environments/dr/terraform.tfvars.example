@@ -39,8 +39,10 @@ tunnels = {}
 sql_enabled = false
 sql_role = "primary"
 database_name = "bitcomputer"
+sql_availability_type = "REGIONAL"
+secondary_zone = "asia-northeast3-b"
 sql_tier = "db-custom-2-7680"
-# 진짜 외부 복제는 VPN/GTID/binlog/권한 확인 뒤 설정합니다.
+# 외부 복제는 VPN·binlog·TLS·권한과 적재 방식별 GTID 조건 확인 뒤 설정합니다.
 # sql_enabled = true
 # sql_role = "replica"
 # external_source = {
@@ -56,14 +58,15 @@ sql_tier = "db-custom-2-7680"
 #   # PEM
 # }
 # replication_password는 TF_VAR_replication_password로 전달합니다.
-# verifyExternalSync/startExternalSync 및 복제 상태 확인은 별도 수동 절차입니다.
+# verifyExternalSyncSettings/startExternalSync 및 상태 확인은 별도 수동 절차입니다.
 # 수동 승격 이후 sql_role = "primary"로 바꿔도 external_source는 유지합니다.
 
 redis_enabled = false
+redis_tier = "STANDARD_HA"
 redis_tls_enabled = true
 redis_memory_gb = 1
 filestore_enabled = false
-filestore_tier = "BASIC_HDD"
+filestore_tier = "REGIONAL"
 filestore_capacity_gb = 1024
 gateway_backend_ports = ["80", "443", "3000", "8080"]
 # 설정하면 HTTPS 진입점의 IP·인증서·Cloud Armor를 준비합니다.
@@ -73,4 +76,13 @@ gateway_backend_ports = ["80", "443", "3000", "8080"]
 enable_workload_identity_bindings = false
 eso_kubernetes_service_account = "external-secrets/external-secrets"
 app_kubernetes_service_account = "bitcomputer/bitcomputer"
+# 복제본의 지연/중단/메트릭 부재 경보. 초기 수집과 알림 전달을 확인합니다.
+sql_replica_lag_threshold_seconds = 60
 notification_channels = []
+
+# connection 생성 → GitHub App 승인 → repository link → GKE WI 연결 순서입니다.
+gitops_enabled = false
+gitops_repository_enabled = false
+gitops_repository_url = "https://github.com/HappyGladDelightedJoy/bitcomputer-gitops.git"
+gitops_repository_name = "bitcomputer-gitops"
+gitops_kubernetes_service_account = "argocd/gitops-reader"

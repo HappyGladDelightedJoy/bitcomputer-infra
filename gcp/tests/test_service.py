@@ -29,7 +29,7 @@ def fixture():
 
 def release():
     registry = HANDOFF['artifact_registry']
-    return {'version': '0.1.0', 'app_revision': 'a' * 40,
+    return {'version': '0.3.0', 'app_revision': 'a' * 40,
             'redis_tls_compatible': True,
             'images': {'frontend': registry['images'] + '/frontend@sha256:' + 'a' * 64,
                        'springBoot': registry['images'] + '/spring-boot@sha256:' + 'b' * 64,
@@ -37,6 +37,26 @@ def release():
 
 
 class ServiceTests(unittest.TestCase):
+    def test_regional_location_survives_export_and_render(self):
+        raw = fixture()
+        raw['service_handoff']['value']['filestore_location'] = 'asia-northeast3'
+        exported = export_inputs(raw)
+        self.assertEqual(exported['service_handoff']['value'].get('filestore_location'), 'asia-northeast3')
+        values = build_values(exported, release())
+        self.assertEqual(values['filestore'].get('location'), 'asia-northeast3')
+        self.assertEqual(values['autoscaling'], {'enabled': True, 'minReplicas': 2, 'maxReplicas': 6,
+                                               'targetCPUUtilizationPercentage': 70})
+        raw['service_handoff']['value'].pop('filestore_zone')
+        self.assertEqual(build_values(export_inputs(raw), release())['filestore']['location'], 'asia-northeast3')
+
+    def test_legacy_zone_remains_supported_and_wrong_locations_fail(self):
+        self.assertEqual(build_values(export_inputs(fixture()), release())['filestore'].get('location'), 'asia-northeast3-a')
+        for location in ('us-central1', 'us-central1-a', '', None, 123, 'asia-northeast3-a/other'):
+            raw = fixture()
+            raw['service_handoff']['value']['filestore_location'] = location
+            with self.subTest(location=location), self.assertRaises(ConfigError):
+                build_values(raw, release())
+
     def test_namespace_mismatch_stops_before_any_deployment_command(self):
         config = cluster_config()
         config['kubernetes']['namespace'] = 'another-namespace'

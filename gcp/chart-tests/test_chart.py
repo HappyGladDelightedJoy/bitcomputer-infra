@@ -2,6 +2,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,13 +17,18 @@ from platform_addons import eso_values
 from test_service import fixture, release
 
 
-def render(values, chart=None, namespace='bitcomputer'):
+def render(values, chart=None, namespace='bitcomputer', kube_version='1.34.0-gke.1', server_version=None):
     helm = os.environ['HELM_BINARY']
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / 'values.json'
         path.write_text(json.dumps(values), encoding='utf-8')
-        result = subprocess.run([helm, 'template', 'emr-dr', str(chart or ROOT / 'deployment/chart'),
-                                 '--namespace', namespace, '--kube-version', '1.34.0', '-f', str(path)],
+        chart_path = Path(chart or os.environ['GCP_CHART_PATH'])
+        if server_version is not None:
+            values = copy.deepcopy(values)
+            values['filestore']['gkeVersion'] = server_version
+            path.write_text(json.dumps(values), encoding='utf-8')
+        result = subprocess.run([helm, 'template', 'emr-dr', str(chart_path),
+                                 '--namespace', namespace, '--kube-version', kube_version, '-f', str(path)],
                                 text=True, encoding='utf-8', capture_output=True, check=True)
     return [doc for doc in yaml.safe_load_all(result.stdout) if doc]
 
@@ -106,8 +112,82 @@ class ChartTests(unittest.TestCase):
         data = fixture()
         data['handoff']['value']['sql']['role'] = 'external_replica'
         docs = render(build_values(data, release(), activate=False))
-        self.assertFalse(any(d['kind'] in ('Deployment', 'Job', 'StatefulSet') for d in docs))
+        self.assertFalse(any(d['kind'] in ('Deployment', 'Job', 'StatefulSet', 'HorizontalPodAutoscaler', 'PodDisruptionBudget') for d in docs))
         self.assertTrue(any(d['kind'] == 'ExternalSecret' for d in docs))
+
+    def test_active_apps_have_cpu_hpa_and_disruption_budget(self):
+        for name in ('frontend', 'spring-boot'):
+            deployment = self.item('Deployment', name)
+            self.assertNotIn('replicas', deployment['spec'])
+            hpa = self.item('HorizontalPodAutoscaler', name)
+            self.assertEqual(hpa['apiVersion'], 'autoscaling/v2')
+            self.assertEqual(hpa['spec']['scaleTargetRef'], {'apiVersion': 'apps/v1', 'kind': 'Deployment', 'name': name})
+            self.assertEqual((hpa['spec']['minReplicas'], hpa['spec']['maxReplicas']), (2, 6))
+            self.assertEqual(hpa['spec']['metrics'], [{'type': 'Resource', 'resource': {
+                'name': 'cpu', 'target': {'type': 'Utilization', 'averageUtilization': 70}}}])
+            for container in deployment['spec']['template']['spec']['containers']:
+                self.assertIn('cpu', container['resources']['requests'])
+            pdb = self.item('PodDisruptionBudget', name)
+            self.assertEqual(pdb['spec']['minAvailable'], 1)
+            self.assertEqual(pdb['spec']['selector']['matchLabels'], {'app': name})
+
+    def test_disabled_hpa_preserves_explicit_replica_count(self):
+        values = build_values(fixture(), release())
+        values.update(autoscaling={'enabled': False}, replicas=3)
+        docs = render(values)
+        self.assertFalse(any(d['kind'] == 'HorizontalPodAutoscaler' for d in docs))
+        self.assertEqual([d['spec']['replicas'] for d in docs if d['kind'] == 'Deployment'], [3, 3])
+        self.assertEqual(len([d for d in docs if d['kind'] == 'PodDisruptionBudget']), 2)
+
+    def test_spread_excludes_tainted_zones_without_requiring_three_domains(self):
+        for name in ('frontend', 'spring-boot'):
+            spec = self.item('Deployment', name)['spec']['template']['spec']
+            self.assertEqual(len(spec['topologySpreadConstraints']), 2)
+            zone, host = spec['topologySpreadConstraints']
+            self.assertEqual((zone['topologyKey'], zone['maxSkew'], zone['whenUnsatisfiable']),
+                             ('topology.kubernetes.io/zone', 1, 'DoNotSchedule'))
+            self.assertEqual(zone['nodeTaintsPolicy'], 'Honor')
+            self.assertNotIn('minDomains', zone)
+            self.assertNotIn('affinity', spec)
+            self.assertEqual((host['topologyKey'], host['whenUnsatisfiable']), ('kubernetes.io/hostname', 'ScheduleAnyway'))
+            self.assertEqual(zone['labelSelector'], host['labelSelector'])
+
+    def test_regional_and_legacy_zone_handles_preserve_pv_identity(self):
+        for location in ('asia-northeast3', 'asia-northeast3-a'):
+            values = build_values(fixture(), release())
+            if location == 'asia-northeast3':
+                values['filestore']['location'] = location
+            else:
+                values['filestore'].pop('location')
+            docs = render(values, server_version='v1.34.0-gke.1')
+            pv = next(d for d in docs if d['kind'] == 'PersistentVolume')
+            self.assertEqual(pv['metadata']['name'], 'bitcomputer-emr-files')
+            self.assertEqual(pv['spec']['csi']['volumeHandle'], f'modeInstance/{location}/emr-dr-files/emr')
+
+    def test_regional_filestore_requires_supported_actual_gke_build(self):
+        values = build_values(fixture(), release())
+        values['filestore']['location'] = 'asia-northeast3'
+        for version in ('1.33.3-gke.9999999', '1.33.4-gke.1171999', '1.33.4-gke.999999', '1.33.4', '1.34.0'):
+            with self.subTest(version=version):
+                with self.assertRaises(subprocess.CalledProcessError) as error:
+                    render(values, kube_version=version, server_version=version)
+                self.assertIn('REGIONAL Filestore requires GKE', error.exception.stderr)
+        for version in ('1.33.4-gke.1172000', '1.33.4-gke.1172001', '1.33.5-gke.1', '1.34.0-gke.1'):
+            with self.subTest(version=version):
+                render(values, kube_version=version, server_version=version)
+        values['filestore'].pop('location')
+        render(values, kube_version='1.33.0-gke.1')
+
+    def test_invalid_ha_chart_inputs_fail_before_render(self):
+        for patch in ({'appEnabled': 'true'}, {'replicas': True}, {'autoscaling': {'enabled': 'false'}},
+                      {'autoscaling': {'minReplicas': 0}}, {'autoscaling': {'minReplicas': '2'}},
+                      {'autoscaling': {'maxReplicas': False}}, {'autoscaling': {'maxReplicas': 2.5}},
+                      {'autoscaling': {'minReplicas': 7, 'maxReplicas': 6}},
+                      {'autoscaling': {'targetCPUUtilizationPercentage': 0}}):
+            values = build_values(fixture(), release())
+            values.update(patch)
+            with self.subTest(patch=patch), self.assertRaises(subprocess.CalledProcessError):
+                render(values)
 
     def test_actual_eso_chart_uses_mirror_for_all_three_deployments(self):
         data = release()

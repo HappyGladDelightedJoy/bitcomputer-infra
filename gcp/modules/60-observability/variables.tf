@@ -26,3 +26,22 @@ variable "sql_enabled" {
   type    = bool
   default = false
 }
+
+variable "sql_role" {
+  type    = string
+  default = "primary"
+  validation {
+    condition     = contains(["primary", "replica"], var.sql_role) && (var.sql_role != "replica" || var.sql_enabled)
+    error_message = "sql_role은 primary 또는 활성화된 replica여야 합니다."
+  }
+}
+
+variable "sql_replica_lag_threshold_seconds" {
+  type        = number
+  default     = 60
+  description = "복제 지연 경보 임계값(초). 측정된 RPO 보장값이 아닙니다."
+  validation {
+    condition     = var.sql_replica_lag_threshold_seconds > 0
+    error_message = "복제 지연 임계값은 양수여야 합니다."
+  }
+}

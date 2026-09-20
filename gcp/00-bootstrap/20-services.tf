@@ -6,7 +6,8 @@ locals {
     "redis.googleapis.com", "file.googleapis.com", "storage.googleapis.com",
     "artifactregistry.googleapis.com", "secretmanager.googleapis.com",
     "logging.googleapis.com", "monitoring.googleapis.com", "serviceusage.googleapis.com",
-    "certificatemanager.googleapis.com"
+    "certificatemanager.googleapis.com", "developerconnect.googleapis.com",
+    "sts.googleapis.com"
   ])
 }
 resource "google_project_service" "required" {

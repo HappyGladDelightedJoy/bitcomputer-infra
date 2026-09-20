@@ -60,6 +60,7 @@ module "security" {
   eks_cluster_name               = var.eks_cluster_name
 
   enable_bastion_cluster_access = var.enable_bastion_cluster_access
+  rds_replication_cidrs         = var.enable_gcp_vpn ? var.gcp_replication_cidrs : []
 
   enable_cloudfront_waf  = var.enable_cloudfront
   enable_waf_logging     = var.enable_waf_logging
@@ -92,6 +93,7 @@ module "data" {
   rds_kms_key_arn               = module.security.rds_kms_key_arn
 
   rds_instance_class                = var.rds_instance_class
+  enable_external_replication       = var.enable_gcp_vpn
   rds_engine_version                = var.rds_engine_version
   rds_parameter_group_family        = var.rds_parameter_group_family
   rds_db_name                       = var.rds_db_name

@@ -1,5 +1,5 @@
 resource "google_dns_managed_zone" "private_apis" {
-  for_each   = toset(["googleapis.com", "pkg.dev", "gcr.io"])
+  for_each   = toset(["googleapis.com", "pkg.dev", "gcr.io", "developerconnect.dev"])
   project    = var.project_id
   name       = "${var.name}-${replace(each.key, ".", "-")}"
   dns_name   = "${each.key}."

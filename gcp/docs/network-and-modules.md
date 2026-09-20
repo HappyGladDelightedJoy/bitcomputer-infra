@@ -9,7 +9,7 @@ AWS `environments/prod/30-modules.tf`는 리소스 구현을 각 모듈에 맡�
 | DB·캐시·파일 | modules/30-data | modules/30-data: Cloud SQL·Memorystore·Filestore |
 | Bastion·사용자 진입점 | modules/40-platform; 인증서는 20-security | modules/40-platform: Bastion·고정 IP·Certificate Manager·Cloud Armor |
 | 앱 저장소 접근 | modules/50-app | modules/50-app: 앱 GCS·Secret Manager·접근 권한 |
-| 관측 | modules/60-observability, 데이터 경보 일부는 30-data | modules/60-observability: SQL CPU 기본 경보 |
+| 관측 | modules/60-observability, 데이터 경보 일부는 30-data | modules/60-observability: instance별 SQL CPU·복제 상태 경보 |
 | 클라우드 간 연결 | AWS 측 피어 별도 구성 | modules/25-vpn: GCP HA VPN·Cloud Router·BGP |
 
 번호와 책임을 최대한 맞췄지만 리소스를 일대일 복사하지는 않습니다. GCP에는 AWS Karpenter/관리형 Argo CD 모듈을 그대로 만들지 않습니다. GKE autoscaler와 사람이 실행하는 Helm 배포를 사용합니다. 모듈 수가 서비스 수나 완성도를 뜻하지 않습니다.
@@ -52,6 +52,12 @@ PSA는 관리형 서비스의 producer VPC와 peering하는 방식입니다. 이
 
 ## 범위와 확인 상태
 
-기반 Terraform, 핵심 서비스 차트, ESO 설정, 미러링, 수동 활성화 가드는 코드로 연결됐습니다. SQL users·secret 값·도메인 DNS 인증·실제 데이터 복제·파일 이관은 계정별 운영 입력이며, 실제 구축·업무 PoC가 필요합니다. Cloud Armor 기본 요청 제한이나 SQL CPU 경보를 AWS의 전체 WAF/Datadog 구성과 동등하다고 표현하지 않습니다.
+기반 Terraform, 핵심 서비스 차트, ESO 설정, 미러링, 수동 활성화 가드는 코드로 연결됐습니다. SQL users·secret 값·도메인 DNS 인증·실제 데이터 복제·파일 이관은 계정별 운영 입력이며, 실제 구축·업무 PoC가 필요합니다. Cloud Armor 기본 요청 제한이나 SQL 경보를 AWS의 전체 WAF/Datadog 구성과 동등하다고 표현하지 않습니다.
+
+GCP subnet은 regional이므로 여러 존의 노드가 같은 앱 subnet을 사용할 수 있습니다. subnet 수를 늘리는 대신 SQL/Redis/Filestore와 실제 Pod의 장애 영역을 분리합니다. [AWS 설계 의도 반영](aws-intent-and-dr-readiness.md)에 HA 구성 및 AWS 측 VPN·RDS 설정의 책임 경계를 정리했습니다.
 
 배포 명령은 [서비스 런북](service-deployment.md), 최초 기반 준비는 [구축 런북](runbook.md)을 따릅니다.
+
+## GCP 사설 GitOps 추가
+
+`45-gitops` 모듈은 Developer Connect 연결·repository link·Git/OCI reader를 관리합니다. `10-network`의 PGA private DNS에 `developerconnect.dev`가 추가됐습니다. 방화벽의 일반 인터넷 deny 및 기존 private VIP 허용은 유지합니다. Argo/ESO bootstrap, GitHub OIDC 게시, 노드 0 이후 복구는 [GitOps 런북](gitops-pilot-light.md)을 따릅니다.

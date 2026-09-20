@@ -1,5 +1,7 @@
 # GCP DR 핵심 서비스 배포
 
+> 2026-09-21: 이 문서의 직접 Helm 배포는 기존 호환 경로입니다. 새 배포는 [사설 GitOps 런북](gitops-pilot-light.md)을 따릅니다. Argo 인수 후 같은 앱/ESO를 Helm으로 변경하지 않습니다.
+
 기존 [기반 구축 런북](runbook.md)의 GKE 생성·Workload Identity 연결까지 완료한 다음 실행합니다. Terraform은 AWS 파일을 변경하지 않습니다. 앱·ESO 배포는 Bastion에서 Helm으로 진행합니다. 이 경로는 관리형 Argo CD나 Git 자동 동기화를 생성하지 않습니다.
 
 ## 1. 사전 조건과 현재 앱 계약
@@ -7,7 +9,7 @@
 검토 기준은 EMR `d0d80f41a34f34e9ea98e4386db9fac8a4535779`, GitOps `552f7ef4e3a57c30d2eac5ad3819239e73272a53`입니다. EMR의 `feat/gcp-dr-redis-tls` 수정이 포함된 Spring 이미지가 추가로 필요합니다.
 
 - 기존 EMR `AppConfig`는 Redis host/port만 읽습니다. 해당 호환성 수정 없이 환경변수만 넣으면 AUTH/TLS가 적용되지 않습니다.
-- 기존 AWS 차트는 GCP values를 적용해도 EBS/EFS StorageClass를 만듭니다. 이번 `gcp/deployment/chart`는 동일한 앱 이미지를 사용하는 GCP 전용 차트입니다. 기존 AWS 차트는 바꾸지 않습니다.
+- 기존 AWS 차트는 GCP values를 적용해도 EBS/EFS StorageClass를 만듭니다. 이번 GitOps의 `charts/emr-gcp-dr`는 동일한 앱 이미지를 사용하는 GCP 전용 차트입니다. 기존 AWS 차트는 바꾸지 않습니다.
 - 앱 프로필은 **docker,dr**입니다. AI·MQ·ArangoDB·Bedrock·AI seed Job을 배포하지 않습니다. UI에서 AI 기능은 기존 DR 코드의 503 안내를 사용합니다. 모든 AI 버튼을 숨기는 기능은 추가하지 않습니다.
 - `ddl-auto=validate`, `sql.init.mode=never`를 적용하지만 앱 `DataInitializer`의 부서 upsert 등은 남습니다. **외부 복제본에서 앱을 시작하지 않습니다.** 승격된 DB 또는 별도 리허설 DB에만 활성화합니다.
 - Cloud SQL의 기존 업무 스키마·질병/약물 마스터·운영자 계정·암호화에 필요한 키를 AWS와 맞춰 준비합니다. 빈 DB를 이 차트로 초기화하지 않습니다.
@@ -54,7 +56,7 @@ python gcp/scripts/handoff.py --help
 | --- | --- | --- |
 | emr-images | frontend, Redis 호환 수정이 포함된 spring-boot | GKE의 업무 Pod |
 | emr-mirror | Cloud SQL Auth Proxy, external-secrets | Spring Pod의 SQL sidecar, ESO/controller/webhook |
-| emr-charts | emr-gcp-dr 0.1.0, external-secrets 2.10.0 | Bastion Helm이 가져오는 Kubernetes 선언 |
+| emr-charts | emr-gcp-dr 0.2.0, external-secrets 2.10.0 | Bastion Helm이 가져오는 Kubernetes 선언 |
 
 앱 이미지는 기존 앱 CI의 테스트·빌드·스캔을 통과한 버전을 사용합니다. 아직 AWS에 없는 수정 브랜치 이미지는 기존 EMR Dockerfile로 제작 PC/CI에서 빌드·스캔 후 GCP에 게시해야 합니다. 이번 변경은 EMR main CI에 GCP 자동 push를 연결하지 않습니다. 배포 산출물 목록에 실제 앱 commit과 digest를 기록합니다.
 
@@ -71,8 +73,8 @@ python gcp/scripts/mirror.py --terraform-output gcp/build/operator/service-input
 
 ```sh
 gcloud auth print-access-token | helm registry login asia-northeast3-docker.pkg.dev --username oauth2accesstoken --password-stdin
-helm package gcp/deployment/chart --destination gcp/build/operator
-helm push gcp/build/operator/emr-gcp-dr-0.1.0.tgz oci://asia-northeast3-docker.pkg.dev/PROJECT_ID/emr-charts
+helm package PATH_TO_GITOPS/charts/emr-gcp-dr --destination gcp/build/operator
+helm push gcp/build/operator/emr-gcp-dr-0.2.0.tgz oci://asia-northeast3-docker.pkg.dev/PROJECT_ID/emr-charts
 helm pull oci://ghcr.io/external-secrets/charts/external-secrets --version 2.10.0 --destination gcp/build/operator
 helm push gcp/build/operator/external-secrets-2.10.0.tgz oci://asia-northeast3-docker.pkg.dev/PROJECT_ID/emr-charts
 ```
@@ -108,6 +110,10 @@ sudo chmod 0770 /mnt/emr-dr/certificates /mnt/emr-dr/images
 
 기존 파일은 파일명·DB 참조 경로를 유지해서 복사하고 UID/GID를 맞춥니다. 원본 파일이 AWS Pod의 로컬 디스크에만 있었다면 DB 복제만으로 복구되지 않습니다. 장애 전에 원본 저장 위치와 파일 복제 경로를 확정해야 합니다. 차트는 기존 Filestore를 static PV/PVC로 연결하고 Retain을 사용합니다.
 
+REGIONAL Filestore의 `service_handoff.filestore_location`은 zone이 아닌 region입니다. 새 values와 CSI handle은 이 값을 사용하며 구버전 output의 `filestore_zone`도 호환합니다. 지역 저장소는 GKE CSI 지원표의 최소 버전 `1.33.4-gke.1172000` 이상이 필요합니다. 기존 PV의 zone handle을 region으로 바꾸는 것은 데이터 이전이 아니므로 [별도 이관 주의점](aws-intent-and-dr-readiness.md)을 확인합니다.
+
+버전 검사는 실제 클러스터를 조회하는 `helm upgrade`의 서버 버전을 사용합니다. Helm 3.19의 오프라인 `helm template --kube-version`은 GKE build 번호를 제거하므로 REGIONAL 차트가 안전하게 중단됩니다. 이 오류를 우회하도록 운영 values를 바꾸지 않습니다. 로컬 회귀 테스트는 임시 차트 복사본에 서버 버전 정보를 넣어 경계를 검사하며, 실제 CSI 마운트 성공까지 증명하지 않습니다.
+
 ## 5. Bastion에서 ESO와 사전 준비 차트 배포
 
 `service-inputs.json`, `dr-config.json`, `release.json`, `gcp/scripts`를 IAP로 전달합니다. 이후 명령은 Bastion의 작업 디렉터리 기준입니다. 이미 생성한 격리 kubeconfig를 사용합니다.
@@ -139,6 +145,10 @@ kubectl --context "$DR_CONTEXT" -n bitcomputer get httproute emr-dr -o yaml
 ```
 
 HTTPRoute의 현재 generation에 대해 Accepted·ResolvedRefs가 True인지 확인합니다. 외부 LB 연결은 노드의 인터넷 egress를 켜지 않습니다. 사용자는 Google 관리형 글로벌 LB를 통해 사설 Pod로 들어옵니다.
+
+새 차트는 각 앱에 HPA(CPU 70%, 최소 2·최대 6)와 PDB(`minAvailable: 1`)를 만듭니다. HPA 사용 시 Deployment에 replicas를 선언하지 않으며, HPA를 끄면 `replicas`를 사용합니다. 존에는 `DoNotSchedule` 분산과 `nodeTaintsPolicy: Honor`, 노드에는 부드러운 분산을 적용합니다. 앱 `prepare` 상태에는 HPA/PDB도 생성하지 않습니다. 새 노드 풀 예제는 3존을 사용하고 activate 이후 존별 최소 1·최대 3개로 확장합니다. 실제 처리량을 보장하는 수치는 아니므로 quota·Pod requests·DB 연결 수를 함께 검증합니다.
+
+`standby`의 노드 0 전환은 클러스터 autoscaler를 먼저 끕니다. 남아 있는 HPA가 직접 노드를 만들지는 않습니다. PDB는 관리 작업을 지연시킬 수 있으므로 트래픽이 없다는 확인과 노드 축소 완료 확인이 필요합니다.
 
 **인터넷이 되는 운영자 PC**에서 DNS 전환 전 검사:
 

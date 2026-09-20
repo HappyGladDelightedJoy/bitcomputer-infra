@@ -179,8 +179,8 @@ variable "replication_password" {
   default     = null
   description = "Terraform state에 저장됩니다. 출력하지 않습니다."
   validation {
-    condition     = var.external_source == null || try(length(var.replication_password) > 0, false)
-    error_message = "외부 복제에는 sensitive replication_password가 필요합니다."
+    condition     = var.external_source == null || try(length(var.replication_password) > 0 && length(var.replication_password) <= 32, false)
+    error_message = "외부 복제에는 1~32자의 sensitive replication_password가 필요합니다."
   }
 }
 variable "replication_client_certificate" {
@@ -216,18 +216,21 @@ variable "filestore_enabled" {
 }
 variable "filestore_tier" {
   type    = string
-  default = "BASIC_HDD"
+  default = "REGIONAL"
   validation {
-    condition     = contains(["BASIC_HDD", "BASIC_SSD"], var.filestore_tier)
-    error_message = "이 모듈은 BASIC_HDD/BASIC_SSD를 지원합니다."
+    condition     = contains(["REGIONAL", "BASIC_HDD", "BASIC_SSD"], var.filestore_tier)
+    error_message = "Filestore tier는 REGIONAL/BASIC_HDD/BASIC_SSD를 지원합니다."
   }
 }
 variable "filestore_capacity_gb" {
   type    = number
   default = 1024
   validation {
-    condition     = var.filestore_capacity_gb >= (var.filestore_tier == "BASIC_SSD" ? 2560 : 1024) && var.filestore_capacity_gb <= 64512 && floor(var.filestore_capacity_gb) == var.filestore_capacity_gb
-    error_message = "지원 용량은 HDD 최소 1024 GiB, SSD 최소 2560 GiB, 최대 63 TiB입니다."
+    condition = var.filestore_tier == "REGIONAL" ? (
+      (var.filestore_capacity_gb >= 1024 && var.filestore_capacity_gb <= 9984 && var.filestore_capacity_gb % 256 == 0) ||
+      (var.filestore_capacity_gb >= 10240 && var.filestore_capacity_gb <= 102400 && var.filestore_capacity_gb % 2560 == 0)
+    ) : (var.filestore_capacity_gb >= (var.filestore_tier == "BASIC_SSD" ? 2560 : 1024) && var.filestore_capacity_gb <= 64512 && floor(var.filestore_capacity_gb) == var.filestore_capacity_gb)
+    error_message = "REGIONAL: 1024~9984 GiB/256 단위 또는 10240~102400 GiB/2560 단위. Basic: HDD 1024/SSD 2560 이상, 최대 64512 GiB 정수."
   }
 }
 variable "router_asn" {

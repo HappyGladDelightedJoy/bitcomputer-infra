@@ -1,0 +1,321 @@
+{
+  "recorded_at": "2026-09-20T13:55:27.833150+00:00",
+  "branch": "feat/gcp-dr-pilot-light",
+  "aws_account": "987622176301",
+  "gcp_project": "kdt4-4",
+  "scope": "Synthetic database replication only; no promotion, DNS switch, app DB switch, or failback.",
+  "network": {
+    "aws": [
+      {
+        "id": "vpn-0f3ecd212edf83db2",
+        "state": "available",
+        "tunnels": [
+          {
+            "ip": "43.202.190.61",
+            "status": "UP",
+            "accepted_routes": 4
+          },
+          {
+            "ip": "52.78.114.69",
+            "status": "UP",
+            "accepted_routes": 4
+          }
+        ]
+      },
+      {
+        "id": "vpn-0744133d1a513aaff",
+        "state": "available",
+        "tunnels": [
+          {
+            "ip": "3.38.236.180",
+            "status": "UP",
+            "accepted_routes": 4
+          },
+          {
+            "ip": "54.116.96.76",
+            "status": "UP",
+            "accepted_routes": 4
+          }
+        ]
+      }
+    ],
+    "gcp": [
+      {
+        "name": "emr-poc-0920-gcp-0-tunnel-1",
+        "status": "UP",
+        "state": "Established",
+        "learned_routes": 1,
+        "advertised_cidrs": [
+          "10.88.0.0/20",
+          "10.84.0.0/14",
+          "10.90.0.0/16",
+          "10.80.0.0/20"
+        ]
+      },
+      {
+        "name": "emr-poc-0920-gcp-0-tunnel-2",
+        "status": "UP",
+        "state": "Established",
+        "learned_routes": 1,
+        "advertised_cidrs": [
+          "10.88.0.0/20",
+          "10.84.0.0/14",
+          "10.80.0.0/20",
+          "10.90.0.0/16"
+        ]
+      },
+      {
+        "name": "emr-poc-0920-gcp-1-tunnel-1",
+        "status": "UP",
+        "state": "Established",
+        "learned_routes": 1,
+        "advertised_cidrs": [
+          "10.90.0.0/16",
+          "10.88.0.0/20",
+          "10.80.0.0/20",
+          "10.84.0.0/14"
+        ]
+      },
+      {
+        "name": "emr-poc-0920-gcp-1-tunnel-2",
+        "status": "UP",
+        "state": "Established",
+        "learned_routes": 1,
+        "advertised_cidrs": [
+          "10.88.0.0/20",
+          "10.90.0.0/16",
+          "10.80.0.0/20",
+          "10.84.0.0/14"
+        ]
+      }
+    ],
+    "all_four_up": true
+  },
+  "initial_sync": {
+    "instance": "emr-poc-0920-cdc-mysql",
+    "state": "RUNNABLE",
+    "operations": [
+      {
+        "name": "797427db-a40c-4ada-a589-628b00000042",
+        "operationType": "START_EXTERNAL_SYNC",
+        "status": "DONE",
+        "startTime": "2026-09-20T13:35:36.165Z",
+        "endTime": "2026-09-20T13:39:07.444Z",
+        "error": null
+      },
+      {
+        "name": "28bd8fd1-eb5a-41ac-b85b-868d00000042",
+        "operationType": "CREATE_USER",
+        "status": "DONE",
+        "startTime": "2026-09-20T13:33:34.709Z",
+        "endTime": "2026-09-20T13:33:34.826Z",
+        "error": null
+      },
+      {
+        "name": "f0644770-866c-43f6-b57b-1f0300000042",
+        "operationType": "CREATE_REPLICA",
+        "status": "DONE",
+        "startTime": "2026-09-20T13:29:28.741Z",
+        "endTime": "2026-09-20T13:33:24.354Z",
+        "error": null
+      }
+    ],
+    "import_events": [
+      {
+        "timestamp": "2026-09-20T13:37:34.786438Z",
+        "textPayload": "DUMP_IMPORT(SYNC): Consistent state on primary and replica. Writes to the external primary may resume."
+      },
+      {
+        "timestamp": "2026-09-20T13:37:34.215543Z",
+        "textPayload": "DUMP_IMPORT(START): Start importing data, please pause any write to the external primary database."
+      }
+    ]
+  },
+  "source_tls": {
+    "checked_at": "2026-09-20T13:32:39.748525+00:00",
+    "source": "emr-platform-prod-rds",
+    "read_only": false,
+    "version": "8.4.11",
+    "binlog_format": "ROW",
+    "tls_cipher": "TLS_AES_256_GCM_SHA384",
+    "server_uuid_verified": true
+  },
+  "replication_status": {
+    "checked_at": "2026-09-20T13:51:45.956837+00:00",
+    "databases": [
+      "emrreplicationpoc",
+      "information_schema",
+      "mysql",
+      "performance_schema",
+      "sys"
+    ],
+    "only_synthetic_user_database": true,
+    "tls_cipher": "ECDHE-RSA-AES128-GCM-SHA256",
+    "replication": [
+      {
+        "Source_Host": "10.0.21.211",
+        "Source_Port": 3306,
+        "Replica_IO_Running": "Yes",
+        "Replica_SQL_Running": "Yes",
+        "Replicate_Do_DB": "",
+        "Replicate_Ignore_DB": "",
+        "Replicate_Wild_Do_Table": "emrreplicationpoc.%",
+        "Source_SSL_Allowed": "Yes",
+        "Seconds_Behind_Source": 0,
+        "Last_IO_Errno": 0,
+        "Last_SQL_Errno": 0,
+        "Channel_Name": ""
+      }
+    ]
+  },
+  "measurement": {
+    "source": "emr-platform-prod-rds",
+    "source_uuid": "d08226ab-b48c-11f1-9e3b-06ffcd708579",
+    "replica": "emr-poc-0920-cdc-mysql",
+    "replica_uuid": "9aa94913-b4f7-11f1-aff0-42010a5a0005",
+    "database": "emrreplicationpoc",
+    "tls_identity": "api_verified_per_instance_ca",
+    "samples": [
+      {
+        "operation": "insert",
+        "observed_seconds": 0.141
+      },
+      {
+        "operation": "update",
+        "observed_seconds": 0.141
+      },
+      {
+        "operation": "delete",
+        "observed_seconds": 0.156
+      },
+      {
+        "operation": "insert",
+        "observed_seconds": 0.125
+      },
+      {
+        "operation": "update",
+        "observed_seconds": 0.172
+      },
+      {
+        "operation": "delete",
+        "observed_seconds": 0.141
+      },
+      {
+        "operation": "insert",
+        "observed_seconds": 0.156
+      },
+      {
+        "operation": "update",
+        "observed_seconds": 0.141
+      },
+      {
+        "operation": "delete",
+        "observed_seconds": 0.187
+      },
+      {
+        "operation": "insert",
+        "observed_seconds": 0.218
+      },
+      {
+        "operation": "update",
+        "observed_seconds": 0.125
+      },
+      {
+        "operation": "delete",
+        "observed_seconds": 0.157
+      },
+      {
+        "operation": "insert",
+        "observed_seconds": 0.218
+      },
+      {
+        "operation": "update",
+        "observed_seconds": 0.359
+      },
+      {
+        "operation": "delete",
+        "observed_seconds": 0.172
+      },
+      {
+        "operation": "insert",
+        "observed_seconds": 0.125
+      },
+      {
+        "operation": "update",
+        "observed_seconds": 0.125
+      },
+      {
+        "operation": "delete",
+        "observed_seconds": 0.156
+      },
+      {
+        "operation": "insert",
+        "observed_seconds": 0.172
+      },
+      {
+        "operation": "update",
+        "observed_seconds": 0.14
+      },
+      {
+        "operation": "delete",
+        "observed_seconds": 0.141
+      },
+      {
+        "operation": "insert",
+        "observed_seconds": 0.14
+      },
+      {
+        "operation": "update",
+        "observed_seconds": 0.156
+      },
+      {
+        "operation": "delete",
+        "observed_seconds": 0.14
+      },
+      {
+        "operation": "insert",
+        "observed_seconds": 0.125
+      },
+      {
+        "operation": "update",
+        "observed_seconds": 0.141
+      },
+      {
+        "operation": "delete",
+        "observed_seconds": 0.125
+      },
+      {
+        "operation": "insert",
+        "observed_seconds": 0.14
+      },
+      {
+        "operation": "update",
+        "observed_seconds": 0.141
+      },
+      {
+        "operation": "delete",
+        "observed_seconds": 0.156
+      }
+    ],
+    "count": 30,
+    "initial_copy_rows": 10,
+    "final_rows": 10,
+    "p50_seconds": 0.141,
+    "p95_seconds": 0.218,
+    "percentile_method": "nearest_rank",
+    "max_seconds": 0.359,
+    "poll_seconds": 0.1,
+    "clock": "single_client_monotonic_after_commit_ack",
+    "checksums_match": true
+  },
+  "final_plans": {
+    "aws": {
+      "plan_sha256": "c91912ebb782bf468d1231539b59070be275d0e3163198c28b1711112040bc43",
+      "changes": []
+    },
+    "gcp": {
+      "plan_sha256": "a1a214d46d56d34b5e0ce2e0bfb10c9b892634b616fc738131078f4b129f31ff",
+      "changes": []
+    }
+  }
+}

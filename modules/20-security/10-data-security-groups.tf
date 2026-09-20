@@ -59,3 +59,13 @@ resource "aws_vpc_security_group_ingress_rule" "data_from_private_app" {
     Name = "${var.name_prefix}-${each.value.service}-${replace(each.value.cidr, "/", "-")}"
   })
 }
+resource "aws_vpc_security_group_ingress_rule" "rds_replication" {
+  for_each          = var.rds_replication_cidrs
+  security_group_id = aws_security_group.data["rds"].id
+  description       = "Private Cloud SQL replication"
+  cidr_ipv4         = each.value
+  from_port         = 3306
+  to_port           = 3306
+  ip_protocol       = "tcp"
+  tags              = var.common_tags
+}

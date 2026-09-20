@@ -1,3 +1,6 @@
+locals {
+  secondary_zone = coalesce(var.secondary_zone, var.zone == "${var.region}-a" ? "${var.region}-b" : "${var.region}-a")
+}
 resource "google_sql_source_representation_instance" "source" {
   count              = var.external_source != null ? 1 : 0
   project            = var.project_id
@@ -24,16 +27,20 @@ resource "google_sql_database_instance" "mysql" {
   master_instance_name = var.sql_role == "replica" ? google_sql_source_representation_instance.source[0].name : null
   deletion_protection  = true
   # 최신 external sync API는 source 자격 증명과 masterInstanceName을 사용합니다.
-  # verifyExternalSync/startExternalSync는 운영자가 수행하며 자동 승격하지 않습니다.
+  # verifyExternalSyncSettings/startExternalSync는 운영자가 수행합니다.
   settings {
     tier                        = var.sql_tier
     edition                     = "ENTERPRISE"
-    availability_type           = "ZONAL"
+    availability_type           = var.sql_availability_type
     disk_type                   = "PD_SSD"
     disk_size                   = 100
     disk_autoresize             = true
     deletion_protection_enabled = true
     activation_policy           = "ALWAYS"
+    location_preference {
+      zone           = coalesce(var.sql_primary_zone, var.zone)
+      secondary_zone = var.sql_availability_type == "REGIONAL" ? local.secondary_zone : null
+    }
     ip_configuration {
       ipv4_enabled       = false
       private_network    = var.network
@@ -52,10 +59,13 @@ resource "google_sql_database_instance" "mysql" {
         }
       }
     }
-    maintenance_window {
-      day          = 7
-      hour         = 18
-      update_track = "stable"
+    dynamic "maintenance_window" {
+      for_each = var.sql_role == "primary" ? [1] : []
+      content {
+        day          = 7
+        hour         = 18
+        update_track = "stable"
+      }
     }
   }
   lifecycle { prevent_destroy = true }

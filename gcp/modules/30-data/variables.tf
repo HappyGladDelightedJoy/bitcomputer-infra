@@ -1,7 +1,13 @@
 variable "project_id" { type = string }
 variable "name" { type = string }
 variable "region" { type = string }
-variable "zone" { type = string }
+variable "zone" {
+  type = string
+  validation {
+    condition     = can(regex("^${var.region}-[a-z]$", var.zone))
+    error_message = "zone은 선택한 region에 속해야 합니다."
+  }
+}
 variable "network" { type = string }
 variable "psa_range_name" { type = string }
 variable "client_cidrs" { type = list(string) }
@@ -64,8 +70,8 @@ variable "replication_password" {
   default     = null
   description = "Terraform state에 저장됩니다. 출력하지 않습니다."
   validation {
-    condition     = var.external_source == null || try(length(var.replication_password) > 0, false)
-    error_message = "외부 복제에는 sensitive replication_password가 필요합니다."
+    condition     = var.external_source == null || try(length(var.replication_password) > 0 && length(var.replication_password) <= 32, false)
+    error_message = "외부 복제에는 1~32자의 sensitive replication_password가 필요합니다."
   }
 }
 variable "replication_client_certificate" {
@@ -101,17 +107,71 @@ variable "filestore_enabled" {
 }
 variable "filestore_tier" {
   type    = string
-  default = "BASIC_HDD"
+  default = "REGIONAL"
   validation {
-    condition     = contains(["BASIC_HDD", "BASIC_SSD"], var.filestore_tier)
-    error_message = "이 모듈은 BASIC_HDD/BASIC_SSD를 지원합니다."
+    condition     = contains(["REGIONAL", "BASIC_HDD", "BASIC_SSD"], var.filestore_tier)
+    error_message = "Filestore tier는 REGIONAL/BASIC_HDD/BASIC_SSD를 지원합니다."
   }
 }
 variable "filestore_capacity_gb" {
   type    = number
   default = 1024
   validation {
-    condition     = var.filestore_capacity_gb >= (var.filestore_tier == "BASIC_SSD" ? 2560 : 1024) && var.filestore_capacity_gb <= 64512 && floor(var.filestore_capacity_gb) == var.filestore_capacity_gb
-    error_message = "지원 용량은 HDD 최소 1024 GiB, SSD 최소 2560 GiB, 최대 63 TiB입니다."
+    condition = var.filestore_tier == "REGIONAL" ? (
+      (var.filestore_capacity_gb >= 1024 && var.filestore_capacity_gb <= 9984 && var.filestore_capacity_gb % 256 == 0) ||
+      (var.filestore_capacity_gb >= 10240 && var.filestore_capacity_gb <= 102400 && var.filestore_capacity_gb % 2560 == 0)
+    ) : (var.filestore_capacity_gb >= (var.filestore_tier == "BASIC_SSD" ? 2560 : 1024) && var.filestore_capacity_gb <= 64512 && floor(var.filestore_capacity_gb) == var.filestore_capacity_gb)
+    error_message = "REGIONAL: 1024~9984 GiB/256 단위 또는 10240~102400 GiB/2560 단위. Basic: HDD 1024/SSD 2560 이상, 최대 64512 GiB 정수."
+  }
+}
+
+variable "sql_availability_type" {
+  type        = string
+  default     = "REGIONAL"
+  description = "외부 복제본은 생성 후 HA 변경이 불가하므로 기존 ZONAL은 명시적으로 유지합니다."
+  validation {
+    condition     = contains(["REGIONAL", "ZONAL"], var.sql_availability_type)
+    error_message = "SQL availability는 REGIONAL 또는 ZONAL이어야 합니다."
+  }
+}
+variable "secondary_zone" {
+  type        = string
+  default     = null
+  description = "null이면 primary가 a일 때 b, 그 외에는 a를 사용합니다. 배포 전 해당 리전의 zone 가용성을 확인합니다."
+  validation {
+    condition     = var.secondary_zone == null ? true : can(regex("^${var.region}-[a-z]$", var.secondary_zone)) && var.secondary_zone != var.zone
+    error_message = "secondary_zone은 같은 region의 다른 zone이어야 합니다."
+  }
+}
+variable "redis_tier" {
+  type    = string
+  default = "STANDARD_HA"
+  validation {
+    condition     = contains(["STANDARD_HA", "BASIC"], var.redis_tier)
+    error_message = "Redis tier는 STANDARD_HA 또는 BASIC이어야 합니다."
+  }
+}
+variable "redis_primary_zone" {
+  type        = string
+  default     = null
+  description = "기존 자동 선택 Redis zone을 보존할 때 지정합니다. null이면 zone을 사용합니다."
+  validation {
+    condition = var.redis_primary_zone == null ? true : (
+      can(regex("^${var.region}-[a-z]$", var.redis_primary_zone)) &&
+      (var.redis_tier != "STANDARD_HA" || var.redis_primary_zone != local.secondary_zone)
+    )
+    error_message = "Redis primary는 같은 리전에 있어야 하고 HA secondary와 달라야 합니다."
+  }
+}
+variable "sql_primary_zone" {
+  type        = string
+  default     = null
+  description = "기존 자동 선택 SQL zone을 보존할 때 지정합니다. null이면 zone을 사용합니다."
+  validation {
+    condition = var.sql_primary_zone == null ? true : (
+      can(regex("^${var.region}-[a-z]$", var.sql_primary_zone)) &&
+      (var.sql_availability_type != "REGIONAL" || var.sql_primary_zone != local.secondary_zone)
+    )
+    error_message = "SQL primary는 같은 리전에 있어야 하고 HA secondary와 달라야 합니다."
   }
 }

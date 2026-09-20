@@ -466,3 +466,11 @@ variable "redis_apply_immediately" {
   default     = false
   nullable    = false
 }
+variable "enable_external_replication" {
+  type    = bool
+  default = false
+  validation {
+    condition     = !var.enable_external_replication || var.rds_backup_retention_days > 0
+    error_message = "RDS binlog 복제에는 1일 이상의 자동 백업 보관 기간이 필요합니다."
+  }
+}

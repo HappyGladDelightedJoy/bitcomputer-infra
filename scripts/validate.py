@@ -35,7 +35,9 @@ def main():
     run("fmt", "-check", "-recursive", "-no-color")
     for target in ("00-bootstrap", "environments/dev", "environments/prod"):
         run(f"-chdir={target}", "init", "-backend=false", "-input=false", "-lockfile=readonly", "-no-color")
-        run(f"-chdir={target}", "validate", "-no-color")
+        # Aliased child-module test providers are resolved by `test`, not standalone validation.
+        test_options = ["-no-tests"] if target == "environments/prod" else []
+        run(f"-chdir={target}", "validate", "-no-color", *test_options)
     for target in ("environments/dev", "environments/prod"):
         run(f"-chdir={target}", "test", "-no-color")
     print("PASS: 3 roots validated; provider-mocked plan tests passed. No AWS deployment performed.")

@@ -2,6 +2,8 @@
 
 AWS 운영 방식과 맞춰 로컬에서 Terraform을 실행하고, IAP로 접속한 Bastion에서 GKE를 생성·관리합니다. AWS 코드는 그대로 두며 GCP state는 GCS에 저장합니다.
 
+현재 배포 기준은 [Pilot Light 사설 GitOps 런북](docs/gitops-pilot-light.md)입니다. 앱 차트는 GitOps 저장소로 이동했고, Bastion은 ESO/Argo 초기 설치만 수행한 뒤 Argo가 앱·ESO를 관리합니다. [업무·failover·failback PoC](docs/failover-failback-poc.md)에서 실계정 검증의 전제와 순서를 구분합니다.
+
 | 대상 | 생성·관리 주체 | Pilot Light에서 유지 |
 | --- | --- | --- |
 | API, state/tools GCS, Artifact Registry 3개 | `00-bootstrap` Terraform | 유지 |
@@ -9,7 +11,8 @@ AWS 운영 방식과 맞춰 로컬에서 Terraform을 실행하고, IAP로 접�
 | HA VPN, Cloud SQL 외부 복제, Redis, Filestore | 같은 DR state의 선택 모듈 | 필요한 서비스를 사전에 켜고 유지 |
 | GKE Standard regional cluster / default-pool | Bastion의 `scripts/cluster.py` → gcloud | 클러스터 유지, 노드 0개 |
 | 글로벌 IP·인증서·Cloud Armor | DR Terraform의 platform 모듈 | 사전 준비, DNS 전환은 수동 |
-| 앱, ESO, Gateway/HTTPRoute, PVC | Bastion Helm, `deployment/chart` | 앱 없이 prepare 가능, 노드 0이면 Pod도 중지 |
+| Git 연결·읽기 IAM | DR `45-gitops` 모듈 + proxy 활성화 스크립트 | 관리형 연결 유지 |
+| 앱, ESO, Gateway/HTTPRoute, PVC | Argo CD, GitOps `charts/emr-gcp-dr` | appEnabled=false, 노드 0이면 Argo/ESO도 중지 |
 | DB 승격·Route 53 변경·역방향 데이터 이관 | 운영자 | 자동 실행하지 않음 |
 
 노드가 0개여도 GKE 제어 영역, SQL, VPN, 저장소 등은 비용이 발생합니다. API·DB·인증서·이미지·데이터 복제를 처음 준비하는 작업은 장애 전에 끝내야 합니다.
@@ -23,10 +26,11 @@ gcp/
 │  ├─ 25-vpn/             # GCP HA VPN, BGP allowlist
 │  ├─ 30-data/            # Cloud SQL, Redis, Filestore
 │  ├─ 40-platform/        # Bastion, HTTPS IP·인증서·Cloud Armor
+│  ├─ 45-gitops/          # Developer Connect·Git/OCI reader
 │  ├─ 50-app/             # 앱 파일 GCS, Secret Manager
-│  └─ 60-observability/   # SQL CPU 기본 경보
+│  └─ 60-observability/   # SQL CPU·복제 상태 경보
 ├─ environments/dr/      # 모듈 호출·입력·output·기존 주소 moved
-├─ deployment/           # GKE/릴리스 예제, GCP 전용 핵심 앱 Helm 차트
+├─ deployment/           # GKE/릴리스/DR 증거 입력 예제; 차트는 GitOps 소유
 ├─ scripts/              # handoff, GKE, 미러링, ESO 설정, 앱 배포, smoke
 ├─ tests/                # Python 단위 테스트
 └─ docs/runbook.md        # 최초 구축 → 대기 → failover → failback
@@ -47,6 +51,8 @@ State는 `gcp/bootstrap`, `gcp/dr` 두 prefix로 분리합니다. GKE는 Terrafo
 
 [AWS/GCP 모듈·통신 비교](docs/network-and-modules.md)와 [서비스 배포 런북](docs/service-deployment.md)에 PGA/PSA, Gateway → 앱 → 데이터 흐름과 배포 명령을 정리했습니다. 클러스터 생성만으로 업무 배포가 끝나지 않습니다.
 
+[AWS 의도 반영·DR 준비 경계](docs/aws-intent-and-dr-readiness.md)에 다중 존 데이터/앱 구성, 기존 PoC 이관 주의점, DB 밖의 파일·세션·산출물 준비를 정리했습니다. [복제 준비](docs/replication-preparation.md)는 오프라인 입력 검사와 요청 계획 작성 단계이며 실제 복제를 시작하지 않습니다.
+
 ## 코드 검증
 
 저장소 루트에서 다음을 실행합니다. `--init`은 Terraform Registry의 provider 다운로드만 수행합니다. Terraform 테스트는 mock provider를 사용합니다.
@@ -55,12 +61,16 @@ State는 `gcp/bootstrap`, `gcp/dr` 두 prefix로 분리합니다. GKE는 Terrafo
 python gcp/scripts/validate.py --init
 ```
 
-Provider가 이미 준비됐다면 `--init`을 생략합니다. [검증 기록](docs/verification.md)에 범위와 결과를 남겼습니다. 운영 스크립트는 `--execute`가 없으면 API를 호출하지 않고 명령만 보여줍니다. 실제 변경에는 `--confirm-project`가 필요합니다.
+Provider가 이미 준비됐다면 `--init`을 생략합니다. [검증 기록](docs/verification.md)에 범위와 결과를 남겼습니다. 일반 운영 스크립트는 `--execute`가 없으면 API를 호출하지 않고 명령만 보여줍니다. 실제 변경에는 `--confirm-project`가 필요합니다.
+
+예외인 `replication_poc.py`는 private config의 계정·프로젝트·DB를 검증한 뒤 바로 실행하는 실측 도구입니다. `prepare`는 합성 DB와 전용 계정을 준비하고, `scope`·`start`는 복제 설정을 변경하며, `measure`는 합성 행을 쓰고 지웁니다. dry-run은 제공하지 않습니다. [복제 PoC 런북](docs/aws-gcp-replication-poc.md)의 전용 대상과 순서를 사용합니다.
+
+[2026-09-20 AWS–GCP 연결·초기 적재·CDC 실측 결과](docs/aws-gcp-replication-poc-result.md)를 별도로 기록했습니다. 이 결과는 앱 전체 failover/failback 완료를 의미하지 않습니다.
 
 차트 검사는 Python 환경에 PyYAML 6.0.3을 설치하고 공식 ESO 2.10.0 차트를 미리 받은 뒤 함께 실행합니다. 설치/다운로드는 인터넷이 있는 제작 환경에서 수행합니다.
 
 ```sh
-python gcp/scripts/validate.py --helm helm --eso-chart PATH_TO_EXTERNAL_SECRETS_CHART
+python gcp/scripts/validate.py --helm helm --eso-chart PATH_TO_EXTERNAL_SECRETS_CHART --gcp-chart PATH_TO_GITOPS/charts/emr-gcp-dr
 ```
 
-이 코드의 검증 성공은 **실제 계정의 생성 완료, 복제 완료 또는 업무 DR 성공을 의미하지 않습니다.** 실제 준비 완료 기준은 런북의 리허설 항목입니다. AWS main과 workflow, GitOps 저장소는 변경하지 않습니다. EMR 최소 호환성 수정도 별도 브랜치이며 PR·merge는 수행하지 않습니다.
+이 코드의 검증 성공은 **실제 계정의 생성 완료, 복제 완료 또는 업무 DR 성공을 의미하지 않습니다.** 실제 준비 완료 기준은 런북의 리허설 항목입니다. 세 저장소의 `feat/gcp-pilot-light-gitops` 브랜치에서 작업하며 기존 AWS main/workflow는 유지합니다. PR·merge는 수행하지 않습니다.

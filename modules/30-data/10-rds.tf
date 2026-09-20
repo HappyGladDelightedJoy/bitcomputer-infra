@@ -13,6 +13,15 @@ resource "aws_db_parameter_group" "main" {
   name   = "${var.name_prefix}-rds-mysql84"
   family = var.rds_parameter_group_family
 
+  dynamic "parameter" {
+    for_each = var.enable_external_replication ? [1] : []
+    content {
+      name         = "binlog_format"
+      value        = "ROW"
+      apply_method = "immediate"
+    }
+  }
+
   parameter {
     name  = "log_output"
     value = "FILE"

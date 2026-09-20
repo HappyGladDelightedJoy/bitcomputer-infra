@@ -7,3 +7,11 @@ repository_names = {
   mirror = "emr-mirror"
   charts = "emr-charts"
 }
+
+github_ci_enabled = false
+# true 전환 시 조직/저장소의 실제 숫자 ID를 입력합니다.
+# github_owner_id = "322084619"
+# github_repositories = {
+#   emr    = { name = "HappyGladDelightedJoy/bitcomputer-emr", id = "REPLACE_NUMERIC_ID" }
+#   gitops = { name = "HappyGladDelightedJoy/bitcomputer-gitops", id = "REPLACE_NUMERIC_ID" }
+# }

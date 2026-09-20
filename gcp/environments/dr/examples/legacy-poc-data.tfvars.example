@@ -1,0 +1,7 @@
+# 기존 PoC 유지용 override. 기존 tfvars 뒤에 적용하며 활성화 플래그는 바꾸지 않습니다.
+# 외부 SQL replica의 ZONAL -> REGIONAL 변경은 지원되지 않습니다.
+# Filestore REGIONAL 전환은 신규 인스턴스에 별도 데이터 복사/검증 후 전환합니다.
+sql_availability_type = "ZONAL"
+redis_tier = "BASIC"
+filestore_tier = "BASIC_HDD"
+filestore_capacity_gb = 1024
