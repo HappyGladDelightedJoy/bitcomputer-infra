@@ -371,3 +371,37 @@ run "redis_slow_log_is_delivered_as_json_to_cloudwatch" {
     error_message = "Slow-log must reach its vended log group without renaming the live replication group."
   }
 }
+
+run "redis_eviction_order_protects_the_logout_blacklist" {
+  command = plan
+  module { source = "../../modules/30-data" }
+
+  assert {
+    condition = (
+      aws_elasticache_parameter_group.main.name == "emr-test-redis7" &&
+      aws_elasticache_parameter_group.main.family == "redis7" &&
+      aws_elasticache_replication_group.main.parameter_group_name == aws_elasticache_parameter_group.main.name
+    )
+    error_message = "The replication group must use this module's redis7 parameter group, not the engine default."
+  }
+  assert {
+    condition = contains(
+      [for p in aws_elasticache_parameter_group.main.parameter : "${p.name}=${p.value}"],
+      "maxmemory-policy=volatile-ttl"
+    )
+    error_message = "Eviction must take the shortest TTL first so read caches go before the logout blacklist."
+  }
+  assert {
+    condition     = length(aws_elasticache_parameter_group.main.parameter) == 1
+    error_message = "Only maxmemory-policy may deviate; reserved-memory-percent and the rest stay at the family defaults."
+  }
+}
+
+run "redis_eviction_policy_rejects_values_the_engine_does_not_accept" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    redis_maxmemory_policy = "volatile-lfu-ish"
+  }
+  expect_failures = [var.redis_maxmemory_policy]
+}
