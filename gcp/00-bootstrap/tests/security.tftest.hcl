@@ -15,7 +15,7 @@ run "state_and_artifact_protection" {
     error_message = "세 Docker 저장소에 immutable tag를 적용하고 자동 삭제를 금지해야 합니다."
   }
   assert {
-    condition     = length(google_project_service.required) == 20 && alltrue([for api in ["certificatemanager.googleapis.com", "developerconnect.googleapis.com", "sts.googleapis.com"] : contains(keys(google_project_service.required), api)]) && alltrue([for s in google_project_service.required : !s.disable_on_destroy])
+    condition     = length(google_project_service.required) == 21 && alltrue([for api in ["certificatemanager.googleapis.com", "datamigration.googleapis.com", "developerconnect.googleapis.com", "sts.googleapis.com"] : contains(keys(google_project_service.required), api)]) && alltrue([for s in google_project_service.required : !s.disable_on_destroy])
     error_message = "필수 API는 destroy 시 비활성화하면 안 됩니다."
   }
 }

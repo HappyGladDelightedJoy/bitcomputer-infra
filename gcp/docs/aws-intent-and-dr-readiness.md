@@ -30,22 +30,22 @@ PDB는 drain/업그레이드 같은 자발적 중단을 제한한다. 갑작스�
 
 Bastion은 운영 진입점이며 현재 한 존에 있다. 그 존이 중단되면 실행 중인 앱의 데이터 경로는 유지되지만 IAP 관리 접속은 복구해야 한다. GCS state와 고정 이미지로 관리 경로를 재구축할 절차·권한을 확보한다. 이번 변경이 Bastion까지 자동 다중 존 장애 전환하게 만드는 것은 아니다.
 
-REGIONAL Filestore는 [GKE CSI 지원표](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/persistent-volumes/filestore-csi-driver)에 명시된 **GKE 1.33.4-gke.1172000 이상**을 기준으로 한다. 차트도 regional 위치에 대해 이 최소 버전을 검사한다. [Filestore의 일반 제약 페이지](https://docs.cloud.google.com/filestore/docs/service-tiers-regional)에는 CSI 미지원 문구가 남아 있어 문서 간 불일치가 있다. 구체적인 GKE 지원표에 맞춰 구현하되, 실제 적용 전 해당 버전/driver의 마운트 검증을 별도로 수행해야 한다. 이번에는 수행하지 않았다.
+REGIONAL Filestore의 최소 버전보다 GKE Gateway Cloud CDN 요구사항이 더 높다. 현재 차트는 `GCPHTTPFilter`를 사용하므로 **GKE 1.35.2-gke.1751000 이상**만 허용한다. 실제 적용 전 live master/node 버전, Filestore CSI 마운트, Gateway의 필터 수용 상태를 함께 검증한다.
 
 ## VPN·복제의 책임 경계
 
 ```text
-Cloud SQL replica의 복제 연결 → PSA → GCP Cloud Router/HA VPN
+DMS private connection → PSA → GCP Cloud Router/HA VPN
   → AWS VPN/VGW 또는 기존 라우터 → RDS private IP:3306
-RDS의 binlog 데이터 → 같은 연결의 응답 → Cloud SQL에 적용
+RDS의 초기 데이터·ROW binlog → DMS continuous job → 기존의 빈 Cloud SQL에 적용
 ```
 
-- GCP 코드가 만드는 것은 GCP VPN gateway/Cloud Router와 source representation·SQL replica다. AWS Customer Gateway·VPN·라우트·RDS SG는 AWS 담당자가 기존 AWS state에서 별도 구성한다.
+- GCP 코드는 GCP HA VPN/Cloud Router, 빈 Cloud SQL, DMS source·destination profile과 continuous job을 만든다. AWS Customer Gateway·VPN·라우트·RDS SG는 AWS Terraform이 관리한다.
 - AWS가 반환할 대역에는 **Cloud SQL이 사용하는 PSA 할당 대역**이 포함되어야 한다. RDS SG의 inbound TCP 3306도 해당 범위를 허용한다. Cloud SQL의 outbound IP가 고정이라고 가정하지 않는다. Bastion IP 하나의 접속 성공으로 Cloud SQL 복제 연결을 검증했다고 보지 않는다.
 - GCP는 AWS 사설 CIDR만 수신하고 default route는 받지 않는다. Service Networking peering의 custom route 교환과 Cloud Router의 PSA 광고가 필요하다. VPN이 인터넷 egress 경로가 되지 않도록 AWS 쪽도 목적지·반환 경로를 제한한다.
 - RDS의 ROW binlog, 보존 시간, 초기 적재 방법, 사용자 권한, TLS CA 및 현재 endpoint IP를 확인한다. RDS failover로 IP가 바뀌면 source 설정 재검증이 필요하다. [Cloud SQL 외부 복제](https://docs.cloud.google.com/sql/docs/mysql/replication/configure-replication-from-external)
 
-`binlog`는 MySQL 변경 기록이고 `CDC`는 그 변경을 지속해서 전달·적용하는 처리 방식이다. `DMS`는 초기 적재·CDC를 운영하는 서비스다. 이 코드는 Google DMS나 AWS DMS를 추가하는 대신 Cloud SQL의 native external replication을 사용한다. Terraform이 만든 source representation은 접속 정보이며 복제 프로세스의 시작·성공 증거가 아니다. 초기 적재와 복제 설정 검증은 [복제 준비 문서](replication-preparation.md)를 따른다.
+`binlog`는 MySQL 변경 기록이고 `CDC`는 그 변경을 지속해서 전달·적용하는 처리 방식이다. `DMS`는 초기 적재와 CDC를 운영한다. Terraform은 job을 먼저 `NOT_STARTED`로 만들고, VPN/BGP·RDS SG·ROW binlog·계정·TLS 검증 뒤 `dms_connectivity_verified=true`, `dms_desired_state="RUNNING"`을 함께 적용할 때만 시작한다. destination에는 사용자 DB가 없어야 한다. source 비밀번호와 선택적 client key는 sensitive지만 암호화된 GCS state에는 저장되므로 state IAM을 제한한다.
 
 ## DB 밖의 데이터와 산출물
 
@@ -65,6 +65,6 @@ RDS의 binlog 데이터 → 같은 연결의 응답 → Cloud SQL에 적용
 
 Failover는 외부 장애 증거, 복제 중단 시각/미적용 범위, GCP 용량, 파일 준비도를 모아 결정한다. AWS 상태를 조회하지 못하는 상황에서도 복구 뒤 기존 AWS writer가 다시 서비스하지 않도록 fencing 절차와 재가동 제한을 남긴다. Route 53 변경만으로 기존 접속·DNS cache의 쓰기가 차단되지는 않는다.
 
-Cloud SQL을 수동 승격한 뒤 Terraform의 `sql_role`을 현재 상태에 맞추고 백업/binlog를 확인한다. 앱 활성화와 합성 업무 검증 후 DNS를 전환한다. Failback은 GCP를 현재 원본으로 두고 AWS DB/파일을 역동기화한 뒤, GCP 쓰기 중지 → 최종 delta 확인 → AWS 업무 검증 → DNS 복귀 순서다. 기존 복제 설정의 방향을 자동으로 바꾸지 않으며 승격한 DB를 원래 replica로 단순 토글하지 않는다. [상세 failover/failback 런북](runbook.md)
+DMS migration job을 운영자가 승격하면 기존 Cloud SQL destination이 독립된 쓰기 DB가 된다. 이 승격은 수동·단방향이며 Terraform 플래그만으로 되돌리지 않는다. 앱 활성화와 합성 업무 검증 후 DNS를 전환한다. Failback은 GCP를 현재 원본으로 두고 AWS DB/파일을 역동기화한 뒤, GCP 쓰기 중지 → 최종 delta 확인 → AWS 업무 검증 → DNS 복귀 순서다. [상세 failover/failback 런북](runbook.md)
 
 GCP DR 범위에는 별도 Observability·알림 정책을 만들지 않는다. failover 판단 시 운영자가 Cloud SQL 복제 상태, 마지막 적용 위치, VPN/BGP 상태와 합성 트랜잭션 결과를 직접 확인해 증거 파일에 기록한다. 지연 0초 한 번만으로 손실 없음이나 파일 정합성을 증명하지 않으며, **현재 복제 지연을 몇 초라고 측정하거나 보장한 결과는 없다.**

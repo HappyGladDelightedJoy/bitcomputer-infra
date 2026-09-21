@@ -52,14 +52,18 @@ bitcomputer-infra/
    │  ├─ 10-network/            # Git proxy용 PGA 사설 DNS 추가
    │  ├─ 20-security/           # 기존 노드/Bastion/ESO/앱 권한 유지
    │  ├─ 25-vpn/                # 기존 AWS 연결 유지
-   │  ├─ 30-data/               # SQL 복제·Redis·Filestore 유지
+   │  ├─ 30-sql/                # 비공개 Cloud SQL destination
+   │  ├─ 35-dms/                # AWS RDS 초기 적재·CDC
    │  ├─ 40-platform/           # Bastion·LB 주소·인증서·Armor 유지
    │  ├─ 45-gitops/             # 신규 connection/link·Git reader GSA/WI·AR reader
    │  ├─ 50-app/                # 파일 버킷·시크릿 유지
+   │  ├─ 65-redis/              # 활성화 데이터
+   │  └─ 66-filestore/          # 활성화 데이터
    ├─ environments/dr/
    │  ├─ 26-gitops-variables.tf
-   │  ├─ 33-gitops.tf
-   │  └─ 40-outputs.tf          # gitops_handoff 추가
+   │  ├─ 30-pilot-network.tf ... 34-pilot-dms.tf
+   │  ├─ 60-activation-data.tf ... 90-activation-app.tf
+   │  └─ 95-outputs.tf
    ├─ gke/cluster-dr.yaml       # Terraform output과 결합할 클러스터 템플릿
    ├─ deployment/               # 설정·증거·릴리스 입력 예시, 차트는 GitOps로 이동
    └─ scripts/

@@ -1,28 +1,21 @@
 mock_provider "google" {}
 
 variables {
-  project_id        = "example-test"
-  name              = "emr-validation"
-  bastion_image     = "projects/unit-images/global/images/bastion-v1"
-  operator_members  = ["user:operator@example.com"]
-  tools_bucket_name = "example-tools"
-  repository_names  = { images = "images", mirror = "mirror", charts = "charts" }
+  project_id       = "unit-test-project"
+  bastion_image    = "projects/unit-images/global/images/bastion-v1"
+  operator_members = ["group:operators@example.invalid"]
 }
 
-run "existing_primary_does_not_create_validation_replica" {
+run "pilot_light_dms_is_opt_in" {
   command = plan
   assert {
-    condition     = length(module.replication_validation) == 0 && output.replication_validation == null
-    error_message = "Validation is optional and must not change an existing primary."
+    condition     = output.handoff.dms == null
+    error_message = "DMS는 입력과 연결 준비 전 자동으로 생성되면 안 됩니다."
   }
 }
 
-run "replication_validation_requires_private_vpn" {
+run "running_requires_verified_connectivity" {
   command = plan
-  variables {
-    replication_validation_source            = { host = "10.0.21.7", username = "replica", ca_certificate = "test-ca" }
-    replication_validation_password          = "TestPassword0000000"
-    replication_validation_observer_password = "TestObserver0000000"
-  }
-  expect_failures = [var.replication_validation_source]
+  variables { dms_desired_state = "RUNNING" }
+  expect_failures = [var.dms_desired_state]
 }

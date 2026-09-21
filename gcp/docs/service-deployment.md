@@ -11,7 +11,7 @@
 - 기존 EMR `AppConfig`는 Redis host/port만 읽습니다. 해당 호환성 수정 없이 환경변수만 넣으면 AUTH/TLS가 적용되지 않습니다.
 - 기존 AWS 차트는 GCP values를 적용해도 EBS/EFS StorageClass를 만듭니다. 이번 GitOps의 `charts/emr-gcp-dr`는 동일한 앱 이미지를 사용하는 GCP 전용 차트입니다. 기존 AWS 차트는 바꾸지 않습니다.
 - 앱 프로필은 **docker,dr**입니다. AI·MQ·ArangoDB·Bedrock·AI seed Job을 배포하지 않습니다. UI에서 AI 기능은 기존 DR 코드의 503 안내를 사용합니다. 모든 AI 버튼을 숨기는 기능은 추가하지 않습니다.
-- `ddl-auto=validate`, `sql.init.mode=never`를 적용하지만 앱 `DataInitializer`의 부서 upsert 등은 남습니다. **외부 복제본에서 앱을 시작하지 않습니다.** 승격된 DB 또는 별도 리허설 DB에만 활성화합니다.
+- `ddl-auto=validate`, `sql.init.mode=never`를 적용하지만 앱 `DataInitializer`의 부서 upsert 등은 남습니다. **DMS가 동기화 중인 read-only destination에서 앱을 시작하지 않습니다.** 승격된 DB 또는 별도 리허설 DB에만 활성화합니다.
 - Cloud SQL의 기존 업무 스키마·질병/약물 마스터·운영자 계정·암호화에 필요한 키를 AWS와 맞춰 준비합니다. 빈 DB를 이 차트로 초기화하지 않습니다.
 - DB 복제는 DB 사용자 및 파일을 자동 복사하지 않습니다. Cloud SQL 앱 사용자 생성, Filestore 파일 복사/최종 동기화는 별도입니다. Redis의 기존 로그인 상태는 복제하지 않으며 재로그인을 예상합니다.
 - Spring 앱은 같은 Pod의 `127.0.0.1` Auth Proxy에 연결합니다. JDBC의 `sslMode=DISABLED`는 이 loopback 구간에만 적용되고, MySQL 8.4 `caching_sha2_password` 인증을 위해 `allowPublicKeyRetrieval=true`를 사용합니다. Auth Proxy의 private IP 연결과 Proxy→Cloud SQL TLS는 유지됩니다.
@@ -133,7 +133,7 @@ python3 scripts/service.py prepare --terraform-output service-inputs.json --rele
 
 ## 6. 수동 승격 후 앱 활성화
 
-AWS writer 차단과 RPO를 확인한 뒤 운영자가 Cloud SQL replica를 승격합니다. Terraform `sql_role=primary`로 상태를 맞추고 outputs/handoff를 갱신합니다. 복제본의 JSON 값만 primary로 바꿔서는 안 됩니다. 도구가 실제 Cloud SQL instanceType·masterInstanceName도 조회해 replica 배포를 차단합니다.
+AWS writer 차단과 RPO를 확인한 뒤 운영자가 DMS continuous migration job을 승격합니다. 이는 단방향 수동 작업입니다. Terraform 상태값이나 handoff JSON만 바꿔 승격한 것으로 처리하지 않으며, 실제 Cloud SQL이 쓰기 가능한 독립 destination인지 확인한 뒤 앱을 활성화합니다.
 
 ```sh
 python3 scripts/cluster.py activate --config cluster-dr.yaml --execute --confirm-project "$DR_PROJECT"

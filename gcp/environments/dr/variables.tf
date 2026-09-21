@@ -144,12 +144,13 @@ variable "sql_enabled" {
   type    = bool
   default = false
 }
-variable "sql_role" {
-  type    = string
-  default = "primary"
+variable "sql_create_database" {
+  type        = bool
+  default     = false
+  description = "독립 PoC용 DB 생성 스위치. DMS destination은 비어 있어야 하므로 운영 DR에서는 false입니다."
   validation {
-    condition     = contains(["primary", "replica"], var.sql_role) && (var.sql_role != "replica" || (var.sql_enabled && var.external_source != null))
-    error_message = "sql_role은 primary/replica이며 replica는 SQL 및 external_source 설정이 필요합니다."
+    condition     = !var.dms_enabled || !var.sql_create_database
+    error_message = "DMS destination에는 사용자 DB를 미리 만들 수 없습니다."
   }
 }
 variable "sql_tier" {
@@ -162,36 +163,58 @@ variable "database_name" {
 }
 variable "external_source" {
   type = object({
-    host             = string
-    port             = optional(number, 3306)
-    username         = string
-    database_version = optional(string, "MYSQL_8_0")
-    dump_file_path   = optional(string)
-    ca_certificate   = optional(string)
+    host           = string
+    port           = optional(number, 3306)
+    username       = string
+    ca_certificate = string
   })
   default     = null
-  description = "AWS source 구성. 승격 후에도 source를 유지합니다. 값 변경은 교체될 수 있습니다."
+  description = "VPN으로 도달하는 AWS RDS MySQL DMS source. 인증서는 TLS 서버 검증에 사용합니다."
   validation {
     condition = var.external_source == null ? true : (
-      var.sql_enabled &&
       can(cidrnetmask("${var.external_source.host}/32")) &&
       can(regex("^(10[.]|172[.](1[6-9]|2[0-9]|3[01])[.]|192[.]168[.])", var.external_source.host)) &&
-      contains(["MYSQL_8_0", "MYSQL_8_4"], var.external_source.database_version) &&
       var.external_source.port >= 1 && var.external_source.port <= 65535 &&
       length(var.external_source.username) > 0 &&
-      (var.external_source.dump_file_path == null ? true : startswith(var.external_source.dump_file_path, "gs://"))
+      length(var.external_source.ca_certificate) > 0
     )
-    error_message = "외부 source는 SQL 활성화, VPN으로 도달하는 RFC1918 IPv4, MySQL 8.0/8.4 및 올바른 포트가 필요합니다."
+    error_message = "DMS source는 VPN으로 도달하는 RFC1918 IPv4, 계정, 포트와 CA 인증서가 필요합니다."
   }
+}
+variable "dms_enabled" {
+  type    = bool
+  default = false
+  validation {
+    condition     = !var.dms_enabled || (var.sql_enabled && var.vpn_enabled && var.external_source != null && length(var.tunnels) > 0)
+    error_message = "DMS는 Cloud SQL, VPN tunnel 및 external_source가 준비된 경우에만 활성화할 수 있습니다."
+  }
+}
+variable "dms_desired_state" {
+  type        = string
+  default     = "NOT_STARTED"
+  description = "기본값은 NOT_STARTED입니다. VPN/BGP/RDS 준비 검증 후에만 RUNNING으로 바꿉니다."
+  validation {
+    condition     = contains(["NOT_STARTED", "RUNNING"], var.dms_desired_state)
+    error_message = "dms_desired_state는 NOT_STARTED 또는 RUNNING이어야 합니다."
+  }
+  validation {
+    condition     = var.dms_desired_state != "RUNNING" || (var.dms_enabled && var.dms_connectivity_verified)
+    error_message = "DMS RUNNING 전 dms_enabled와 dms_connectivity_verified를 true로 설정해야 합니다."
+  }
+}
+variable "dms_connectivity_verified" {
+  type        = bool
+  default     = false
+  description = "HA VPN/BGP, RDS SG·binlog·계정·TLS 및 DMS connectivity test 완료 승인값입니다."
 }
 variable "replication_password" {
   type        = string
   sensitive   = true
   default     = null
-  description = "Terraform state에 저장됩니다. 출력하지 않습니다."
+  description = "DMS source 비밀번호. 암호화된 GCS state에도 값이 저장되므로 접근을 제한합니다."
   validation {
-    condition     = var.external_source == null || try(length(var.replication_password) > 0 && length(var.replication_password) <= 32, false)
-    error_message = "외부 복제에는 1~32자의 sensitive replication_password가 필요합니다."
+    condition     = !var.dms_enabled || try(length(var.replication_password) >= 16 && length(var.replication_password) <= 128, false)
+    error_message = "DMS 활성화 시 16~128자의 sensitive replication_password가 필요합니다."
   }
 }
 variable "replication_client_certificate" {
@@ -203,6 +226,13 @@ variable "replication_client_key" {
   type      = string
   sensitive = true
   default   = null
+}
+
+check "replication_client_identity_pair" {
+  assert {
+    condition     = (var.replication_client_certificate == null) == (var.replication_client_key == null)
+    error_message = "DMS client certificate와 private key는 함께 설정하거나 모두 생략해야 합니다."
+  }
 }
 variable "redis_enabled" {
   type    = bool

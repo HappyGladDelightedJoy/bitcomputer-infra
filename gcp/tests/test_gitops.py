@@ -28,7 +28,7 @@ def inputs():
 def artifacts():
     value = release()
     registry = inputs()['handoff']['value']['artifact_registry']['mirror']
-    value['gke_version'] = '1.34.0-gke.1000000'
+    value['gke_version'] = '1.35.8-gke.1036000'
     value['externalSecrets'] = {'version': '2.10.0', 'image': registry + '/external-secrets@sha256:' + 'd' * 64}
     value['argocd'] = {'chartVersion': '10.9.2', 'version': 'v3.5.3',
                        'image': registry + '/argocd@sha256:' + 'e' * 64,
@@ -38,8 +38,10 @@ def artifacts():
 
 class GitOpsTests(unittest.TestCase):
     def test_yaml_bundle_round_trip_keeps_eso_templates_and_types(self):
+        bundle = build_bundle(inputs(), artifacts())
+        self.assertTrue(bundle['envs/gcp-dr/values.yaml']['gateway']['cdn']['enabled'])
         with tempfile.TemporaryDirectory() as directory:
-            for path, value in build_bundle(inputs(), artifacts()).items():
+            for path, value in bundle.items():
                 target = Path(directory) / path
                 write_config(target, value)
                 self.assertEqual(read_config(target), value)
@@ -111,10 +113,10 @@ class GitOpsTests(unittest.TestCase):
             with self.subTest(records=records), self.assertRaises(ConfigError):
                 check_fresh_credentials(records, 1000)
 
-    def test_regional_filestore_checks_real_gke_build(self):
-        check_gke_version('1.33.4-gke.1172000')
-        check_gke_version('1.34.0-gke.1')
-        for value in ('1.33.4-gke.1000000', '1.32.9-gke.9999999', '1.34.0', 'latest'):
+    def test_gateway_cdn_checks_real_gke_build(self):
+        check_gke_version('1.35.2-gke.1751000')
+        check_gke_version('1.35.8-gke.1036000')
+        for value in ('1.35.2-gke.1750999', '1.34.9-gke.9999999', '1.35.8', 'latest'):
             with self.subTest(value=value), self.assertRaises(ConfigError):
                 check_gke_version(value)
 

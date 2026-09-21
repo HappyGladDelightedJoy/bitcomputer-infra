@@ -1,5 +1,5 @@
 locals {
-  filestore_admin_ip     = try(cidrhost(var.filestore_admin_cidr, 0), "0.0.0.0")
+  filestore_admin_ip     = try(cidrhost(var.admin_cidr, 0), "0.0.0.0")
   filestore_admin_number = sum([for i, octet in split(".", local.filestore_admin_ip) : tonumber(octet) * pow(256, 3 - i)])
   filestore_client_networks = [for c in var.client_cidrs : {
     cidr           = c
@@ -17,23 +17,23 @@ locals {
 }
 
 resource "google_filestore_instance" "shared" {
-  count                       = var.filestore_enabled ? 1 : 0
+  count                       = var.enabled ? 1 : 0
   project                     = var.project_id
   name                        = "${var.name}-files"
-  location                    = var.filestore_tier == "REGIONAL" ? var.region : var.zone
-  tier                        = var.filestore_tier
+  location                    = var.tier == "REGIONAL" ? var.region : var.zone
+  tier                        = var.tier
   deletion_protection_enabled = true
   deletion_protection_reason  = "DR 공유 파일 보존"
   file_shares {
     name        = "emr"
-    capacity_gb = var.filestore_capacity_gb
+    capacity_gb = var.capacity_gb
     nfs_export_options {
       ip_ranges   = local.filestore_client_cidrs
       access_mode = "READ_WRITE"
       squash_mode = "ROOT_SQUASH"
     }
     nfs_export_options {
-      ip_ranges   = [var.filestore_admin_cidr]
+      ip_ranges   = [var.admin_cidr]
       access_mode = "READ_WRITE"
       squash_mode = "NO_ROOT_SQUASH"
     }

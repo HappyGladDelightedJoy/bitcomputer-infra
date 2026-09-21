@@ -83,12 +83,14 @@ terraform -chdir=gcp/environments/dr apply foundation.tfplan
 
 VPC에는 기본 인터넷 경로·NAT·VM 공인 IP가 없습니다. `199.36.153.8/30` 전용 경로와 Private DNS로 Google API/Artifact Registry에 접속합니다. 이 경로의 next hop 이름은 `default-internet-gateway`지만, 해당 VIP 트래픽은 Google 네트워크를 사용하며 일반 인터넷 목적지를 허용하지 않습니다. IAP와 global Application Load Balancer의 반환 트래픽은 Google의 별도 라우팅 경로를 사용합니다. [Private Google Access](https://docs.cloud.google.com/vpc/docs/configure-private-google-access), [서비스별 특수 경로](https://docs.cloud.google.com/vpc/docs/routes#special-routing-paths)
 
-`sql_enabled`, `redis_enabled`, `filestore_enabled`는 검토한 서비스만 켭니다. 실제 AWS 복제를 할 SQL은 **빈 standalone DB를 먼저 만들지 않고**, VPN과 복제 입력이 준비됐을 때 `sql_role="replica"`와 `external_source`를 함께 설정합니다. standalone primary는 독립 테스트용 선택지입니다. 이미 primary로 만든 DB를 replica로 변경하는 것은 무중단 토글이 아니며 별도의 이관 설계가 필요합니다.
+운영 DR은 `sql_enabled=true`, `sql_create_database=false`로 **사용자 DB가 없는 Cloud SQL destination**을 만듭니다. `redis_enabled`, `filestore_enabled`는 활성화 준비 시 검토한 서비스만 켭니다. 기존 PoC DB에 사용자 스키마가 있으면 DMS destination으로 재사용하지 않고 백업·정리 또는 새 대상 계획을 먼저 검토합니다.
 
 | 입력 | 실제 DR 준비 시 결정 |
 | --- | --- |
-| `sql_enabled`, `sql_role`, `external_source` | 외부 복제 replica 생성. 원본 private IPv4·엔진·계정·TLS/초기 적재 방식 |
-| `replication_password` | 민감 tfvars 또는 안전한 환경 변수. Git에 저장하지 않음 |
+| `sql_enabled`, `sql_create_database=false` | 빈 Cloud SQL DMS destination. Private IP·삭제 보호·백업/binlog |
+| `dms_enabled`, `external_source` | VPN으로 도달하는 RDS private IPv4·계정·CA와 DMS profile/job |
+| `replication_password` | 민감 환경 변수. Git에 저장하지 않으며 암호화된 GCS state 접근도 제한 |
+| `dms_connectivity_verified`, `dms_desired_state` | 연결 사전 검증 전 false/NOT_STARTED, 완료 후 true/RUNNING |
 | `sql_availability_type`, `secondary_zone` | REGIONAL HA 및 별도 보조 존. 기존 PoC를 유지하면 ZONAL을 명시 |
 | `redis_enabled`, `redis_tier`, `redis_tls_enabled` | STANDARD_HA와 TLS+AUTH. 앱 연결 설정과 CA 준비 |
 | `filestore_enabled`, `filestore_tier` | REGIONAL 공유 파일. 서울 기본 용량 1TiB와 상시 비용 고려 |
@@ -105,9 +107,9 @@ GCP HA VPN을 먼저 만들고 출력된 2개 인터페이스 IP를 AWS 측 VPN 
 2. `terraform ... output vpn`의 GCP gateway IP를 기준으로 AWS Customer Gateway, Site-to-Site VPN 및 라우팅을 준비합니다. AWS 측은 기존 AWS state/담당 절차에서 관리하며 이 GCP root가 변경하지 않습니다.
 3. AWS에서 받은 외부 터널 IP·BGP IP/ASN·PSK를 DR 예제의 `peer_interfaces`, `tunnels`, `shared_secrets`에 넣습니다. 2개 또는 4개 터널을 지원하며 GCP의 두 gateway interface를 사용해야 합니다. PSK 파일은 Git에서 제외합니다.
 4. 두 방향 BGP 경로와 방화벽을 확인합니다. GCP는 명시한 AWS 대역만 가져오며 기본 경로를 가져오지 않습니다. Cloud SQL의 PSA 대역도 AWS에 광고하고 Service Networking peering의 custom route 교환을 사용합니다. AWS RDS SG/라우팅도 이 연결을 허용해야 합니다.
-5. RDS의 ROW binlog·보존 시간·복제 계정 권한·버전 호환·초기 적재 방법을 확인합니다. GTID 조건은 적재 방식에 따라 다릅니다. RDS endpoint의 IP가 바뀌면 source representation 갱신 절차가 필요합니다. DNS를 한 번 조회한 IP가 영구 고정이라고 가정하지 않습니다. Cloud SQL 외부 복제는 DB 사용자 계정을 복사하지 않으므로 대상 root 비밀번호·앱 DB 계정을 별도로 준비하고 앱 secret과 맞춥니다.
-6. source representation과 Cloud SQL replica 생성 후 `verifyExternalSyncSettings`의 오류·경고를 확인하고, 선택한 적재 방식의 준비를 마친 뒤 `startExternalSync`로 초기 적재·연속 복제를 시작합니다. managed import에서는 이 시작 요청이 원본의 초기 적재도 수행합니다. dump 방식은 일관된 dump·복제 위치와 GCS 파일을 먼저 준비합니다. Terraform은 초기 적재나 복제 시작을 대신하지 않습니다. dump를 사용하는 경우 Cloud SQL 서비스 계정에 해당 GCS 버킷의 읽기 권한도 별도로 준비합니다.
-7. replication 상태·지연·최근 적용 시각과 테스트 행의 실제 일치를 확인합니다. 생성 성공이나 VPN 연결 성공만으로 복제 성공을 판정하지 않습니다.
+5. RDS MySQL 8.4, ROW binlog·보존 시간, DMS 전용 계정 권한, TLS CA를 확인합니다. RDS endpoint의 private IP가 바뀌면 DMS source profile과 경로 증거를 다시 검토합니다.
+6. `dms_enabled=true`, `dms_desired_state="NOT_STARTED"`로 profile/job만 만듭니다. DMS connectivity test, BGP route, RDS SG, destination empty 여부를 확인합니다.
+7. 증거를 남긴 뒤 `dms_connectivity_verified=true`, `dms_desired_state="RUNNING"`을 함께 apply하여 초기 적재·CDC를 시작합니다. 상태·지연·최근 적용 시각과 합성 행 일치를 확인합니다.
 
 DB 트래픽은 **VPN + PSA**로 연결합니다. 이 구현에서 Cloud SQL용 PSC endpoint를 중복 생성하지 않습니다. DB 복제에는 Redis 세션, EFS/PDF 파일, S3 객체가 포함되지 않습니다. 파일은 별도 GCS/Filestore 복사·검증 및 RPO를 정해야 합니다.
 
@@ -194,8 +196,8 @@ standby는 autoscaling을 먼저 끄고 **모든 지정 존의 default-pool을 0
 ## 9. 수동 failover
 
 1. 외부 장애 증거·영향·복제 마지막 성공 시각·미복제 데이터 범위를 기록하고 담당자가 DR을 결정합니다. Route 53이 정상이어도 AWS가 쓰기를 다시 시작할 가능성을 고려해 기존 writer를 차단합니다.
-2. 최신 복제 위치를 확인하고 **운영자가 Cloud SQL replica를 승격**합니다. 승격은 `cluster.py activate`나 Terraform이 수행하지 않습니다. 마지막 복제 이후 데이터 손실 가능성을 판단해야 합니다.
-3. 승격 성공 후 DR tfvars의 `sql_role`을 `primary`로 바꿉니다. `external_source`와 source representation은 그대로 유지합니다. 로컬에서 refresh-only plan을 검토·반영하고, 일반 plan에서 DB 재생성/원본 연결 재설정이 없는지 확인한 뒤 primary의 백업 설정만 필요한 범위로 반영합니다.
+2. 최신 DMS 복제 위치를 확인하고 **운영자가 DMS migration job을 승격**합니다. 승격은 단방향이며 `cluster.py`나 Terraform이 자동 수행하지 않습니다. 마지막 적용 이후 데이터 손실 가능성을 판단해야 합니다.
+3. 승격 후 일반 plan에서 Cloud SQL 교체·삭제 또는 DMS 재시작이 없는지 확인합니다. 승격된 destination은 앱의 유일한 writer가 됩니다.
 4. 노드를 활성화합니다.
 
    ```sh
@@ -206,7 +208,7 @@ standby는 autoscaling을 먼저 끄고 **모든 지정 존의 default-pool을 0
 5. 갱신한 output으로 서비스 런북의 `service.py activate`와 `smoke.py --mode active`를 실행하고 SecretStore/ESO, DB 쓰기, 파일, HTTPS 인증서와 실제 핵심 업무를 확인합니다. GKE 생성·노드 증설에 필요한 quota가 확보되어 있어야 합니다.
 6. GCP 진입점으로 Route 53을 **수동 전환**하고 DNS 캐시/TTL이 남는 동안 두 클라우드에 쓰기가 나뉘지 않게 합니다. 전환 시각·최종 DB 위치·검증 결과를 기록합니다.
 
-SQL의 `sql_role=primary`는 수동 승격 이후 Terraform 구성을 맞추기 위한 값입니다. 승격 전에 그 값만 바꿔 apply하는 방식으로 DB를 승격하지 않습니다. GKE의 active/standby는 용량 설정일 뿐 DB 역할·DNS·사람의 DR 결정을 뜻하지 않습니다.
+DMS `desired_state`는 복제 job 시작 상태이며 DB 승격 스위치가 아닙니다. GKE의 active/standby도 용량 설정일 뿐 DB 역할·DNS·사람의 DR 결정을 뜻하지 않습니다.
 
 ## 10. 수동 failback
 
@@ -214,7 +216,7 @@ SQL의 `sql_role=primary`는 수동 승격 이후 Terraform 구성을 맞추기 
 2. AWS 대상 DB/스토리지를 준비하고 GCP → AWS 역방향 복제 또는 검증된 export/import를 수행합니다. 현재 RDS → Cloud SQL 설정이 자동으로 반대로 작동하지 않습니다.
 3. 짧은 쓰기 중단 시간을 정해 GCP의 새 쓰기를 막고, 최종 delta·행/업무별 검증·파일 참조를 맞춥니다. 양쪽 동시 쓰기를 허용하지 않습니다.
 4. AWS의 로그인·접수·저장·진단서 파일을 실제로 확인한 뒤 Route 53을 수동 복귀합니다. TTL과 잔여 요청을 확인합니다.
-5. GCP에 새 쓰기가 없고 AWS가 정상임을 확인한 뒤에만 standby 명령을 실행합니다. 승격했던 Cloud SQL을 다음 DR용 replica로 재구성하는 것은 별도 데이터 보존 작업입니다. `sql_role`을 replica로 되돌리는 것만으로 복제가 다시 준비되지 않습니다.
+5. GCP에 새 쓰기가 없고 AWS가 정상임을 확인한 뒤에만 standby 명령을 실행합니다. 승격했던 Cloud SQL을 다음 DR용 DMS destination으로 재사용하는 것은 자동 토글이 아니며, 보존·재적재 계획이 필요한 별도 작업입니다.
 
 ## 검증 범위
 

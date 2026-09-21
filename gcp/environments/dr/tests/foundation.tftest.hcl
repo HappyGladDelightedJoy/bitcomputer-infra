@@ -12,7 +12,7 @@ run "private_foundation" {
     error_message = "Bastion IP는 교체해도 GKE MAN /32를 유지하는 예약 주소여야 합니다."
   }
   assert {
-    condition     = toset(keys(output.handoff)) == toset(["schema_version", "project_id", "region", "cluster_name", "network", "subnetwork", "pod_range_name", "service_range_name", "master_ipv4_cidr_block", "node_service_account", "node_network_tag", "bastion", "artifact_registry", "sql", "redis", "filestore", "app_bucket", "secrets"]) && !issensitive(output.handoff)
+    condition     = toset(keys(output.handoff)) == toset(["schema_version", "project_id", "region", "cluster_name", "network", "subnetwork", "pod_range_name", "service_range_name", "master_ipv4_cidr_block", "node_service_account", "node_network_tag", "bastion", "artifact_registry", "sql", "dms", "redis", "filestore", "app_bucket", "secrets"]) && !issensitive(output.handoff)
     error_message = "handoff에는 허용된 비민감 필드만 포함해야 합니다."
   }
   assert {
@@ -28,7 +28,7 @@ run "private_foundation" {
     error_message = "클러스터 스크립트 handoff 계약이 깨졌습니다."
   }
   assert {
-    condition     = output.handoff.sql == null && output.handoff.redis == null && output.handoff.filestore == null
+    condition     = output.handoff.sql == null && output.handoff.dms == null && output.handoff.redis == null && output.handoff.filestore == null
     error_message = "선택 데이터 서비스는 명시적으로 켜기 전까지 null이어야 합니다."
   }
   assert {

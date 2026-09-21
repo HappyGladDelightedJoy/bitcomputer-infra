@@ -1,5 +1,7 @@
 # RDS → Cloud SQL 복제 준비
 
+> 이 문서는 native external replication PoC의 과거 절차를 보존합니다. 현재 운영 설계는 `modules/35-dms`의 Google Database Migration Service continuous job을 사용하며, 아래 SQL Admin `verifyExternalSyncSettings`/`startExternalSync` 요청을 운영 경로에 사용하지 않습니다.
+
 `scripts/replication.py`는 비밀 없는 로컬 JSON 증거를 검사하고 SQL Admin API 요청 **계획**만 만든다. 클라우드/DB 연결, 초기 적재, 복제 시작, 승격, 앱 활성화, DNS 변경 기능은 없다. 성공해도 `live_readiness_verified=false`다. 이번 작업에서는 PoC와 실측을 수행하지 않았다.
 
 ## 로컬 사용

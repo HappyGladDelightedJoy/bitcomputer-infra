@@ -12,22 +12,20 @@ output "handoff" {
     master_ipv4_cidr_block = var.master_cidr
     node_service_account   = module.security.service_account_emails["node"]
     node_network_tag       = module.network.node_network_tag
-    bastion = {
-      name       = module.platform.bastion.name
-      zone       = var.zone
-      private_ip = module.platform.bastion.private_ip
-    }
-    artifact_registry = { for k, v in var.repository_names : k => "${var.region}-docker.pkg.dev/${var.project_id}/${v}" }
-    sql               = module.data.sql
-    redis             = module.data.redis
-    filestore         = module.data.filestore
-    app_bucket        = module.app.bucket_name
+    bastion                = module.platform.bastion
+    artifact_registry      = { for k, v in var.repository_names : k => "${var.region}-docker.pkg.dev/${var.project_id}/${v}" }
+    sql                    = module.sql.database
+    dms                    = module.dms.migration
+    redis                  = module.redis.cache
+    filestore              = module.filestore.share
+    app_bucket             = module.app.bucket_name
     secrets = {
       app_secret_id       = module.app.secret_id
       eso_service_account = module.security.service_account_emails["eso"]
     }
   }
 }
+
 output "vpn" { value = module.vpn.gateway }
 output "app_service_account" { value = module.security.service_account_emails["app"] }
 output "redis_tls_enabled" { value = var.redis_enabled ? var.redis_tls_enabled : null }
@@ -49,4 +47,5 @@ output "service_handoff" {
     workload_identity_enabled = var.enable_workload_identity_bindings
   })
 }
+
 output "gitops_handoff" { value = module.gitops.handoff }

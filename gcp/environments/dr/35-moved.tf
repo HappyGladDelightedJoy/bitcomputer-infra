@@ -84,3 +84,23 @@ moved {
   from = google_secret_manager_secret_iam_member.read
   to   = module.app.google_secret_manager_secret_iam_member.read
 }
+
+moved {
+  from = module.data.google_sql_database_instance.mysql
+  to   = module.sql.google_sql_database_instance.mysql
+}
+
+moved {
+  from = module.data.google_sql_database.mysql
+  to   = module.sql.google_sql_database.mysql
+}
+
+moved {
+  from = module.data.google_redis_instance.cache
+  to   = module.redis.google_redis_instance.cache
+}
+
+moved {
+  from = module.data.google_filestore_instance.shared
+  to   = module.filestore.google_filestore_instance.shared
+}

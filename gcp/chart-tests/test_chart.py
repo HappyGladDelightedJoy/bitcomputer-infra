@@ -17,7 +17,7 @@ from platform_addons import eso_values
 from test_service import fixture, release
 
 
-def render(values, chart=None, namespace='bitcomputer', kube_version='1.34.0-gke.1', server_version=None):
+def render(values, chart=None, namespace='bitcomputer', kube_version='1.35.8-gke.1036000', server_version=None):
     helm = os.environ['HELM_BINARY']
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / 'values.json'
@@ -167,16 +167,17 @@ class ChartTests(unittest.TestCase):
     def test_regional_filestore_requires_supported_actual_gke_build(self):
         values = build_values(fixture(), release())
         values['filestore']['location'] = 'asia-northeast3'
+        values.setdefault('gateway', {}).setdefault('cdn', {})['enabled'] = False
         for version in ('1.33.3-gke.9999999', '1.33.4-gke.1171999', '1.33.4-gke.999999', '1.33.4', '1.34.0'):
             with self.subTest(version=version):
                 with self.assertRaises(subprocess.CalledProcessError) as error:
-                    render(values, kube_version=version, server_version=version)
+                    render(values, server_version=version)
                 self.assertIn('REGIONAL Filestore requires GKE', error.exception.stderr)
         for version in ('1.33.4-gke.1172000', '1.33.4-gke.1172001', '1.33.5-gke.1', '1.34.0-gke.1'):
             with self.subTest(version=version):
-                render(values, kube_version=version, server_version=version)
+                render(values, server_version=version)
         values['filestore'].pop('location')
-        render(values, kube_version='1.33.0-gke.1')
+        render(values)
 
     def test_invalid_ha_chart_inputs_fail_before_render(self):
         for patch in ({'appEnabled': 'true'}, {'replicas': True}, {'autoscaling': {'enabled': 'false'}},

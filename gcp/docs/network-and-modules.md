@@ -6,7 +6,8 @@ AWS `environments/prod/30-modules.tf`는 리소스 구현을 각 모듈에 맡�
 | --- | --- | --- |
 | VPC·사설 연결 | modules/10-network, 15-vpc-endpoints | modules/10-network: VPC/PGA/DNS/PSA/방화벽 |
 | IAM·접근 제어 | modules/20-security, 일부 IAM은 기능 소유 모듈 | modules/20-security: SA·IAM·WI, instance-access: IAP/OS Login |
-| DB·캐시·파일 | modules/30-data | modules/30-data: Cloud SQL·Memorystore·Filestore |
+| DB 복제 | modules/30-data | modules/30-sql + 35-dms: 빈 Cloud SQL·AWS RDS 초기 적재/CDC |
+| 활성화 캐시·파일 | modules/30-data | modules/65-redis + 66-filestore |
 | Bastion·사용자 진입점 | modules/40-platform; 인증서는 20-security | modules/40-platform: Bastion·고정 IP·Certificate Manager·Cloud Armor |
 | 앱 저장소 접근 | modules/50-app | modules/50-app: 앱 GCS·Secret Manager·접근 권한 |
 | 클라우드 간 연결 | AWS 측 피어 별도 구성 | modules/25-vpn: GCP HA VPN·Cloud Router·BGP |

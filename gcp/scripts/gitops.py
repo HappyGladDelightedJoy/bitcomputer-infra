@@ -13,8 +13,8 @@ from service import build_values, check_writable_primary
 
 def check_gke_version(version):
     match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)-gke\.(\d+)', version or '')
-    require(match is not None and tuple(map(int, match.groups())) >= (1, 33, 4, 1172000),
-            'REGIONAL Filestore는 실제 GKE 버전 1.33.4-gke.1172000 이상이 필요합니다')
+    require(match is not None and tuple(map(int, match.groups())) >= (1, 35, 2, 1751000),
+            'Gateway Cloud CDN은 실제 GKE 버전 1.35.2-gke.1751000 이상이 필요합니다')
 
 
 def git_info(outputs):
@@ -120,6 +120,12 @@ def build_bundle(outputs, release, revision='main'):
     require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]*', revision) is not None and '..' not in revision, 'Git revision 형식 오류')
     values = build_values(outputs, release, activate=False)
     values['filestore']['gkeVersion'] = release['gke_version']
+    values['gateway']['cdn'] = {
+        'enabled': True,
+        'cacheMode': 'CACHE_ALL_STATIC',
+        'defaultTTL': '24h',
+        'serveWhileStale': '24h',
+    }
     check_gke_version(release['gke_version'])
     registry = infra['artifact_registry']['charts']
     projects = []

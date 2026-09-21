@@ -10,7 +10,8 @@ AWS 운영 방식과 맞춰 로컬에서 Terraform을 실행하고, IAP로 접�
 | --- | --- | --- |
 | API, state/tools GCS, Artifact Registry 3개, Bastion 이미지 전용 VPC·IAM | `00-bootstrap` Terraform | 유지 |
 | VPC, Private Google Access, PSA, IAM, Bastion | `environments/dr` Terraform | 유지 |
-| HA VPN, Cloud SQL 외부 복제, Redis, Filestore | 같은 DR state의 선택 모듈 | 필요한 서비스를 사전에 켜고 유지 |
+| HA VPN, 빈 Cloud SQL destination, Google DMS 연속 복제 | 같은 `gcp/dr` state의 Pilot Light 모듈 | 장애 전 생성·동기화 유지 |
+| Redis, Filestore | 같은 state의 활성화 데이터 모듈 | 기본값 false, DR 활성화 준비 시 생성 |
 | GKE Standard regional cluster / default-pool | Bastion의 `scripts/cluster.py` → gcloud | 클러스터 유지, 노드 0개 |
 | 글로벌 IP·인증서·Cloud Armor | DR Terraform의 platform 모듈 | 사전 준비, DNS 전환은 수동 |
 | Git 연결·읽기 IAM | DR `45-gitops` 모듈 + proxy 활성화 스크립트 | 관리형 연결 유지 |
@@ -26,11 +27,14 @@ gcp/
 │  ├─ 10-network/         # VPC, DNS, PSA, firewall
 │  ├─ 20-security/        # IAM, WI, IAP·OS Login
 │  ├─ 25-vpn/             # GCP HA VPN, BGP allowlist
-│  ├─ 30-data/            # Cloud SQL, Redis, Filestore
+│  ├─ 30-sql/             # 비공개 Cloud SQL destination
+│  ├─ 35-dms/             # AWS RDS → Cloud SQL 초기 적재·CDC
 │  ├─ 40-platform/        # Bastion, HTTPS IP·인증서·Cloud Armor
 │  ├─ 45-gitops/          # Developer Connect·Git/OCI reader
-│  └─ 50-app/             # 앱 파일 GCS, Secret Manager
-├─ environments/dr/      # 모듈 호출·입력·output·기존 주소 moved
+│  ├─ 50-app/             # 앱 파일 GCS, Secret Manager
+│  ├─ 65-redis/           # 활성화 시 Memorystore
+│  └─ 66-filestore/       # 활성화 시 공유 파일 저장소
+├─ environments/dr/      # 30~34 Pilot Light, 60~90 활성화, 단일 gcp/dr state
 ├─ gke/cluster-dr.yaml   # AWS eksctl YAML에 대응하는 클러스터 설정 템플릿
 ├─ deployment/           # 릴리스/DR 증거 입력 예제; 차트는 GitOps 소유
 ├─ scripts/              # handoff, GKE, 미러링, ESO 설정, 앱 배포, smoke
@@ -67,7 +71,7 @@ python gcp/scripts/validate.py --init
 
 Provider가 이미 준비됐다면 `--init`을 생략합니다. [검증 기록](docs/verification.md)에 범위와 결과를 남겼습니다. 일반 운영 스크립트는 `--execute`가 없으면 API를 호출하지 않고 명령만 보여줍니다. 실제 변경에는 `--confirm-project`가 필요합니다.
 
-예외인 `replication_poc.py`는 private config의 계정·프로젝트·DB를 검증한 뒤 바로 실행하는 실측 도구입니다. `prepare`는 합성 DB와 전용 계정을 준비하고, `scope`·`start`는 복제 설정을 변경하며, `measure`는 합성 행을 쓰고 지웁니다. dry-run은 제공하지 않습니다. [복제 PoC 런북](docs/aws-gcp-replication-poc.md)의 전용 대상과 순서를 사용합니다.
+`replication_poc.py`와 기존 복제 결과는 native external replica로 수행했던 **과거 PoC 증거**입니다. 현재 운영 설계는 `35-dms`의 Google Database Migration Service를 사용하며, 이 스크립트로 운영 복제를 시작하지 않습니다.
 
 [2026-09-20 AWS–GCP 연결·초기 적재·CDC 실측 결과](docs/aws-gcp-replication-poc-result.md)를 별도로 기록했습니다. 이 결과는 앱 전체 failover/failback 완료를 의미하지 않습니다.
 
