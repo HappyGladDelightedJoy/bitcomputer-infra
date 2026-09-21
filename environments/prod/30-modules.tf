@@ -144,6 +144,9 @@ module "data" {
   enable_cloudtrail       = var.enable_observability_pipeline
   enable_redis_slow_log   = var.enable_observability_pipeline
   redis_apply_immediately = var.redis_apply_immediately
+
+  redis_transit_encryption_enabled = var.redis_transit_encryption_enabled
+  redis_transit_encryption_mode    = var.redis_transit_encryption_mode
 }
 
 # Bastion과 CloudFront.

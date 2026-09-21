@@ -659,3 +659,22 @@ variable "import_session_manager_preferences" {
   default     = false
   nullable    = false
 }
+
+variable "redis_transit_encryption_enabled" {
+  description = "ElastiCache Redis 전송 구간 암호화(TLS)를 켠다. 단계 전환 절차는 30-data 모듈 변수 설명 참고."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "redis_transit_encryption_mode" {
+  description = "전송 구간 암호화 전환 단계(null/preferred/required). 단계 전환 절차는 30-data 모듈 변수 설명 참고."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.redis_transit_encryption_mode == null || contains(["preferred", "required"], var.redis_transit_encryption_mode)
+    error_message = "redis_transit_encryption_mode는 null, \"preferred\", \"required\" 중 하나여야 한다."
+  }
+}
+

@@ -222,6 +222,59 @@ Datadog 콘솔 설정(AWS 통합 등록 등)은 이 저장소의 범위 밖이�
    `python scripts/gitops_values.py --gitops-dir ... --pr` 로 otel-db 호스트를 맞춘다.
 9. 끄는 plan 은 삭제를 포함하므로 CI `review_actions` 가 거부한다. `local_inputs.py` 로컬 철거 경로로 처리한다.
 
+## Redis 전송 암호화·AUTH 단계 활성화
+
+`modules/30-data` 의 전송 구간 암호화 배선(`redis_transit_encryption_enabled`·
+`redis_transit_encryption_mode`)은 기본값이 전부 꺼짐이라 이 배선을 넣는 PR 자체는
+prod 동작을 바꾸지 않는다. 실제로 켜는 것은 아래 순서대로 진행하는 별도 PR들이고,
+단계마다 사람이 plan 을 검토한 뒤 apply 한다. 순서를 건너뛰면 접속이 끊기거나
+평문 채널로 토큰이 흐를 수 있다.
+
+```text
+preferred → gitops REDIS_HOST 교체 → auth ROTATE → gitops 토큰 주입 → SET → required
+```
+
+**AUTH 배선(3~5단계가 쓰는 `redis_auth_token_secret_name` 등)은 아직 코드에 없다.**
+ElastiCache AUTH 토큰을 state·plan에 남기지 않으려면 ephemeral 자원 + write-only
+인자(`auth_token_wo`)가 필요한데, 이 저장소가 쓰는 `terraform test` 의
+`mock_provider` 는 ephemeral 자원 타입을 아직 지원하지 않는다(Terraform 1.16.2 로
+직접 확인: `No ephemeral resource types in mock providers`). 그 상태로 넣으면
+`data.tftest.hcl` 의 기존 테스트 14개가 전부 깨진다. 그래서 이번 PR 은 1~2단계
+(전송 구간 암호화)까지만 배선하고, 3~5단계(AUTH)는 mock 우회 방법을 정하는 다음
+PR 에서 배선과 함께 넣는다.
+
+1. **preferred**: `redis_transit_encryption_enabled=true`, `redis_transit_encryption_mode="preferred"` 를
+   커밋해 apply 한다. `apply_immediately` 가 false 면 정비 창(`sun:18:30-19:30 UTC`)까지
+   반영이 미뤄지는데 apply 자체는 성공한 것처럼 끝나고 다음 plan 도 깨끗해 보이니
+   반영 시각을 직접 확인한다. TLS 용 엔드포인트가 새로 생기고 평문 6379 엔드포인트는
+   그대로 남는다.
+   - 건너뛰고 바로 required 로 가면: 이 단계가 만드는 TLS 엔드포인트 없이 평문
+     엔드포인트가 삭제되어 애플리케이션이 곧바로 접속을 잃는다.
+2. **gitops REDIS_HOST 교체**: `envs/prod/values.yaml` 의 `REDIS_HOST` 를 1 단계에서 생긴
+   TLS 엔드포인트로 바꾸는 PR. 애플리케이션이 TLS 로 붙는 것을 확인한다.
+   - 건너뛰면: 이후 required 전환에서 평문 엔드포인트가 삭제될 때 gitops 가 여전히
+     그 엔드포인트를 가리키고 있어 접속이 끊긴다.
+3. **auth ROTATE** (다음 PR 이 배선을 넣은 뒤): AUTH 토큰 시크릿(`{"auth_token": "..."}`
+   JSON, 손입력)을 먼저 만들고 `ROTATE` 전략으로 apply 한다. AUTH 는 전송 구간
+   암호화가 켜져 있으면 충분하고(preferred 로도 된다) required 를 먼저 요구하지
+   않는다. AUTH 수정은 provider 가 `ApplyImmediately=true` 를 강제하므로
+   `redis_apply_immediately` 값과 무관하게 즉시 반영된다. ROTATE 는 기존 상태(AUTH
+   없음)와 새 토큰을 동시에 허용하는 이중 기간을 둔다.
+   - 건너뛰고 바로 SET 으로 가면: 아직 토큰을 안 쓰는 기존 연결이 즉시 끊긴다.
+4. **gitops 토큰 주입**: 애플리케이션이 그 시크릿에서 토큰을 읽어 Redis 접속에 쓰도록
+   gitops 를 바꾸는 PR. 모든 클라이언트가 새 토큰으로 접속하는 것을 확인한다.
+   - 건너뛰면: 다음 단계(SET)에서 토큰 없는 연결이 전부 끊긴다.
+5. **SET**: 토큰 갱신 전략을 `SET` 으로 바꾸고 **토큰 버전을 반드시 함께 올려서**
+   apply 한다. 버전을 그대로 두면 write-only 인자라 provider 가 변경을 감지하지
+   못해 apply 가 성공한 것처럼 끝나지만 실제로는 여전히 ROTATE 이중 토큰 상태다.
+   - 건너뛰면(ROTATE 로 계속 두면): 이중 토큰 상태가 계속 남아 옛 무인증 경로가
+     원칙적으로 계속 열려 있다.
+6. **required**: `redis_transit_encryption_mode="required"` 로 apply 한다. 평문 6379
+   엔드포인트가 삭제된다 - 되돌리려면 다시 preferred 를 거쳐야 한다.
+   - AUTH 단계 전에 여기로 건너뛰면: preferred 단계와 같은 이유로 접속이 끊기고,
+     설령 순서를 지키지 않고 여기까지 왔더라도 그 사이 토큰 없는 평문 접속이
+     가능했던 구간이 남는다.
+
 ## 실행 및 검증
 
 저장소 루트에서 실행한다.

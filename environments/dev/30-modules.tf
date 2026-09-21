@@ -127,6 +127,9 @@ module "data" {
   backup_selection_tag_value        = var.backup_selection_tag_value
   enable_data_alarms                = var.enable_data_alarms
   data_alarm_actions                = var.data_alarm_actions
+
+  redis_transit_encryption_enabled = var.redis_transit_encryption_enabled
+  redis_transit_encryption_mode    = var.redis_transit_encryption_mode
 }
 
 # Bastion과 CloudFront.

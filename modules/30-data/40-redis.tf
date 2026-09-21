@@ -28,9 +28,13 @@ resource "aws_elasticache_replication_group" "main" {
 
   at_rest_encryption_enabled = true
 
-  # 평문 6379를 그대로 쓴다. 켜려면 애플리케이션 커넥션 문자열과 클라이언트
-  # 라이브러리 설정을 함께 바꿔야 해서 이번 범위에 넣지 않았다 (design doc 4절).
-  transit_encryption_enabled = false
+  # 기본 false라 평문 6379를 그대로 쓴다 - 켜려면 애플리케이션 커넥션 문자열과 클라이언트
+  # 라이브러리 설정을 함께 바꿔야 한다(design doc 4절). 단계 전환은 redis_transit_encryption_mode 설명 참고.
+  transit_encryption_enabled = var.redis_transit_encryption_enabled
+  transit_encryption_mode    = var.redis_transit_encryption_mode
+
+  # AUTH 배선(auth_token_wo 등)은 이 PR에 없다 - ephemeral 자원이 이 저장소의
+  # mock_provider 기반 unit test 를 깨뜨려 다음 PR로 미뤘다. PR 설명·notes 참고.
 
   snapshot_retention_limit   = var.redis_snapshot_retention_days
   snapshot_window            = var.redis_snapshot_window

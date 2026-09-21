@@ -100,7 +100,7 @@ bitcomputer-gitops   feat/helm-chart     Helm umbrella 차트 + ArgoCD Applicati
 | `20-efs.tf` | `aws_efs_file_system`(encrypted, generalPurpose, elastic, lifecycle `transition_to_ia`), 마운트 타깃 ×3(data 서브넷, data_sg) |
 | `30-log-s3.tf` | `${p}-logs-${account}`: SSE-S3, 퍼블릭 차단, 버저닝 off, 90일 만료 |
 | `35-xray-s3.tf` | `${p}-xray-${account}`: SSE-S3, 퍼블릭 차단, 버저닝 on, 비현재 버전 30일 |
-| `40-redis.tf` | 서브넷 그룹, `aws_elasticache_replication_group`: engine redis, `redis_engine_version`, node `redis_node_type`, `num_cache_clusters = 1 + redis_replicas`, `multi_az_enabled`·`automatic_failover_enabled` = replicas>0, `at_rest_encryption_enabled = true`, **`transit_encryption_enabled = false`**(앱이 평문 6379. 켜면 앱 코드 변경), 스냅샷 보존 7일 |
+| `40-redis.tf` | 서브넷 그룹, `aws_elasticache_replication_group`: engine redis, `redis_engine_version`, node `redis_node_type`, `num_cache_clusters = 1 + redis_replicas`, `multi_az_enabled`·`automatic_failover_enabled` = replicas>0, `at_rest_encryption_enabled = true`, `transit_encryption_enabled`/`transit_encryption_mode` = `redis_transit_encryption_*`(기본 `false`/`null` — 앱이 평문 6379. 단계 전환 절차는 루트 README 'Redis 전송 암호화·AUTH 단계 활성화' 참고), AUTH 토큰 배선은 아직 없음(ephemeral 자원이 이 저장소의 mock_provider 기반 unit test 를 깨뜨려 다음 PR 로 미룸), 스냅샷 보존 7일 |
 | `50-amazon-mq.tf` | `random_password`(24, 특수문자 제외 — RabbitMQ 사용자명·URL 안전), `aws_secretsmanager_secret` `${p}/amazonmq` + version `{username,password,host}`(host 는 브로커 생성 뒤 값이라 `depends_on` 순환 없음 — 브로커 → 시크릿 순), `aws_mq_broker`: RabbitMQ, `mq_engine_version`, `mq_instance_type`, `deployment_mode`, subnet 3(CLUSTER) 또는 1(SINGLE), data_sg, `publicly_accessible=false`, `authentication_strategy=simple`, `auto_minor_version_upgrade=true`, logs general, `encryption_options { use_aws_owned_key = true }`, 유지보수 월 17:00 UTC |
 | `60-aws-backup.tf` | vault `${p}`, plan 일 1회 03:00 UTC 보존 `backup_retention_days`, selection: RDS arn + EFS arn + 태그 `Backup=true`(EBS). 역할 `AWSBackupServiceRolePolicyForBackup` |
 
@@ -414,4 +414,6 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/w" ghcr.io/yannh/kubeconform:latest
 ## 4. 이번에 하지 않는 것
 
 테라폼 plan/apply CI, 클러스터 생성 자동화, 앱 CI 가 `envs/prod` 태그를 올리는 것, 로그 수집(Fluent Bit),
-xray-storage 의 S3 전환, Redis transit 암호화, xraygraph 벡터 AQL 수정(별건 칩).
+xray-storage 의 S3 전환, Redis transit 암호화 실제 활성화(배선만 들어가 있고 기본값은 꺼짐)와
+AUTH 배선 자체(다음 PR — 루트 README 'Redis 전송 암호화·AUTH 단계 활성화' 참고), xraygraph
+벡터 AQL 수정(별건 칩).

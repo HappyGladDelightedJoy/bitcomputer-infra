@@ -18,6 +18,14 @@ output "redis_primary_endpoint" {
   value       = aws_elasticache_replication_group.main.primary_endpoint_address
 }
 
+output "redis_transit_encryption" {
+  description = "Redis 전송 구간 암호화 현재 상태(enabled/mode). 단계 전환 진행 상황을 확인하는 용도."
+  value = {
+    enabled = aws_elasticache_replication_group.main.transit_encryption_enabled
+    mode    = aws_elasticache_replication_group.main.transit_encryption_mode
+  }
+}
+
 output "redis_port" {
   description = "ElastiCache Redis 포트"
   value       = 6379

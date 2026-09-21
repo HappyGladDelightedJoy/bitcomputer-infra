@@ -466,3 +466,40 @@ variable "redis_apply_immediately" {
   default     = false
   nullable    = false
 }
+
+variable "redis_transit_encryption_enabled" {
+  description = <<-EOT
+    ElastiCache Redis 전송 구간 암호화(TLS)를 켠다. 기본 false라 prod 동작은 바뀌지 않는다.
+
+    AWS가 전환을 preferred -> required 2단계로 강제한다: 이 값을 true로 두고
+    redis_transit_encryption_mode를 "preferred"로 먼저 apply하면 TLS용 엔드포인트가
+    새로 생기지만 평문 6379 엔드포인트도 그대로 남는다. 그 다음 gitops의
+    REDIS_HOST를 새 엔드포인트로 옮겨 애플리케이션이 TLS로 붙는 것을 확인한 뒤에만
+    mode를 "required"로 올려야 한다 — required apply는 옛 평문 엔드포인트를 지운다.
+    gitops 교체 없이 required로 바로 가면 애플리케이션이 접속을 잃는다.
+  EOT
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "redis_transit_encryption_mode" {
+  description = <<-EOT
+    전송 구간 암호화 전환 단계. null이면 리소스에 인자를 넘기지 않아 AWS가 계산한 값을
+    그대로 따른다(전환 중이 아닐 때의 기본 동작). redis_transit_encryption_enabled가
+    true일 때만 의미가 있다 — "preferred"로 먼저 apply해 TLS 엔드포인트를 만들고,
+    gitops REDIS_HOST를 그 엔드포인트로 옮겨 애플리케이션이 TLS로 붙는 것을 확인한
+    뒤에만 "required"로 올린다. required apply는 평문 엔드포인트를 삭제하므로 되돌릴 수
+    없다 - 되돌리려면 다시 preferred를 거쳐야 한다.
+
+    AUTH 토큰 배선(auth_token_wo 등)은 이 변수와 별개로 다음 PR에서 추가한다 - ephemeral
+    자원이 이 저장소의 mock_provider 기반 unit test 를 깨뜨려 이번 PR 범위에서 뺐다.
+  EOT
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.redis_transit_encryption_mode == null || contains(["preferred", "required"], var.redis_transit_encryption_mode)
+    error_message = "redis_transit_encryption_mode는 null, \"preferred\", \"required\" 중 하나여야 한다."
+  }
+}

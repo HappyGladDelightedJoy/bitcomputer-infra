@@ -371,3 +371,42 @@ run "redis_slow_log_is_delivered_as_json_to_cloudwatch" {
     error_message = "Slow-log must reach its vended log group without renaming the live replication group."
   }
 }
+
+run "redis_transit_encryption_defaults_stay_off_for_deployed_prod" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  assert {
+    condition = (
+      !aws_elasticache_replication_group.main.transit_encryption_enabled &&
+      !output.redis_transit_encryption.enabled
+    )
+    error_message = "With the wiring's defaults, transit encryption must stay off exactly like the deployed replication group."
+  }
+}
+
+run "redis_transit_encryption_preferred_reaches_the_resource_and_output" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    redis_transit_encryption_enabled = true
+    redis_transit_encryption_mode    = "preferred"
+  }
+  assert {
+    condition = (
+      aws_elasticache_replication_group.main.transit_encryption_enabled &&
+      aws_elasticache_replication_group.main.transit_encryption_mode == "preferred" &&
+      output.redis_transit_encryption.enabled &&
+      output.redis_transit_encryption.mode == "preferred"
+    )
+    error_message = "Turning the flag on must wire both the enabled flag and preferred/required mode through to the resource and output."
+  }
+}
+
+run "redis_transit_encryption_mode_rejects_unknown_values" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    redis_transit_encryption_mode = "optional"
+  }
+  expect_failures = [var.redis_transit_encryption_mode]
+}
