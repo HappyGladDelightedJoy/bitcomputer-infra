@@ -1,7 +1,7 @@
 module "network" {
   source                = "../../modules/10-network"
   project_id            = var.project_id
-  name                  = var.name
+  name                  = local.name_prefix
   region                = var.region
   app_cidr              = var.app_cidr
   pod_cidr              = var.pod_cidr
@@ -14,7 +14,7 @@ module "network" {
 module "vpn" {
   source           = "../../modules/25-vpn"
   project_id       = var.project_id
-  name             = var.name
+  name             = local.name_prefix
   region           = var.region
   network          = module.network.network
   enabled          = var.vpn_enabled
@@ -30,7 +30,7 @@ module "vpn" {
 module "data" {
   source                         = "../../modules/30-data"
   project_id                     = var.project_id
-  name                           = var.name
+  name                           = local.name_prefix
   region                         = var.region
   zone                           = var.zone
   network                        = module.network.network
@@ -61,10 +61,11 @@ module "data" {
 
 module "security" {
   source                            = "../../modules/20-security"
+  bastion_iam_profile               = var.bastion_iam_profile
   app_kubernetes_service_account    = var.app_kubernetes_service_account
   enable_workload_identity_bindings = var.enable_workload_identity_bindings
   eso_kubernetes_service_account    = var.eso_kubernetes_service_account
-  name                              = var.name
+  name                              = local.name_prefix
   operator_members                  = var.operator_members
   project_id                        = var.project_id
   region                            = var.region
@@ -75,7 +76,7 @@ module "security" {
 
 module "bastion_access" {
   source           = "../../modules/20-security/instance-access"
-  bastion_name     = "${var.name}-bastion"
+  bastion_name     = "${local.name_prefix}-bastion"
   operator_members = var.operator_members
   project_id       = var.project_id
   zone             = var.zone
@@ -91,29 +92,21 @@ module "platform" {
   bastion_machine_type    = var.bastion_machine_type
   bastion_network_tag     = module.network.bastion_network_tag
   bastion_service_account = module.security.service_account_emails["bastion"]
-  name                    = var.name
+  name                    = local.name_prefix
   project_id              = var.project_id
   region                  = var.region
   subnetwork              = module.network.subnetwork
   zone                    = var.zone
   service_domain          = var.service_domain
+  waf_preview             = var.waf_preview
+  waf_sensitivity         = var.waf_sensitivity
 }
 
 module "app" {
   source                 = "../../modules/50-app"
   app_bucket_name        = var.app_bucket_name
-  name                   = var.name
+  name                   = local.name_prefix
   project_id             = var.project_id
   region                 = var.region
   service_account_emails = module.security.service_account_emails
-}
-
-module "observability" {
-  source                            = "../../modules/60-observability"
-  name                              = var.name
-  notification_channels             = var.notification_channels
-  project_id                        = var.project_id
-  sql_enabled                       = var.sql_enabled
-  sql_role                          = var.sql_role
-  sql_replica_lag_threshold_seconds = var.sql_replica_lag_threshold_seconds
 }

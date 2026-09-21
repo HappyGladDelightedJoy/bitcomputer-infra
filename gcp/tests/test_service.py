@@ -63,7 +63,7 @@ class ServiceTests(unittest.TestCase):
         arguments = ['service.py', 'prepare', '--terraform-output', 'output.json',
                      '--release', 'release.json', '--values-output', 'values.json',
                      '--config', 'config.json', '--kubeconfig', 'isolated-config']
-        with patch('sys.argv', arguments), patch('service.read_json', side_effect=[fixture(), release(), config]), \
+        with patch('sys.argv', arguments), patch('service.read_json', side_effect=[fixture(), release()]), patch('service.read_config', return_value=config), \
                 patch('service.run_json') as run, patch('service.write_json') as write:
             self.assertEqual(main(), 1)
             run.assert_not_called()

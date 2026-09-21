@@ -5,11 +5,33 @@ locals {
     eso     = "앱 Secret Manager 읽기"
     app     = "앱 파일 저장소"
   }
-  bastion_roles = toset([
-    "roles/container.admin", "roles/compute.viewer",
+  bastion_roles = toset(concat([
+    "roles/compute.viewer",
     "roles/serviceusage.serviceUsageConsumer", "roles/logging.logWriter",
     "roles/monitoring.metricWriter"
-  ])
+  ], var.bastion_iam_profile == "create" ? ["roles/container.admin"] : []))
+}
+
+# Keep the existing predefined-role resource keys intact in the default profile.
+# Kubernetes authorization is separate; install explicit RBAC before switching.
+resource "google_project_iam_custom_role" "bastion_operations" {
+  count       = var.bastion_iam_profile == "operations" ? 1 : 0
+  project     = var.project_id
+  role_id     = "${replace(var.name, "-", "_")}_gke_operations"
+  title       = "GKE existing cluster operations"
+  description = "Read, connect and resize existing clusters; no cluster create/delete."
+  permissions = [
+    "container.clusters.get", "container.clusters.list",
+    "container.clusters.getCredentials", "container.clusters.connect",
+    "container.clusters.update", "container.operations.get", "container.operations.list",
+  ]
+}
+
+resource "google_project_iam_member" "bastion_operations" {
+  count   = var.bastion_iam_profile == "operations" ? 1 : 0
+  project = var.project_id
+  role    = google_project_iam_custom_role.bastion_operations[0].name
+  member  = "serviceAccount:${google_service_account.workload["bastion"].email}"
 }
 
 resource "google_service_account" "workload" {

@@ -9,10 +9,9 @@ AWS `environments/prod/30-modules.tf`는 리소스 구현을 각 모듈에 맡�
 | DB·캐시·파일 | modules/30-data | modules/30-data: Cloud SQL·Memorystore·Filestore |
 | Bastion·사용자 진입점 | modules/40-platform; 인증서는 20-security | modules/40-platform: Bastion·고정 IP·Certificate Manager·Cloud Armor |
 | 앱 저장소 접근 | modules/50-app | modules/50-app: 앱 GCS·Secret Manager·접근 권한 |
-| 관측 | modules/60-observability, 데이터 경보 일부는 30-data | modules/60-observability: instance별 SQL CPU·복제 상태 경보 |
 | 클라우드 간 연결 | AWS 측 피어 별도 구성 | modules/25-vpn: GCP HA VPN·Cloud Router·BGP |
 
-번호와 책임을 최대한 맞췄지만 리소스를 일대일 복사하지는 않습니다. GCP에는 AWS Karpenter/관리형 Argo CD 모듈을 그대로 만들지 않습니다. GKE autoscaler와 사람이 실행하는 Helm 배포를 사용합니다. 모듈 수가 서비스 수나 완성도를 뜻하지 않습니다.
+번호와 책임을 최대한 맞췄지만 리소스를 일대일 복사하지는 않습니다. GCP에는 AWS Karpenter/관리형 Argo CD 모듈을 그대로 만들지 않습니다. GKE autoscaler와 자체 운영 Argo CD를 사용하며, Bastion의 Helm은 Argo/ESO 초기 설치를 담당합니다. 앱 직접 Helm 배포는 기존 환경 호환 경로입니다.
 
 ## 사용자 요청
 

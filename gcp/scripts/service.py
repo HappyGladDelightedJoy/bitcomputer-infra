@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sys
 
-from common import (CommandError, ConfigError, kube_context, name, read_json,
+from common import (CommandError, ConfigError, kube_context, name, read_json, read_config,
                     require, run_json, sanitize_handoff, service_account,
                     validate_config, write_json, select)
 
@@ -127,7 +127,7 @@ def main():
             write_json(args.values_output, values)
             print('비민감 values 생성 완료; appEnabled=false')
             return 0
-        config = validate_config(read_json(args.config))
+        config = validate_config(read_config(args.config))
         infra = config['infrastructure']
         require(infra == sanitize_handoff(outputs['handoff']['value']), 'config와 최신 Terraform output이 다릅니다')
         require(values['namespace'] == config['kubernetes']['namespace'], '배포와 smoke의 namespace가 다릅니다')

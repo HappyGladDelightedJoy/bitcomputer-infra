@@ -7,7 +7,7 @@ from pathlib import Path
 import shlex
 import sys
 
-from common import CommandError, ConfigError, read_json, require, run_json, validate_config
+from common import CommandError, ConfigError, read_config, require, run_json, validate_config
 
 
 def base_command(config, action):
@@ -18,6 +18,7 @@ def base_command(config, action):
 def command_plan(config, operation):
     config = validate_config(config)
     infra, cluster = config["infrastructure"], config["cluster"]
+    policy = cluster["provisioning"]
     pool = f"--node-pool={cluster['node_pool']}"
     if operation in ("plan", "create"):
         return [base_command(config, "create") + [
@@ -30,15 +31,15 @@ def command_plan(config, operation):
             "--no-enable-google-cloud-access", f"--master-authorized-networks={infra['bastion']['private_ip']}/32",
             f"--node-locations={','.join(cluster['node_locations'])}",
             f"--num-nodes={cluster['initial_nodes_per_zone']}", f"--machine-type={cluster['machine_type']}",
-            f"--disk-size={cluster['disk_size_gb']}", "--disk-type=pd-balanced", "--image-type=COS_CONTAINERD",
+            f"--disk-size={cluster['disk_size_gb']}", f"--disk-type={policy['disk_type']}", f"--image-type={policy['node_image']}",
             f"--max-pods-per-node={cluster['max_pods_per_node']}", f"--release-channel={cluster['release_channel']}",
             f"--service-account={infra['node_service_account']}", "--scopes=https://www.googleapis.com/auth/cloud-platform",
             f"--tags={infra['node_network_tag']}", f"--workload-pool={infra['project_id']}.svc.id.goog", "--workload-metadata=GKE_METADATA",
-            "--gateway-api=standard", "--addons=HttpLoadBalancing,HorizontalPodAutoscaling,GcePersistentDiskCsiDriver,GcpFilestoreCsiDriver",
+            f"--gateway-api={policy['gateway_channel']}", f"--addons={','.join(policy['addons'])}",
             "--enable-shielded-nodes", "--shielded-secure-boot", "--shielded-integrity-monitoring",
             "--no-enable-basic-auth", "--no-issue-client-certificate", "--no-enable-autoscaling", "--no-enable-autoprovisioning",
-            "--logging=SYSTEM", "--monitoring=SYSTEM", "--no-enable-managed-prometheus", "--quiet",
-        ]]
+            f"--logging={','.join(policy['logging'])}", f"--monitoring={','.join(policy['monitoring'])}", "--no-enable-managed-prometheus", "--quiet",
+        ] + ([f"--cluster-version={policy['version']}"] if policy["version"] else [])]
     if operation == "status":
         return [base_command(config, "describe")]
     if operation == "credentials":
@@ -111,6 +112,8 @@ def execute_operation(config, operation, cloud=run_json, *, confirm_project=None
             require(len(candidates) == 1 and candidates[0].get("location", candidates[0].get("zone")) == infra["region"], "동일 이름 클러스터가 다른 location에 있습니다")
             validate_live_cluster(config, cloud(describe))
             return {"result": "already-exists", "cluster": infra["cluster_name"]}
+        require(config['cluster']['provisioning']['version'] is not None,
+                '신규 생성 전 YAML provisioning.version에 해당 리전에서 확인한 정확한 GKE 버전을 지정하세요')
         cloud(commands[0])
         validate_live_cluster(config, cloud(describe))
         return {"result": "created", "cluster": infra["cluster_name"]}
@@ -146,7 +149,7 @@ def main(argv=None):
     parser.add_argument("--confirm-no-production-traffic", action="store_true")
     parser.add_argument("--kubeconfig")
     args = parser.parse_args(argv)
-    config = validate_config(read_json(args.config))
+    config = validate_config(read_config(args.config))
     if not args.execute:
         nodes = 0 if args.operation == "standby" else config["cluster"]["active_nodes_per_zone"] if args.operation == "activate" else config["cluster"]["initial_nodes_per_zone"]
         print(f"DRY RUN: {config['infrastructure']['project_id']} / {config['infrastructure']['cluster_name']}")

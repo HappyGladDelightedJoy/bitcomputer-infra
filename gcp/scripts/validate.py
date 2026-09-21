@@ -44,26 +44,29 @@ def main(argv=None):
         subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', str(root / 'chart-tests'), '-v'],
                        cwd=root.parent, env=environment, check=True)
     for directory in (root / "00-bootstrap", root / "environments" / "dr"):
-        commands = []
-        if args.init:
-            commands.append([terraform, f"-chdir={directory}", "init", "-backend=false", "-input=false", "-lockfile=readonly"])
-        commands.append([terraform, f"-chdir={directory}", "validate", "-no-color"])
-        for command in commands:
-            print("RUN:", " ".join(command), flush=True)
-            subprocess.run(command, cwd=root.parent, env=environment, check=True)
-        with tempfile.TemporaryDirectory(prefix="gcp-mock-plans-") as temporary:
-            plan_path = Path(temporary) / "plans.jsonl"
-            command = [terraform, f"-chdir={directory}", "test", "-json", "-verbose"]
-            print("RUN:", " ".join(command), flush=True)
-            with plan_path.open("w", encoding="utf-8") as stream:
-                completed = subprocess.run(command, cwd=root.parent, env=environment, stdout=stream, check=False)
-            if completed.returncode:
-                for line in plan_path.read_text(encoding="utf-8").splitlines():
-                    event = json.loads(line)
-                    if event.get("type") in ("diagnostic", "test_run", "test_summary"):
-                        print(event.get("@message", ""), file=sys.stderr)
-                raise subprocess.CalledProcessError(completed.returncode, command)
-            subprocess.run([sys.executable, str(root / "environments" / "dr" / "tests" / "check_plan_policy.py"), "--json", str(plan_path)], cwd=root.parent, env=environment, check=True)
+        with tempfile.TemporaryDirectory(prefix="gcp-terraform-data-") as terraform_data:
+            terraform_environment = environment.copy()
+            terraform_environment["TF_DATA_DIR"] = terraform_data
+            commands = []
+            if args.init:
+                commands.append([terraform, f"-chdir={directory}", "init", "-reconfigure", "-backend=false", "-input=false", "-lockfile=readonly"])
+            commands.append([terraform, f"-chdir={directory}", "validate", "-no-color"])
+            for command in commands:
+                print("RUN:", " ".join(command), flush=True)
+                subprocess.run(command, cwd=root.parent, env=terraform_environment, check=True)
+            with tempfile.TemporaryDirectory(prefix="gcp-mock-plans-") as temporary:
+                plan_path = Path(temporary) / "plans.jsonl"
+                command = [terraform, f"-chdir={directory}", "test", "-json", "-verbose"]
+                print("RUN:", " ".join(command), flush=True)
+                with plan_path.open("w", encoding="utf-8") as stream:
+                    completed = subprocess.run(command, cwd=root.parent, env=terraform_environment, stdout=stream, check=False)
+                if completed.returncode:
+                    for line in plan_path.read_text(encoding="utf-8").splitlines():
+                        event = json.loads(line)
+                        if event.get("type") in ("diagnostic", "test_run", "test_summary"):
+                            print(event.get("@message", ""), file=sys.stderr)
+                    raise subprocess.CalledProcessError(completed.returncode, command)
+                subprocess.run([sys.executable, str(root / "environments" / "dr" / "tests" / "check_plan_policy.py"), "--json", str(plan_path)], cwd=root.parent, env=terraform_environment, check=True)
 
 
 if __name__ == "__main__":

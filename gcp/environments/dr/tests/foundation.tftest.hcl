@@ -50,10 +50,6 @@ run "scoped_operator_access" {
     condition     = alltrue([for grant in values(module.bastion_access.operator_access.iap) : grant.instance == "emr-platform-dr-bastion" && grant.role == "roles/iap.tunnelResourceAccessor" && grant.condition == "destination.port == 22"]) && length(module.bastion_access.operator_access.iap) == 1
     error_message = "IAP must remain instance-scoped and SSH-only."
   }
-  assert {
-    condition     = module.observability.sql_cpu_alert_count == 0
-    error_message = "Disabled SQL must not create CPU alerts."
-  }
 }
 run "enabled_data_wiring" {
   command = plan
@@ -63,8 +59,8 @@ run "enabled_data_wiring" {
     filestore_enabled = true
   }
   assert {
-    condition     = output.handoff.sql != null && output.handoff.redis != null && output.handoff.filestore != null && module.observability.sql_cpu_alert_count == 1
-    error_message = "Root module wiring must expose enabled data services and one SQL CPU alert."
+    condition     = output.handoff.sql != null && output.handoff.redis != null && output.handoff.filestore != null
+    error_message = "Root module wiring must expose enabled data services."
   }
 }
 run "immutable_image_required" {

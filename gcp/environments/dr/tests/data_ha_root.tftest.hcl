@@ -23,19 +23,6 @@ run "legacy_handoff" {
     error_message = "Basic handoff must remain zonal."
   }
 }
-run "replica_alert_wiring" {
-  command = plan
-  variables {
-    sql_enabled          = true
-    sql_role             = "replica"
-    external_source      = { host = "10.20.0.10", username = "replicator" }
-    replication_password = "TEST-ONLY"
-  }
-  assert {
-    condition     = module.observability.sql_replica_alert_count == 3
-    error_message = "Root must wire external replica role to its alerts."
-  }
-}
 run "root_capacity_rejected" {
   command = plan
   variables { filestore_capacity_gb = 1100 }

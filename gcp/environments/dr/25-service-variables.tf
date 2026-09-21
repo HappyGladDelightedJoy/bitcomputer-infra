@@ -35,15 +35,6 @@ variable "redis_tier" {
   }
 }
 
-variable "sql_replica_lag_threshold_seconds" {
-  type        = number
-  default     = 60
-  description = "복제 지연 경보 임계값(초). 측정된 RPO 보장값이 아닙니다."
-  validation {
-    condition     = var.sql_replica_lag_threshold_seconds > 0
-    error_message = "복제 지연 임계값은 양수여야 합니다."
-  }
-}
 variable "redis_primary_zone" {
   type        = string
   default     = null

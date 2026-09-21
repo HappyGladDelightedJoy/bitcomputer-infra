@@ -12,7 +12,7 @@
 | 수동 DR | 담당자 결정 → writer 차단 → 데이터 판단/승격 → 앱 검증 → Route 53 수동 변경 | HPA/노드 확장이나 GCP 내 HA failover가 CSP 간 DR 결정을 대신하지 않음 |
 | Pilot light | GKE 제어 영역·DB 복제·Redis·공유 파일·네트워크 유지, 노드 0 | REGIONAL 저장소와 HA 캐시는 대기 중에도 과금됨 |
 
-AWS subnet은 AZ에 속하고 GCP subnet은 리전에 속한다. GCP 앱 subnet 하나를 여러 존의 GKE 노드가 공유할 수 있다. 따라서 subnet 개수를 AWS와 똑같이 늘리는 대신, 노드·Pod·데이터 서비스의 실제 장애 영역을 분리한다. 새 `dr.json.example`의 존 목록을 기존 클러스터 설정에 덮어쓰면 일치 검사가 거절할 수 있다. 기존 노드 풀 변경은 별도 plan과 용량 검토 후 진행한다. [GCP VPC와 subnet](https://docs.cloud.google.com/vpc/docs/vpc), [regional GKE](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/regional-clusters)
+AWS subnet은 AZ에 속하고 GCP subnet은 리전에 속한다. GCP 앱 subnet 하나를 여러 존의 GKE 노드가 공유할 수 있다. 따라서 subnet 개수를 AWS와 똑같이 늘리는 대신, 노드·Pod·데이터 서비스의 실제 장애 영역을 분리한다. 새 `gke/cluster-dr.yaml`의 존 목록을 기존 클러스터 설정에 덮어쓰면 일치 검사가 거절할 수 있다. 기존 노드 풀 변경은 별도 plan과 용량 검토 후 진행한다. [GCP VPC와 subnet](https://docs.cloud.google.com/vpc/docs/vpc), [regional GKE](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/regional-clusters)
 
 PDB는 drain/업그레이드 같은 자발적 중단을 제한한다. 갑작스러운 존 장애를 막거나 새 노드를 생성하지 않는다. HPA는 CPU 기준 앱 Pod 수를, GKE autoscaler는 스케줄되지 않는 Pod의 요청 자원 기준으로 노드를 늘린다. 최소 2개 앱 Pod와 3존 노드 예제를 제공하지만 남은 존의 quota·IP·노드 용량 및 장애 노드 감지 시간이 실제 복구 시간을 결정한다. 전체 존을 강제로 요구하는 `minDomains`나 특정 존 affinity를 두지 않는다. [Topology spread](https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/), [PDB](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
 
@@ -67,6 +67,4 @@ Failover는 외부 장애 증거, 복제 중단 시각/미적용 범위, GCP 용
 
 Cloud SQL을 수동 승격한 뒤 Terraform의 `sql_role`을 현재 상태에 맞추고 백업/binlog를 확인한다. 앱 활성화와 합성 업무 검증 후 DNS를 전환한다. Failback은 GCP를 현재 원본으로 두고 AWS DB/파일을 역동기화한 뒤, GCP 쓰기 중지 → 최종 delta 확인 → AWS 업무 검증 → DNS 복귀 순서다. 기존 복제 설정의 방향을 자동으로 바꾸지 않으며 승격한 DB를 원래 replica로 단순 토글하지 않는다. [상세 failover/failback 런북](runbook.md)
 
-Cloud Monitoring 복제 경보는 판단 자료다. 지연 0초 한 번만으로 손실 없음이나 파일 정합성을 증명하지 않는다. 향후 PoC에서는 하나의 관측 프로세스가 합성 트랜잭션의 source commit 응답과 target 최초 조회 성공 사이를 monotonic clock으로 측정해 p50/p95/p99·최대·누락/오류를 기록한다. **현재 복제 지연을 몇 초라고 측정하거나 보장한 결과는 없다.**
-
-현재 경보 기준은 replica lag 60초 초과 5분, 복제 비활성 상태 5분, 이미 수신하던 lag 샘플의 부재 10분이다. `sql_replica_lag_threshold_seconds`로 지연 임계값을 조정한다. 처음부터 수집된 적 없는 시계열은 부재 경보로 알아내지 못할 수 있어 초기 수신을 별도 확인한다. `notification_channels=[]`이면 실제 담당자에게 통보할 채널을 연결해야 한다. SQL primary로 승격한 뒤에는 replica 전용 경보를 제거하고 새 writer의 지표를 확인한다.
+GCP DR 범위에는 별도 Observability·알림 정책을 만들지 않는다. failover 판단 시 운영자가 Cloud SQL 복제 상태, 마지막 적용 위치, VPN/BGP 상태와 합성 트랜잭션 결과를 직접 확인해 증거 파일에 기록한다. 지연 0초 한 번만으로 손실 없음이나 파일 정합성을 증명하지 않으며, **현재 복제 지연을 몇 초라고 측정하거나 보장한 결과는 없다.**

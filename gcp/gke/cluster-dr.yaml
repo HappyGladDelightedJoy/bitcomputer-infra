@@ -1,0 +1,47 @@
+# 프로젝트 운영용 템플릿. eksctl/Config Connector 규격이 아닙니다.
+# 로컬 사본의 project_id를 수정하고 handoff.py로 Terraform 출력과 결합합니다.
+schema_version: 1
+project_id: replace-project-id
+region: asia-northeast3
+cluster:
+  name: emr-platform-dr
+  node_pool: default-pool
+  node_locations:
+    - asia-northeast3-a
+    - asia-northeast3-b
+    - asia-northeast3-c
+  release_channel: regular
+  provisioning:
+    # 해당 리전의 제공 버전을 조회해 고정. null이면 신규 실제 생성은 차단합니다.
+    version: null
+    private_nodes: true
+    private_endpoint: true
+    dns_access: false
+    shielded_nodes: true
+    secure_boot: true
+    integrity_monitoring: true
+    basic_auth: false
+    client_certificate: false
+    node_autoprovisioning: false
+    node_image: COS_CONTAINERD
+    disk_type: pd-balanced
+    gateway_channel: standard
+    addons: [HttpLoadBalancing, HorizontalPodAutoscaling, GcePersistentDiskCsiDriver, GcpFilestoreCsiDriver]
+    # 운영 진단용 시스템 신호만 유지. 앱 관측/Managed Prometheus는 제외합니다.
+    logging: [SYSTEM]
+    monitoring: [SYSTEM]
+    managed_prometheus: false
+  machine_type: e2-standard-4
+  disk_size_gb: 50
+  max_pods_per_node: 32
+  # 노드 수는 전체가 아닌 존별 값입니다.
+  initial_nodes_per_zone: 1
+  active_nodes_per_zone: 1
+  autoscaling:
+    enabled: true
+    min_nodes_per_zone: 1
+    max_nodes_per_zone: 3
+kubernetes:
+  namespace: bitcomputer
+  required_deployments: [frontend, spring-boot]
+  required_claims: [emr-files]

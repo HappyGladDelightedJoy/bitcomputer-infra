@@ -15,8 +15,8 @@
 
 Ownership: `gcp/modules/**`, `gcp/environments/dr/**` only.
 
-- AWS `environments/prod/30-modules.tf` 및 `modules/20-security`, `30-data`, `40-platform`, `50-app`, `60-observability`의 책임을 확인한다.
-- 기존 root 직접 리소스를 `20-security`(서비스 계정·IAM·IAP·OS Login·WI), `40-platform`(Bastion·고정 내부 IP), `50-app`(파일 버킷·Secret Manager와 접근 권한), `60-observability`(SQL CPU 경보)로 옮긴다.
+- AWS `environments/prod/30-modules.tf` 및 `modules/20-security`, `30-data`, `40-platform`, `50-app`의 책임을 확인한다.
+- 기존 root 직접 리소스를 `20-security`(서비스 계정·IAM·IAP·OS Login·WI), `40-platform`(Bastion·고정 내부 IP), `50-app`(파일 버킷·Secret Manager와 접근 권한)으로 옮긴다. GCP DR Observability는 범위에서 제외한다.
 - 기존 `20-vpn` 디렉터리는 `25-vpn`으로 변경하되 `module.vpn` 주소를 유지한다. network 내 PGA/PSA 구성은 유지한다.
 - root는 AWS처럼 `30-modules.tf`에서 모듈을 조합한다. 기존 root 리소스는 `moved` 선언으로 이동해 파괴·재생성을 방지한다.
 - security의 인스턴스 수준 IAP/OS Login 역할은 platform의 이름/zone이 아닌 동일한 입력 이름으로 참조하고, Terraform 종속성은 별도 instance-access 모듈 또는 graph cycle 없는 안전한 구조로 만든다. 전역 ADMIN으로 권한을 넓히지 않는다.

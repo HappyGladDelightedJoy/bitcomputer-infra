@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "platform": "linux-amd64",
+  "source_image": "projects/REPLACE/global/images/REPLACE_EXACT_BASE_NAME",
+  "versions": {
+    "gcloud": "REPLACE_EXACT_VERSION",
+    "gke-gcloud-auth-plugin": "REPLACE_EXACT_VERSION_WITHOUT_V",
+    "kubectl": "REPLACE_EXACT_VERSION_WITH_V",
+    "helm": "REPLACE_EXACT_V3_VERSION_WITH_V",
+    "python": "REPLACE_EXACT_3_11_OR_NEWER_VERSION",
+    "pyyaml": "6.0.3"
+  },
+  "os_packages": {
+    "nfs-common": "REPLACE_DPKG_VERSION",
+    "google-guest-agent": "REPLACE_DPKG_VERSION",
+    "google-compute-engine-oslogin": "REPLACE_DPKG_VERSION",
+    "ca-certificates": "REPLACE_DPKG_VERSION"
+  },
+  "offline_packages": {
+    "pyyaml_wheel": "offline/python/REPLACE_REVIEWED_PYYAML_6_0_3_WHEEL.whl",
+    "debs": [
+      "offline/deb/REPLACE_LIBEVENT_CORE_2_1_7_PACKAGE.deb",
+      "offline/deb/REPLACE_NFS_COMMON_PACKAGE.deb"
+    ]
+  },
+  "files": {
+    "google-cloud-sdk/bin/gcloud": "REPLACE_VERIFIED_SHA256",
+    "google-cloud-sdk/bin/gke-gcloud-auth-plugin": "REPLACE_VERIFIED_SHA256",
+    "kubectl": "REPLACE_VERIFIED_SHA256",
+    "helm": "REPLACE_VERIFIED_SHA256",
+    "offline/python/REPLACE_REVIEWED_PYYAML_6_0_3_WHEEL.whl": "REPLACE_VERIFIED_SHA256",
+    "offline/deb/REPLACE_LIBEVENT_CORE_2_1_7_PACKAGE.deb": "REPLACE_VERIFIED_SHA256",
+    "offline/deb/REPLACE_NFS_COMMON_PACKAGE.deb": "REPLACE_VERIFIED_SHA256"
+  }
+}

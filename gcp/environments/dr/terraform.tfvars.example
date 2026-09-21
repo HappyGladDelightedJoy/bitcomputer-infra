@@ -76,10 +76,6 @@ gateway_backend_ports = ["80", "443", "3000", "8080"]
 enable_workload_identity_bindings = false
 eso_kubernetes_service_account = "external-secrets/external-secrets"
 app_kubernetes_service_account = "bitcomputer/bitcomputer"
-# 복제본의 지연/중단/메트릭 부재 경보. 초기 수집과 알림 전달을 확인합니다.
-sql_replica_lag_threshold_seconds = 60
-notification_channels = []
-
 # connection 생성 → GitHub App 승인 → repository link → GKE WI 연결 순서입니다.
 gitops_enabled = false
 gitops_repository_enabled = false

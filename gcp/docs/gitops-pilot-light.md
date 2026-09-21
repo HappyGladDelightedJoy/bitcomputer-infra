@@ -56,11 +56,11 @@ bitcomputer-infra/
    │  ├─ 40-platform/           # Bastion·LB 주소·인증서·Armor 유지
    │  ├─ 45-gitops/             # 신규 connection/link·Git reader GSA/WI·AR reader
    │  ├─ 50-app/                # 파일 버킷·시크릿 유지
-   │  └─ 60-observability/      # SQL/복제 관측 유지
    ├─ environments/dr/
    │  ├─ 26-gitops-variables.tf
    │  ├─ 33-gitops.tf
-   │  └─ outputs.tf             # gitops_handoff 추가
+   │  └─ 40-outputs.tf          # gitops_handoff 추가
+   ├─ gke/cluster-dr.yaml       # Terraform output과 결합할 클러스터 템플릿
    ├─ deployment/               # 설정·증거·릴리스 입력 예시, 차트는 GitOps로 이동
    └─ scripts/
       ├─ cluster.py             # Bastion의 GKE 생성/노드 증감
@@ -123,9 +123,9 @@ AWS처럼 번호를 붙인 작은 모듈과 root 호출을 사용한다. 기존 
 9. **Bastion**: GKE private credentials를 전용 kubeconfig로 가져온다. 동일 입력·bundle·스크립트·기존 도구를 GCS tools 버킷/IAP로 전달한다. Bastion에 GitHub 인터넷 접근이나 신규 다운로드를 허용하지 않는다.
 
    ```sh
-   python gcp/scripts/gitops_bootstrap.py install --terraform-output outputs.json --release release.json --config dr.json --bundle-dir generated-gcp --kubeconfig dr.kubeconfig
+   python gcp/scripts/gitops_bootstrap.py install --terraform-output outputs.json --release release.json --config cluster-dr.yaml --bundle-dir generated-gcp --kubeconfig dr.kubeconfig
    # 명령과 대상 검토 후 실행
-   python gcp/scripts/gitops_bootstrap.py install --terraform-output outputs.json --release release.json --config dr.json --bundle-dir generated-gcp --kubeconfig dr.kubeconfig --execute --confirm-project PROJECT_ID --confirm-gitops-standby
+   python gcp/scripts/gitops_bootstrap.py install --terraform-output outputs.json --release release.json --config cluster-dr.yaml --bundle-dir generated-gcp --kubeconfig dr.kubeconfig --execute --confirm-project PROJECT_ID --confirm-gitops-standby
    ```
 
    Bootstrap은 AR 로그인 → ESO → Argo CD → repository Secret 생성/만료 확인 → root 순서다. Git을 읽기 전에 인증을 만드는 순환 의존성을 이 초기 작업으로 푼다. root가 앱과 ESO를 관리하고 Argo CD 자체 업그레이드는 Bastion에서 별도 버전 검토 후 수행한다. ESO Application은 큰 CRD의 last-applied annotation 제한을 피하도록 `ServerSideApply=true`를 사용한다.

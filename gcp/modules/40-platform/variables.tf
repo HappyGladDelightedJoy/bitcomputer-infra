@@ -60,3 +60,21 @@ variable "zone" {
     error_message = "Bastion/Filestore zone은 선택한 region에 속해야 합니다."
   }
 }
+
+variable "service_domain" {
+  type    = string
+  default = null
+}
+variable "waf_preview" {
+  type        = bool
+  default     = true
+  description = "Preview SQLi/XSS matches first; false enforces deny(403)."
+}
+variable "waf_sensitivity" {
+  type    = number
+  default = 1
+  validation {
+    condition     = contains([1, 2, 3, 4], var.waf_sensitivity)
+    error_message = "waf_sensitivity must be 1, 2, 3 or 4."
+  }
+}

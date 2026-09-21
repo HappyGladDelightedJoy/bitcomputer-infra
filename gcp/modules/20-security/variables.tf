@@ -68,3 +68,12 @@ variable "sql_enabled" {
   type    = bool
   default = false
 }
+variable "bastion_iam_profile" {
+  type        = string
+  default     = "create"
+  description = "create preserves bootstrap container.admin; operations removes cluster create/delete and requires existing Kubernetes RBAC."
+  validation {
+    condition     = contains(["create", "operations"], var.bastion_iam_profile)
+    error_message = "bastion_iam_profile must be create or operations."
+  }
+}

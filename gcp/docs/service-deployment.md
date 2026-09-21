@@ -33,7 +33,7 @@ service_domain                   = "emr.your-domain.example"
 
 `service_domain`을 설정하면 글로벌 IP, DNS 인증, Certificate Manager 인증서·맵, Cloud Armor 요청 제한 정책을 만듭니다. 아직 LB 자체는 생성하지 않으며, 뒤에서 GKE Gateway가 만듭니다. Cloud Armor는 기본 IP별 요청 제한이며 AWS WAF 규칙 전체의 복사본이 아닙니다.
 
-로컬에서 기존 런북처럼 plan을 검토하고 apply합니다. 최초 모듈 이동 plan에서 기존 주소가 `module.security/platform/app/observability`로 이동하는지, 의도하지 않은 destroy/replace가 없는지 확인합니다.
+로컬에서 기존 런북처럼 plan을 검토하고 apply합니다. 최초 모듈 이동 plan에서 기존 주소가 `module.security/platform/app`으로 이동하는지, 의도하지 않은 destroy/replace가 없는지 확인합니다. GCP DR에는 별도 Observability 모듈을 배포하지 않습니다.
 
 `terraform output -json service_handoff`의 `dns_authorization` CNAME을 Route 53에 미리 등록합니다. **서비스 A 레코드는 이 단계에서 바꾸지 않습니다.** 인증서 상태가 ACTIVE가 됐는지 확인합니다. 같은 서비스 도메인을 AWS와 GCP에서 각각 인증할 수 있습니다.
 
@@ -46,7 +46,7 @@ python gcp/scripts/service.py export --terraform-output gcp/build/operator/tf-ou
 python gcp/scripts/handoff.py --help
 ```
 
-기존 handoff 명령으로 `dr-config.json`도 다시 생성합니다. `deployment/dr.json`의 필수 Deployment는 `frontend`, `spring-boot`, 필수 PVC는 `emr-files`로 지정합니다. 운영 도구에는 필드가 제한된 `service-inputs.json`과 `dr-config.json`만 전달합니다. state나 Terraform 입력 비밀값을 복사하지 않습니다.
+기존 handoff 명령으로 `cluster-dr.yaml`도 다시 생성합니다. `gke/cluster-dr.local.yaml`의 필수 Deployment는 `frontend`, `spring-boot`, 필수 PVC는 `emr-files`로 지정합니다. 운영 도구에는 필드가 제한된 `service-inputs.json`과 `cluster-dr.yaml`만 전달합니다. state나 Terraform 입력 비밀값을 복사하지 않습니다.
 
 ## 3. 인터넷이 있는 제작 PC에서 이미지·차트 사전 게시
 
@@ -116,7 +116,7 @@ REGIONAL Filestore의 `service_handoff.filestore_location`은 zone이 아닌 reg
 
 ## 5. Bastion에서 ESO와 사전 준비 차트 배포
 
-`service-inputs.json`, `dr-config.json`, `release.json`, `gcp/scripts`를 IAP로 전달합니다. 이후 명령은 Bastion의 작업 디렉터리 기준입니다. 이미 생성한 격리 kubeconfig를 사용합니다.
+`service-inputs.json`, `cluster-dr.yaml`, `release.json`, `gcp/scripts`를 IAP로 전달합니다. 이후 명령은 Bastion의 작업 디렉터리 기준입니다. 이미 생성한 격리 kubeconfig를 사용합니다.
 
 ```sh
 export DR_PROJECT=PROJECT_ID
@@ -125,8 +125,8 @@ export DR_CONTEXT="gke_${DR_PROJECT}_asia-northeast3_emr-platform-dr"
 gcloud auth print-access-token | helm registry login asia-northeast3-docker.pkg.dev --username oauth2accesstoken --password-stdin
 python3 scripts/platform_addons.py --terraform-output service-inputs.json --release release.json --output eso-values.json
 helm upgrade --install external-secrets oci://asia-northeast3-docker.pkg.dev/PROJECT_ID/emr-charts/external-secrets --version 2.10.0 --namespace external-secrets --create-namespace --kube-context "$DR_CONTEXT" --kubeconfig "$KUBECONFIG" -f eso-values.json --wait --timeout 10m
-python3 scripts/service.py prepare --terraform-output service-inputs.json --release release.json --values-output prepare-values.json --config dr-config.json --kubeconfig "$KUBECONFIG"
-python3 scripts/service.py prepare --terraform-output service-inputs.json --release release.json --values-output prepare-values.json --config dr-config.json --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
+python3 scripts/service.py prepare --terraform-output service-inputs.json --release release.json --values-output prepare-values.json --config cluster-dr.yaml --kubeconfig "$KUBECONFIG"
+python3 scripts/service.py prepare --terraform-output service-inputs.json --release release.json --values-output prepare-values.json --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
 ```
 
 커스텀 KSA·namespace·cluster 이름이면 위 명령도 Terraform 입력/output에 맞춥니다. ESO는 controller·webhook·cert-controller 세 Pod가 같은 미러 이미지를 사용합니다. `prepare`는 Gateway·Service·SecretStore·PVC를 만들되 업무 Deployment는 만들지 않습니다. 이미 앱이 활성화된 릴리스를 `prepare`로 덮어쓰면 중단합니다.
@@ -136,10 +136,10 @@ python3 scripts/service.py prepare --terraform-output service-inputs.json --rele
 AWS writer 차단과 RPO를 확인한 뒤 운영자가 Cloud SQL replica를 승격합니다. Terraform `sql_role=primary`로 상태를 맞추고 outputs/handoff를 갱신합니다. 복제본의 JSON 값만 primary로 바꿔서는 안 됩니다. 도구가 실제 Cloud SQL instanceType·masterInstanceName도 조회해 replica 배포를 차단합니다.
 
 ```sh
-python3 scripts/cluster.py activate --config dr-config.json --execute --confirm-project "$DR_PROJECT"
-python3 scripts/service.py activate --terraform-output service-inputs.json --release release.json --values-output active-values.json --config dr-config.json --kubeconfig "$KUBECONFIG"
-python3 scripts/service.py activate --terraform-output service-inputs.json --release release.json --values-output active-values.json --config dr-config.json --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT" --confirm-write-authority
-python3 scripts/smoke.py --mode active --config dr-config.json --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
+python3 scripts/cluster.py activate --config cluster-dr.yaml --execute --confirm-project "$DR_PROJECT"
+python3 scripts/service.py activate --terraform-output service-inputs.json --release release.json --values-output active-values.json --config cluster-dr.yaml --kubeconfig "$KUBECONFIG"
+python3 scripts/service.py activate --terraform-output service-inputs.json --release release.json --values-output active-values.json --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT" --confirm-write-authority
+python3 scripts/smoke.py --mode active --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
 kubectl --context "$DR_CONTEXT" -n bitcomputer wait --for=condition=Programmed gateway/emr-dr --timeout=600s
 kubectl --context "$DR_CONTEXT" -n bitcomputer get httproute emr-dr -o yaml
 ```

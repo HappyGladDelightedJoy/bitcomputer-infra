@@ -13,11 +13,13 @@ terraform.tfvars
 # backend 블록은 부트스트랩 이후에 만든다(00-backend.tf.example 참고).
 # 계정 ID 가 들어가므로 커밋하지 않는다.
 00-backend.tf
+backend.hcl
 
 # plan 산출물
 *.tfplan
 build/
 *.tfvars.json
+*.pkrvars.hcl
 __pycache__/
 
 # 편집기
@@ -29,3 +31,13 @@ __pycache__/
 
 # 관측 활성화에서 Datadog API key 를 시크릿에 넣을 때 잠깐 만드는 파일
 api-key.json
+
+# 환경별 GKE 설정 사본
+gcp/gke/*.local.yaml
+
+# 계정별 배포 입력·전환 증거. *.example만 커밋한다.
+gcp/deployment/release.json
+gcp/deployment/mirror.json
+gcp/deployment/replication-input.json
+gcp/deployment/failover-evidence.json
+gcp/deployment/failback-evidence.json

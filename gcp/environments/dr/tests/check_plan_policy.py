@@ -5,6 +5,7 @@ import argparse
 import ipaddress
 import json
 from pathlib import Path
+import re
 import sys
 
 
@@ -53,9 +54,22 @@ def check_resource(resource: dict) -> None:
                      and "0.0.0.0/0" in (after.get("destination_ranges") or [])),
                 f"General internet egress: {address}")
     if kind == "google_project_iam_member":
-        require(after.get("role") not in {
-            "roles/compute.osAdminLogin", "roles/iap.tunnelResourceAccessor",
-        }, f"Instance access expanded to project scope: {address}")
+        role = after.get("role")
+        if role in {"roles/compute.osAdminLogin", "roles/iap.tunnelResourceAccessor"}:
+            machine_builder = (
+                address.startswith('google_project_iam_member.bastion_image_builder[')
+                and re.fullmatch(
+                    r"serviceAccount:[a-z][a-z0-9-]*-image-builder@"
+                    r"[a-z][a-z0-9-]*[a-z0-9][.]iam[.]gserviceaccount[.]com",
+                    after.get("member", ""),
+                ) is not None
+            )
+            if role == "roles/iap.tunnelResourceAccessor":
+                machine_builder = machine_builder and (
+                    len(after.get("condition") or []) == 1
+                    and after["condition"][0].get("expression") == "destination.port == 22"
+                )
+            require(machine_builder, f"Instance access expanded to project scope: {address}")
     if kind == "google_iap_tunnel_instance_iam_member":
         require(after.get("role") == "roles/iap.tunnelResourceAccessor"
                 and len(after.get("condition") or []) == 1

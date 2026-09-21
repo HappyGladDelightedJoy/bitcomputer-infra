@@ -1,8 +1,3 @@
-variable "service_domain" {
-  type    = string
-  default = null
-}
-
 resource "google_compute_global_address" "https" {
   count   = var.service_domain == null ? 0 : 1
   project = var.project_id
@@ -45,6 +40,20 @@ resource "google_compute_security_policy" "edge" {
   count   = var.service_domain == null ? 0 : 1
   project = var.project_id
   name    = "${var.name}-edge"
+  dynamic "rule" {
+    for_each = { "100" = "sqli-v33-stable", "200" = "xss-v33-stable" }
+    content {
+      priority    = tonumber(rule.key)
+      action      = "deny(403)"
+      preview     = var.waf_preview
+      description = "OWASP CRS 3.3 ${rule.value}"
+      match {
+        expr {
+          expression = "evaluatePreconfiguredWaf('${rule.value}', {'sensitivity': ${var.waf_sensitivity}})"
+        }
+      }
+    }
+  }
   rule {
     priority    = 1000
     action      = "throttle"
@@ -70,16 +79,5 @@ resource "google_compute_security_policy" "edge" {
       versioned_expr = "SRC_IPS_V1"
       config { src_ip_ranges = ["*"] }
     }
-  }
-}
-
-output "edge" {
-  value = var.service_domain == null ? null : {
-    domain            = var.service_domain
-    address_name      = google_compute_global_address.https[0].name
-    address           = google_compute_global_address.https[0].address
-    certificate_map   = google_certificate_manager_certificate_map.https[0].name
-    security_policy   = google_compute_security_policy.edge[0].name
-    dns_authorization = google_certificate_manager_dns_authorization.https[0].dns_resource_record
   }
 }

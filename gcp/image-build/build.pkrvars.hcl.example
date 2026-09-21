@@ -1,0 +1,11 @@
+# Copy outside the repository; replace every REPLACE value with reviewed inputs.
+build_project_id             = "REPLACE_BOOTSTRAP_OUTPUT_PROJECT"
+zone                         = "REPLACE_BOOTSTRAP_OUTPUT_ZONE"
+build_subnetwork             = "projects/REPLACE/regions/REPLACE/subnetworks/REPLACE"
+build_vm_service_account     = "REPLACE_IMAGE_VM@REPLACE.iam.gserviceaccount.com"
+oslogin_ssh_username         = "REPLACE_OS_LOGIN_POSIX_USERNAME"
+oslogin_ssh_private_key_file = "/absolute/path/to/one-hour-oslogin-private-key"
+source_image                 = "projects/REPLACE/global/images/REPLACE_EXACT_BASE_NAME"
+image_name                   = "REPLACE_UNIQUE_IMAGE_NAME"
+bundle_dir                   = "/absolute/path/to/reviewed-bundle"
+bundle_manifest              = "/absolute/path/to/reviewed-manifest.json"

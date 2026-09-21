@@ -8,7 +8,7 @@ import shlex
 import sys
 
 from cluster import base_command, validate_live_cluster
-from common import CommandError, ConfigError, kube_context, read_json, require, run_json, validate_config
+from common import CommandError, ConfigError, kube_context, read_config, require, run_json, validate_config
 
 
 def kubectl(config, kubeconfig, resource, *, namespaced=False):
@@ -74,7 +74,7 @@ def main(argv=None):
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--confirm-project")
     args = parser.parse_args(argv)
-    config = validate_config(read_json(args.config))
+    config = validate_config(read_config(args.config))
     if not args.execute:
         print("DRY RUN: 조회만 수행하며 AWS·DNS·DB 승격은 변경하지 않습니다")
         print(shlex.join(base_command(config, "describe")))

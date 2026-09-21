@@ -2,11 +2,13 @@
 
 AWS 운영 방식과 맞춰 로컬에서 Terraform을 실행하고, IAP로 접속한 Bastion에서 GKE를 생성·관리합니다. AWS 코드는 그대로 두며 GCP state는 GCS에 저장합니다.
 
+[AWS 방식 일관성 보완](docs/aws-consistency.md)에 YAML·CI·이미지·GitOps·보안·백업 변경과 남은 실환경 확인을 정리했습니다. GCP Datadog/OTel 관측 확장은 제외합니다.
+
 현재 배포 기준은 [Pilot Light 사설 GitOps 런북](docs/gitops-pilot-light.md)입니다. 앱 차트는 GitOps 저장소로 이동했고, Bastion은 ESO/Argo 초기 설치만 수행한 뒤 Argo가 앱·ESO를 관리합니다. [업무·failover·failback PoC](docs/failover-failback-poc.md)에서 실계정 검증의 전제와 순서를 구분합니다.
 
 | 대상 | 생성·관리 주체 | Pilot Light에서 유지 |
 | --- | --- | --- |
-| API, state/tools GCS, Artifact Registry 3개 | `00-bootstrap` Terraform | 유지 |
+| API, state/tools GCS, Artifact Registry 3개, Bastion 이미지 전용 VPC·IAM | `00-bootstrap` Terraform | 유지 |
 | VPC, Private Google Access, PSA, IAM, Bastion | `environments/dr` Terraform | 유지 |
 | HA VPN, Cloud SQL 외부 복제, Redis, Filestore | 같은 DR state의 선택 모듈 | 필요한 서비스를 사전에 켜고 유지 |
 | GKE Standard regional cluster / default-pool | Bastion의 `scripts/cluster.py` → gcloud | 클러스터 유지, 노드 0개 |
@@ -19,7 +21,7 @@ AWS 운영 방식과 맞춰 로컬에서 Terraform을 실행하고, IAP로 접�
 
 ```text
 gcp/
-├─ 00-bootstrap/          # GCS와 Registry, API
+├─ 00-bootstrap/          # GCS, Registry, API, Bastion 이미지 제작망·IAM
 ├─ modules/
 │  ├─ 10-network/         # VPC, DNS, PSA, firewall
 │  ├─ 20-security/        # IAM, WI, IAP·OS Login
@@ -27,10 +29,10 @@ gcp/
 │  ├─ 30-data/            # Cloud SQL, Redis, Filestore
 │  ├─ 40-platform/        # Bastion, HTTPS IP·인증서·Cloud Armor
 │  ├─ 45-gitops/          # Developer Connect·Git/OCI reader
-│  ├─ 50-app/             # 앱 파일 GCS, Secret Manager
-│  └─ 60-observability/   # SQL CPU·복제 상태 경보
+│  └─ 50-app/             # 앱 파일 GCS, Secret Manager
 ├─ environments/dr/      # 모듈 호출·입력·output·기존 주소 moved
-├─ deployment/           # GKE/릴리스/DR 증거 입력 예제; 차트는 GitOps 소유
+├─ gke/cluster-dr.yaml   # AWS eksctl YAML에 대응하는 클러스터 설정 템플릿
+├─ deployment/           # 릴리스/DR 증거 입력 예제; 차트는 GitOps 소유
 ├─ scripts/              # handoff, GKE, 미러링, ESO 설정, 앱 배포, smoke
 ├─ tests/                # Python 단위 테스트
 └─ docs/runbook.md        # 최초 구축 → 대기 → failover → failback
@@ -41,13 +43,15 @@ State는 `gcp/bootstrap`, `gcp/dr` 두 prefix로 분리합니다. GKE는 Terrafo
 ## 실행 전 준비
 
 1. 과금이 연결된 GCP 프로젝트, 배포 담당자의 API·IAM·리소스 생성 권한.
-2. Terraform `>= 1.16, < 2.0`, Python 3.11 이상, Google Cloud CLI.
+2. Terraform `>= 1.16, < 2.0`, Python 3.11 이상, PyYAML 6.0.3, Google Cloud CLI.
 3. gcloud·kubectl·GKE auth plugin·Helm·Python이 설치된 **고정 Bastion 이미지**. [이미지 준비](docs/bastion-image.md)를 먼저 읽습니다.
 4. 프로젝트 ID, 운영자 계정/그룹, AWS와 겹치지 않는 CIDR.
 5. 실제 DR에는 AWS VPN peer 설정, RDS 복제 계정/초기 적재, DB 사용자/시크릿/파일 이관, 이미지·차트 사전 게시가 필요합니다.
 6. EMR의 `feat/gcp-dr-redis-tls` 수정이 포함된 검증 이미지를 사용합니다. 기존 host/port 전용 Redis 연결 코드는 AUTH/TLS를 사용하지 못합니다.
 
-[단계별 런북](docs/runbook.md)에 로컬 PowerShell과 Bastion Linux 명령을 분리했습니다. `terraform.tfvars.example`, `backend.hcl.example`, `deployment/dr.json.example`을 복사해 계정 값을 입력합니다. 예제는 실제 계정 설정이 아닙니다.
+[단계별 런북](docs/runbook.md)에 로컬 PowerShell과 Bastion Linux 명령을 분리했습니다. `terraform.tfvars.example`, `backend.hcl.example`, `gke/cluster-dr.yaml`을 복사해 계정 값을 입력합니다. 예제는 실제 계정 설정이 아닙니다. [클러스터 YAML](gke/README.md)은 프로젝트 운영 스키마이며 `kubectl apply` 대상이 아닙니다.
+
+팀 공용 `kdt4-4`의 비민감 확정값과 실환경에서 새로 조회할 값은 [운영 입력](docs/operational-inputs.md)으로 분리했습니다. 이 파일은 Terraform이 자동 적용하지 않으며 비밀값을 저장하지 않습니다.
 
 [AWS/GCP 모듈·통신 비교](docs/network-and-modules.md)와 [서비스 배포 런북](docs/service-deployment.md)에 PGA/PSA, Gateway → 앱 → 데이터 흐름과 배포 명령을 정리했습니다. 클러스터 생성만으로 업무 배포가 끝나지 않습니다.
 

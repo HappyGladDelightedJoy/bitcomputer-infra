@@ -1,17 +1,51 @@
 # 코드 검증 기록
 
+## 2026-09-21 — PoC 제외 코드 완성 검증
+
+GCP DR에 AWS보다 추가된 관측 stack은 범위에서 제외했다. `60-observability` 모듈과 root의 별도 alert policy 입력·호출·mock test를 제거했으며, GKE의 `SYSTEM` 로그·메트릭과 Shielded VM integrity monitoring처럼 플랫폼 기본 운영 신호만 유지했다. 검증 스크립트는 기존 실제 apply 작업 폴더의 원격 backend 메타데이터를 읽지 않도록 root별 임시 `TF_DATA_DIR`에서 `init -reconfigure -backend=false`를 실행한다.
+
+| 검사 | 결과 |
+|---|---|
+| infra GCP Python | 137개 통과 |
+| Terraform plan 정책 | 10개 통과 |
+| Terraform Bootstrap | validate, 6 mock plan·226 resource change 정책 통과 |
+| Terraform DR | validate, 64 mock plan·1,422 resource change 정책 통과 |
+| Packer | 1.14.0/googlecompute 1.2.6 fmt·validate 통과 |
+| GitOps GCP 계약·Helm | 12개 통과, `emr-gcp-dr` lint 통과 |
+| EMR GCP 게시·PR 제안 계약 | 27개 통과 |
+| GCP workflow actionlint | EMR·GitOps 통과 |
+
+앞서 bootstrap 47개 리소스 apply와 `emr-platform-bastion-20260921-v1` 이미지 build·부팅 검증을 완료해 immutable image self-link를 운영 입력에 기록했다. 이번 단계에서는 GCP 리소스 apply, GKE/앱 배포, VPN·복제, failover/failback 업무 PoC를 실행하지 않았다.
+
+## 2026-09-21 — 운영 입력 분리
+
+팀 공용 `kdt4-4`의 비민감 고정값을 `deployment/operations-inputs.json`에 모으고, Bastion image·VPN·RDS source·GKE build·이미지 digest는 실환경에서 새로 얻기 전까지 null/빈 값으로 유지했다. 입력 검사는 비밀 필드, PoC 리소스명, AWS/GCP CIDR 중복, 변경 가능한 image family와 태그 기반 이미지 입력을 거부한다. 계정별 backend·Packer·release/전환 파일은 Git ignore 회귀 검사로 보호한다.
+
+| 검사 | 결과 |
+|---|---|
+| infra GCP Python | 131개 통과 |
+| Terraform plan 정책 | 10개 통과 |
+| Terraform fmt/validate/test | Bootstrap 7 + DR 68개 통과; 정책 검사는 실제 plan이 생성된 Bootstrap 6개를 집계 |
+| infra→GitOps 실제 Helm 렌더 | 16개 통과 |
+| GitOps GCP 계약 | 12개 통과 |
+| EMR GCP 게시·PR 제안 계약 | 27개 통과 |
+
+최초 코드 검증 때는 사용자 ADC가 만료돼 실제 GCP 조회를 수행하지 않았다. 이 문단의 `ready`는 당시 입력 형식 준비 상태만 뜻하며 apply 성공이나 리소스 존재를 뜻하지 않았다.
+
+ADC 재인증 뒤 `kdt4-4`를 조회해 과거 PoC와 분리된 새 운영 state를 사용했다. `asia-northeast3` Regular 기본 GKE build `1.35.8-gke.1036000`을 기록했다. Bootstrap plan은 47 create, 0 change, 0 destroy였고 금지 리소스·공인 VM·일반 egress·과도한 IAM·비보호 bucket이 없는지 정책 검사를 통과한 뒤 apply와 GCS state 이전을 완료했다. plan/apply 파일은 ignored build 경로에만 저장했다. AWS CLI 자격 증명은 없어 RDS·VPN 동적 입력은 계속 차단 상태다.
+
 ## 2026-09-21 — Pilot Light 사설 GitOps
 
 세 저장소의 로컬 `feat/gcp-pilot-light-gitops` 브랜치에서 검증했다. infra는 기존 GCP HA/VPN 작업을 보존하고, GitOps는 main `2f391f1`을 기준으로, EMR은 main `d0d80f4`를 포함하는 Redis TLS 브랜치를 기준으로 작업했다. 아래 결과는 새 GitOps 경로의 코드 검증이며 실계정 배포 성공을 뜻하지 않는다.
 
 | 검사 | 결과 |
 |---|---|
-| infra GCP Python 전체 | 96개 통과 |
-| Terraform 리소스/출력 정책 검사 회귀 테스트 | 9개 통과 |
+| infra GCP Python 전체 | 127개 통과 |
+| Terraform 리소스/출력 정책 검사 회귀 테스트 | 10개 통과 |
 | infra→GitOps 앱/ESO Helm 통합 렌더 | 16개 통과 |
-| GCP bootstrap/dr Terraform validate·fmt·mock | 5 + 62개 plan 통과 |
+| GCP bootstrap/dr Terraform validate·fmt·mock | 7 + 68개 plan 통과 |
 | 보존한 AWS VPN/RDS 변경 포함 회귀 검사 | 3개 root validate, dev 2 + prod 80개 mock plan 통과 |
-| mock plan 리소스/출력 정책 | 135 + 1,151개 변경 검사 통과; 실제 리소스 수가 아님 |
+| mock plan 리소스/출력 정책 | 226 + 1,493개 변경 검사 통과; 실제 리소스 수가 아님 |
 | GitOps 앱/ESO/Argo 실제 차트 렌더·게시 계약 | 12개 통과 |
 | EMR 게시·workflow 계약 | 4개 통과 |
 | 신규 workflow actionlint | EMR/GitOps 모두 통과 |
@@ -20,9 +54,11 @@
 
 도구: Python 3.11.15, PyYAML 6.0.3, Terraform 1.16.0, Google provider 7.46.1, Helm 3.19.0, actionlint 1.7.12. Python 검사 합계는 137개이며 위 Terraform plan 수와 별개다.
 
+추가된 Bastion 이미지 제작 경계는 bootstrap이 별도 custom VPC·subnet·전용 Packer/임시 VM 서비스 계정·IAP SSH·전체 egress deny를 소유한다. Packer 1.14.0과 googlecompute 1.2.6으로 `fmt`와 `validate`를 통과했다. 검토한 오프라인 bundle의 27,637개 파일을 검증해 이미지를 만들고 새 VM에서 `check-system`을 통과했으며, OS Login 임시 키와 Packer 임시 VM·disk를 정리했다.
+
 독립 코드 리뷰의 두 문제는 실패하는 검사로 재현한 뒤 수정했다. ESO 2.10.0의 큰 CRD 때문에 ESO Application에만 `ServerSideApply=true`를 적용했다. Developer Connect가 지원하지 않는 `resource.name` IAM 조건은 제거하고 프로젝트 범위의 좁은 Git proxy reader 역할을 사용했다. 특정 link에만 제한된 IAM 권한이라고 표현하지 않으며, 추가 link를 만드는 경우 읽기 범위를 재검토하도록 런북을 수정했다.
 
-**실행하지 못했거나 이번 검증에 포함하지 않은 것:** 로컬 Docker 엔진이 실행되지 않아 새 workflow의 실제 이미지 빌드·DR Compose 기동·스캔은 실행하지 못했다. GitHub Actions 실행, AR push, Terraform apply, Developer Connect 실접속, 70분 이상 토큰 갱신, 노드 0 재기동, 앱 업무 및 failover/failback도 미실행이다. GitOps example values에는 테스트용 프로젝트와 digest가 있으므로 그대로 배포하지 않는다. 실계정 조건은 [GitOps 런북](gitops-pilot-light.md)과 [PoC 절차](failover-failback-poc.md)에 기록했다.
+**이번 검증에 포함하지 않은 것:** 로컬 Docker 엔진을 이용한 새 workflow의 실제 앱 이미지 빌드·DR Compose 기동·스캔, GitHub Actions 실행, AR push, Developer Connect 실접속, 70분 이상 토큰 갱신, 노드 0 재기동, 앱 업무 및 failover/failback은 실행하지 않았다. Bootstrap apply와 Bastion 이미지 build 결과는 위 최신 항목에 별도로 기록했다. GitOps example values에는 테스트용 프로젝트와 digest가 있으므로 그대로 배포하지 않는다. 실계정 조건은 [GitOps 런북](gitops-pilot-light.md)과 [PoC 절차](failover-failback-poc.md)에 기록했다.
 
 ## 2026-09-20 — HA·복제 준비 당시 기록
 
@@ -69,3 +105,14 @@ python gcp/scripts/validate.py --helm helm --eso-chart PATH_TO_UNPACKED_ESO_CHAR
 ```
 
 **이번 변경에서 미수행:** 실제 Terraform apply, GKE 생성, VPN/복제 시작, OCI 게시, 앱 배포, failover/failback 업무 PoC. 앞서 수행한 GCP 단독 업무 PoC 결과는 별도이며, 새 HA 설정과 실제 RDS 복제까지 검증한 결과가 아닙니다. 계정별 API/IAM·quota·이미지 준비·앱 연동 검증은 [런북](runbook.md)에 따릅니다. 코드 검증 결과를 운영 DR 준비 완료로 해석하지 않습니다.
+# 2026-09-21 AWS 운영 방식 일관성 보완
+
+로컬 `feat/gcp-pilot-light-gitops` 변경의 검증 결과다. 이전 결과는 아래에 보존한다.
+
+- Python: infra 127, plan 정책 10, 실제 Helm 차트 렌더 16, GitOps 12, EMR GCP 27 — 합계 192 통과.
+- Terraform: bootstrap 7 + DR 68 = 75 mock plans, 두 root validate 및 fmt 통과. 클라우드 자격 증명 없는 검사다.
+- 새 infra GCP workflow와 EMR GCP workflow actionlint 통과.
+- Packer 1.14.0/googlecompute 1.2.6 fmt 및 validate 통과. 이미지 build는 하지 않았다.
+- 별도 리뷰: GitOps YAML 8개 의미 동일, Terraform 파일 이동의 기존 주소 보존, 중대/중요 차단 이슈 없음.
+- AWS 경로와 기존 AWS CI의 diff 없음. 신규 GCP Observability 리소스 없음.
+- 실제 IAM/WAF/Git proxy·OCI 접근, 게시/PR 생성, 이미지 부팅, 백업 복원은 미검증.

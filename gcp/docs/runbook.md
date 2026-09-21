@@ -6,12 +6,15 @@
 
 ## 1. 로컬 인증과 입력값
 
-로컬 PC에 Terraform 1.16 이상, Python 3.11 이상, gcloud를 준비합니다. 프로젝트 생성·과금 연결·Service Usage API 및 배포 담당자의 권한은 선행 조건입니다. 서비스 계정 JSON 키를 만들지 않고 사용자 ADC를 사용합니다. 실행자는 API 활성화, Compute/Network/DNS, Service Networking, VPN, SQL/Redis/Filestore, Storage/Artifact Registry, IAM/Secret Manager/IAP/Monitoring 리소스 생성·정책 변경 권한이 필요합니다. Bastion 운영자 권한과 Terraform 배포자 권한은 다릅니다.
+팀 공용 프로젝트의 확정값과 아직 확인할 동적값은 [GCP DR 운영 입력](operational-inputs.md)에서 먼저 확인합니다. `operations_inputs.py status`가 준비되지 않은 단계를 보여주며, 과거 PoC의 이미지·VPN·RDS 주소를 복사하지 않습니다.
+
+로컬 PC에 Terraform 1.16 이상, Python 3.11 이상, gcloud를 준비합니다. 프로젝트 생성·과금 연결·Service Usage API 및 배포 담당자의 권한은 선행 조건입니다. 서비스 계정 JSON 키를 만들지 않고 사용자 ADC를 사용합니다. 실행자는 API 활성화, Compute/Network/DNS, Service Networking, VPN, SQL/Redis/Filestore, Storage/Artifact Registry, IAM/Secret Manager/IAP 리소스 생성·정책 변경 권한이 필요합니다. Bastion 운영자 권한과 Terraform 배포자 권한은 다릅니다.
 
 로컬 PowerShell, 저장소 루트:
 
 ```powershell
 $drProject = 'PROJECT_ID'
+python -m pip install -r gcp/requirements.txt
 gcloud auth login
 gcloud config set project $drProject
 gcloud auth application-default login
@@ -20,10 +23,10 @@ gcloud services enable serviceusage.googleapis.com --project=$drProject
 
 Copy-Item gcp/00-bootstrap/terraform.tfvars.example gcp/00-bootstrap/terraform.tfvars
 Copy-Item gcp/environments/dr/terraform.tfvars.example gcp/environments/dr/terraform.tfvars
-Copy-Item gcp/deployment/dr.json.example gcp/deployment/dr.json
+Copy-Item gcp/gke/cluster-dr.yaml gcp/gke/cluster-dr.local.yaml
 ```
 
-세 파일의 project/region/cluster 이름을 맞춥니다. DR tfvars의 `operator_members`에 본인 user 또는 운영 그룹, `bastion_image`에 [준비한 고정 이미지](bastion-image.md)를 넣습니다. AWS VPC·RDS·기존 GCP망과 CIDR이 겹치지 않는지 먼저 확인합니다. `max_pods_per_node=32`는 노드당 한도이며 실제 수용량은 리소스 requests와 시스템 Pod까지 포함해 검증합니다.
+세 파일의 project/region/cluster 이름을 맞춥니다. Bootstrap tfvars의 `bastion_image_build_operators`에 실제 제작 운영자 user/group을, DR tfvars의 `operator_members`에 Bastion/GKE 운영자를 넣습니다. 두 권한은 서로 다릅니다. DR tfvars의 `bastion_image`에는 [준비한 고정 이미지](bastion-image.md)를 넣습니다. AWS VPC·RDS·기존 GCP망과 제작망 `10.250.0.0/26`이 겹치지 않는지 먼저 확인합니다. `max_pods_per_node=32`는 노드당 한도이며 실제 수용량은 리소스 requests와 시스템 Pod까지 포함해 검증합니다.
 
 초기에는 SQL/Redis/Filestore/VPN과 Workload Identity 바인딩이 꺼져 있습니다. 이는 foundation부터 순서대로 연결하기 위한 값입니다. **DB 복제까지 켜지 않은 상태를 Pilot Light 완료로 취급하지 않습니다.**
 
@@ -41,19 +44,35 @@ terraform -chdir=gcp/00-bootstrap output
 생성된 `state_bucket`으로 두 `backend.hcl.example`의 bucket을 수정합니다. prefix는 bootstrap=`gcp/bootstrap`, DR=`gcp/dr`로 다르게 둡니다.
 
 ```powershell
-Copy-Item gcp/00-bootstrap/backend.tf.example gcp/00-bootstrap/00-backend.tf
+Copy-Item gcp/00-bootstrap/00-backend.tf.example gcp/00-bootstrap/00-backend.tf
 Copy-Item gcp/00-bootstrap/backend.hcl.example gcp/00-bootstrap/backend.hcl
 # backend.hcl의 bucket 수정 후
 terraform -chdir=gcp/00-bootstrap init -migrate-state -backend-config=backend.hcl
 terraform -chdir=gcp/00-bootstrap state list
 
-Copy-Item gcp/environments/dr/backend.tf.example gcp/environments/dr/00-backend.tf
+Copy-Item gcp/environments/dr/00-backend.tf.example gcp/environments/dr/00-backend.tf
 Copy-Item gcp/environments/dr/backend.hcl.example gcp/environments/dr/backend.hcl
 # 동일 버킷, prefix=gcp/dr 확인 후
 terraform -chdir=gcp/environments/dr init -backend-config=backend.hcl
 ```
 
 이후 두 root 모두 GCS를 사용합니다. GCS backend의 잠금과 버킷 버전 관리가 적용됩니다. apply 횟수나 standby/active에 따라 새 state를 만들지 않습니다. 다른 작업자와 같은 root를 동시에 apply하지 않습니다. state/plan에는 복제 비밀번호·VPN PSK·Redis AUTH 값이 들어갈 수 있어 Git과 공유 메신저에 올리지 않습니다. [GCS backend](https://developer.hashicorp.com/terraform/language/backend/gcs)
+
+### 2.1. Bastion 고정 이미지 제작
+
+Bootstrap apply가 `emr-platform-bastion-image` 전용 VPC·subnet, builder/VM 서비스 계정, IAP SSH·egress deny 방화벽을 만듭니다. 이 VPC와 DR VPC 사이의 peering·route·VPN은 없습니다. 실제 image는 Terraform apply가 아니라 Packer 명령이 생성하며, DR state를 철거해도 유지됩니다.
+
+```powershell
+terraform -chdir=gcp/00-bootstrap output -json bastion_image_build
+# 출력을 저장소 밖 build.pkrvars.hcl에 옮긴 뒤:
+$build = terraform -chdir=gcp/00-bootstrap output -json bastion_image_build | ConvertFrom-Json
+$env:CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT = $build.builder_service_account
+packer init gcp/image-build/bastion.pkr.hcl
+packer validate -var-file=C:\secure\build.pkrvars.hcl gcp/image-build/bastion.pkr.hcl
+packer build -var-file=C:\secure\build.pkrvars.hcl gcp/image-build/bastion.pkr.hcl
+```
+
+기반 image·offline bundle·manifest 작성, 해시 검증, 임시 리소스 cleanup, 새 image 부팅 검사는 [Bastion 이미지 준비](bastion-image.md)를 따릅니다. 검증한 `projects/PROJECT/global/images/NAME`을 DR tfvars의 `bastion_image`에 넣은 뒤 foundation plan을 진행합니다.
 
 ## 3. DR foundation과 선택 데이터 서비스
 
@@ -73,7 +92,6 @@ VPC에는 기본 인터넷 경로·NAT·VM 공인 IP가 없습니다. `199.36.15
 | `sql_availability_type`, `secondary_zone` | REGIONAL HA 및 별도 보조 존. 기존 PoC를 유지하면 ZONAL을 명시 |
 | `redis_enabled`, `redis_tier`, `redis_tls_enabled` | STANDARD_HA와 TLS+AUTH. 앱 연결 설정과 CA 준비 |
 | `filestore_enabled`, `filestore_tier` | REGIONAL 공유 파일. 서울 기본 용량 1TiB와 상시 비용 고려 |
-| `notification_channels` | 실제 수신자를 확인한 Monitoring 채널. 비어 있으면 알림 정책은 있어도 사람에게 통보되지 않음 |
 
 데이터 리소스와 PSA/state 버킷에는 삭제 보호를 둡니다. 정리할 때 설정에서 false로 바꾸는 것만으로 삭제되지 않을 수 있습니다. 이는 DR 준비 데이터가 실수로 없어지는 것을 방지하기 위한 설정입니다.
 
@@ -104,18 +122,22 @@ DB 트래픽은 **VPN + PSA**로 연결합니다. 이 구현에서 Cloud SQL용 
 ```powershell
 New-Item -ItemType Directory -Force gcp/build | Out-Null
 terraform -chdir=gcp/environments/dr output -json | Out-File gcp/build/terraform-output.json -Encoding utf8
-python gcp/scripts/handoff.py --terraform-output gcp/build/terraform-output.json --deployment gcp/deployment/dr.json --output gcp/build/dr-config.json
-$drConfig = Get-Content gcp/build/dr-config.json -Raw | ConvertFrom-Json
+python gcp/scripts/handoff.py --terraform-output gcp/build/terraform-output.json --deployment gcp/gke/cluster-dr.local.yaml --output gcp/build/cluster-dr.yaml
+$drConfig = python -c "import json,yaml; print(json.dumps(yaml.safe_load(open('gcp/build/cluster-dr.yaml', encoding='utf-8'))))" | ConvertFrom-Json
 $drBastion = $drConfig.infrastructure.bastion.name
 $drZone = $drConfig.infrastructure.bastion.zone
-tar --exclude=__pycache__ -czf gcp/build/dr-operations.tgz -C gcp scripts -C build dr-config.json
+tar --exclude=__pycache__ -czf gcp/build/dr-operations.tgz -C gcp scripts -C build cluster-dr.yaml
 gcloud compute scp gcp/build/dr-operations.tgz "${drBastion}:~/dr-operations.tgz" --project=$drProject --zone=$drZone --tunnel-through-iap
 gcloud compute ssh $drBastion --project=$drProject --zone=$drZone --tunnel-through-iap
 ```
 
-`handoff.py`는 허용한 비민감 필드만 복사하며 기존 출력 파일을 덮어쓰지 않습니다. 재생성 때 이전 파일을 다른 이름으로 보관하거나 새 출력 이름을 지정합니다. Terraform 원본 출력/state 대신 **dr-config.json과 스크립트만** Bastion으로 전달합니다. IAP는 공인 VM IP 없이 IAM·OS Login을 사용하고, 방화벽은 IAP 대역의 Bastion TCP22만 허용합니다. [IAP 접속](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding)
+`handoff.py`는 허용한 비민감 필드만 복사하며 기존 출력 파일을 덮어쓰지 않습니다. 재생성 때 이전 파일을 다른 이름으로 보관하거나 새 출력 이름을 지정합니다. Terraform 원본 출력/state 대신 **cluster-dr.yaml과 스크립트만** Bastion으로 전달합니다. IAP는 공인 VM IP 없이 IAM·OS Login을 사용하고, 방화벽은 IAP 대역의 Bastion TCP22만 허용합니다. [IAP 접속](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding)
 
 ## 6. Bastion에서 GKE 생성
+
+생성 전에 [클러스터 YAML 안내](../gke/README.md)에 따라 리전의 제공 버전을 조회하고
+로컬 YAML의 `cluster.provisioning.version`을 지정한 뒤 handoff를 다시 생성합니다.
+미지정 상태에서는 새 클러스터를 실제 생성하지 않습니다.
 
 Bastion Linux:
 
@@ -124,16 +146,16 @@ mkdir -p ~/dr-operations
 tar -xzf ~/dr-operations.tgz -C ~/dr-operations
 cd ~/dr-operations
 export DR_PROJECT=PROJECT_ID
-python3 scripts/cluster.py create --config dr-config.json
-python3 scripts/cluster.py create --config dr-config.json --execute --confirm-project "$DR_PROJECT"
-python3 scripts/cluster.py credentials --config dr-config.json --kubeconfig "$PWD/dr.kubeconfig" --execute --confirm-project "$DR_PROJECT"
+python3 scripts/cluster.py create --config cluster-dr.yaml
+python3 scripts/cluster.py create --config cluster-dr.yaml --execute --confirm-project "$DR_PROJECT"
+python3 scripts/cluster.py credentials --config cluster-dr.yaml --kubeconfig "$PWD/dr.kubeconfig" --execute --confirm-project "$DR_PROJECT"
 export KUBECONFIG="$PWD/dr.kubeconfig"
-python3 scripts/smoke.py --mode platform --config dr-config.json --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
+python3 scripts/smoke.py --mode platform --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
 ```
 
 첫 create는 명령만 표시합니다. 실제 create도 같은 이름의 클러스터가 있으면 private endpoint·network·range·SA·Bastion 허용 IP 등을 확인해 재사용하며, 오류/권한 거부를 '없음'으로 간주하지 않습니다. 설정이 다른 기존 클러스터를 자동 수정하거나 중복 생성하지 않습니다. CLI가 모르는 flag 오류를 내면 검증된 이미지/CLI 버전을 갱신합니다. [GKE 생성 옵션](https://docs.cloud.google.com/sdk/gcloud/reference/container/clusters/create)
 
-기본 regional cluster는 `a,c` **두 존에 각각 1개, 총 2개 노드**를 만듭니다. private IP endpoint는 지정한 Bastion /32만 허용합니다. GKE의 managed control plane과 Gateway controller는 유지되지만 별도의 관리형 Argo CD는 생성하지 않습니다.
+기본 regional cluster는 `a,b,c` **세 존에 각각 1개, 총 3개 노드**를 만듭니다. private IP endpoint는 지정한 Bastion /32만 허용합니다. GKE의 managed control plane과 Gateway controller는 유지되지만 별도의 관리형 Argo CD는 생성하지 않습니다.
 
 클러스터가 생성된 뒤 로컬 DR tfvars에서 `enable_workload_identity_bindings=true`로 바꾸고 같은 DR state에 다시 plan/apply합니다. `external-secrets/external-secrets`, `bitcomputer/bitcomputer` KSA 이름을 실제 Helm values와 맞춰야 합니다. Terraform은 KSA·SecretStore·ExternalSecret YAML을 배포하지 않습니다.
 
@@ -145,10 +167,10 @@ python3 scripts/smoke.py --mode platform --config dr-config.json --kubeconfig "$
 
 ## 8. 실제 리허설 후 standby
 
-`deployment/dr.json`의 `required_deployments`를 실제 렌더된 리소스 이름에 맞추고, 파일 보존에 필요한 PVC를 `required_claims`에 넣어 handoff를 갱신합니다. 기본 목록은 예제입니다.
+`gke/cluster-dr.local.yaml`의 `required_deployments`를 실제 렌더된 리소스 이름에 맞추고, 파일 보존에 필요한 PVC를 `required_claims`에 넣어 handoff를 갱신합니다. 기본 목록은 예제입니다.
 
 ```sh
-python3 scripts/smoke.py --mode active --config dr-config.json --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
+python3 scripts/smoke.py --mode active --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
 ```
 
 이 검사는 존별 Ready 노드, 대상 Deployment rollout, 필수 PVC Bound만 확인합니다. 다음 수동 PoC까지 확인해야 합니다.
@@ -162,9 +184,9 @@ python3 scripts/smoke.py --mode active --config dr-config.json --kubeconfig "$KU
 사용자 트래픽이 없고 시험 쓰기가 정리된 것을 확인한 후:
 
 ```sh
-python3 scripts/cluster.py standby --config dr-config.json
-python3 scripts/cluster.py standby --config dr-config.json --execute --confirm-project "$DR_PROJECT" --confirm-no-production-traffic
-python3 scripts/smoke.py --mode standby --config dr-config.json --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
+python3 scripts/cluster.py standby --config cluster-dr.yaml
+python3 scripts/cluster.py standby --config cluster-dr.yaml --execute --confirm-project "$DR_PROJECT" --confirm-no-production-traffic
+python3 scripts/smoke.py --mode standby --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
 ```
 
 standby는 autoscaling을 먼저 끄고 **모든 지정 존의 default-pool을 0**으로 줄입니다. 다른 node pool이나 cluster-level node auto-provisioning(NAP)이 있으면 중단합니다. 삭제 전 drain 과정에서 PDB·볼륨·종료 지연이 생길 수 있으므로 완료 상태를 확인합니다. 노드가 없으면 앱과 노드 위 ESO/Collector Pod도 실행되지 않습니다. Cloud SQL 복제와 관리형 서비스는 노드 없이 계속 유지됩니다.
@@ -177,8 +199,8 @@ standby는 autoscaling을 먼저 끄고 **모든 지정 존의 default-pool을 0
 4. 노드를 활성화합니다.
 
    ```sh
-   python3 scripts/cluster.py activate --config dr-config.json --execute --confirm-project "$DR_PROJECT"
-   python3 scripts/smoke.py --mode platform --config dr-config.json --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
+   python3 scripts/cluster.py activate --config cluster-dr.yaml --execute --confirm-project "$DR_PROJECT"
+   python3 scripts/smoke.py --mode platform --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
    ```
 
 5. 갱신한 output으로 서비스 런북의 `service.py activate`와 `smoke.py --mode active`를 실행하고 SecretStore/ESO, DB 쓰기, 파일, HTTPS 인증서와 실제 핵심 업무를 확인합니다. GKE 생성·노드 증설에 필요한 quota가 확보되어 있어야 합니다.

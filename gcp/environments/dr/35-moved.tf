@@ -84,8 +84,3 @@ moved {
   from = google_secret_manager_secret_iam_member.read
   to   = module.app.google_secret_manager_secret_iam_member.read
 }
-
-moved {
-  from = google_monitoring_alert_policy.sql_cpu
-  to   = module.observability.google_monitoring_alert_policy.sql_cpu
-}

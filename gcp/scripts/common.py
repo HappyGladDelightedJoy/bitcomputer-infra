@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from cluster_policy import validate_policy
 
 
 class ConfigError(ValueError):
@@ -37,6 +38,51 @@ def write_json(path, value):
     with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
         json.dump(value, stream, indent=2, ensure_ascii=False)
         stream.write("\n")
+
+
+def yaml_module():
+    try:
+        import yaml
+        return yaml
+    except ImportError as exc:
+        raise ConfigError("YAML 설정에는 PyYAML 6.0.3이 필요합니다. 로컬/제작 환경에서 gcp/requirements.txt로 준비하고 Bastion 이미지에 포함하세요.") from exc
+
+
+def read_config(path):
+    if Path(path).suffix.lower() == '.json':
+        return read_json(path)
+    yaml = yaml_module()
+
+    class UniqueLoader(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node, deep=False):
+        result = {}
+        for key_node, value_node in node.value:
+            key = loader.construct_object(key_node, deep=deep)
+            require(isinstance(key, str), "YAML 키는 문자열이어야 합니다")
+            require(key not in result, f"중복 YAML 키: {key}")
+            result[key] = loader.construct_object(value_node, deep=deep)
+        return result
+
+    UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+    try:
+        value = yaml.load(Path(path).read_text(encoding='utf-8-sig'), Loader=UniqueLoader)
+    except (OSError, yaml.YAMLError) as exc:
+        raise ConfigError(f"YAML 파일을 읽을 수 없습니다: {path}") from exc
+    require(isinstance(value, dict), "YAML 설정은 객체여야 합니다")
+    return value
+
+
+def write_config(path, value):
+    if Path(path).suffix.lower() == '.json':
+        return write_json(path, value)
+    rendered = yaml_module().safe_dump(value, allow_unicode=True, sort_keys=False)
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, 'w', encoding='utf-8', newline='\n') as stream:
+        stream.write(rendered)
 
 
 def name(value, field):
@@ -134,6 +180,8 @@ def sanitize_handoff(raw):
 
 
 def sanitize_settings(cluster, kubernetes, infra):
+    require(isinstance(cluster, dict), "cluster: 객체가 필요합니다")
+    provisioning = validate_policy(cluster.get('provisioning'), require)
     cluster = select(cluster, ("name", "node_pool", "node_locations", "release_channel", "machine_type", "disk_size_gb", "max_pods_per_node", "initial_nodes_per_zone", "active_nodes_per_zone", "autoscaling"), "cluster")
     require(cluster["name"] == infra["cluster_name"], "cluster name 불일치")
     require(cluster["node_pool"] == "default-pool", "관리 대상 node_pool은 default-pool입니다")
@@ -152,6 +200,7 @@ def sanitize_settings(cluster, kubernetes, infra):
     high = integer(scaling["max_nodes_per_zone"], "max_nodes_per_zone", 1, 100)
     require(low <= cluster["active_nodes_per_zone"] <= high, "활성 노드 수는 autoscaling 최소·최대 범위 안이어야 합니다")
     cluster["autoscaling"] = scaling
+    cluster['provisioning'] = provisioning
     kube = select(kubernetes, ("namespace", "required_deployments", "required_claims"), "kubernetes")
     name(kube["namespace"], "namespace")
     for field in ("required_deployments", "required_claims"):

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sys
 
-from common import ConfigError, CommandError, read_json, require, run_json, sanitize_handoff, service_account, write_json
+from common import ConfigError, CommandError, read_json, require, run_json, sanitize_handoff, service_account, write_config
 from platform_addons import eso_values
 from service import build_values, check_writable_primary
 
@@ -191,8 +191,8 @@ def main():
             values['filestore']['gkeVersion'] = release['gke_version']
             bundle = {'envs/gcp-dr/values.yaml': values}
         for path, value in bundle.items():
-            write_json(destination / path, value)
-        print(f'{len(bundle)}개 비민감 YAML(JSON 형식) 생성. 검토 후 GitOps 브랜치에 반영하세요. push·승격·DNS 변경은 수행하지 않았습니다.')
+            write_config(destination / path, value)
+        print(f'{len(bundle)}개 비민감 YAML 생성. 검토 후 GitOps 브랜치에 반영하세요. push·승격·DNS 변경은 수행하지 않았습니다.')
         return 0
     except (ConfigError, CommandError, KeyError, TypeError, ValueError, OSError) as exc:
         print(f'중단: {exc}', file=sys.stderr)

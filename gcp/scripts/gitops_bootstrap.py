@@ -10,7 +10,7 @@ import tempfile
 import time
 
 from cluster import base_command, validate_live_cluster
-from common import ConfigError, CommandError, kube_context, read_json, require, run_json, validate_config, write_json
+from common import ConfigError, CommandError, kube_context, read_json, read_config, require, run_json, validate_config, write_json
 from gitops import build_bundle, check_fresh_credentials, check_gke_version, git_info
 
 
@@ -85,12 +85,12 @@ def main():
     args = parser.parse_args()
     try:
         outputs, release = read_json(args.terraform_output), read_json(args.release)
-        config = validate_config(read_json(args.config))
+        config = validate_config(read_config(args.config))
         infra, _ = git_info(outputs)
         require(config['infrastructure'] == infra, 'config와 Terraform handoff 불일치')
         expected = build_bundle(outputs, release, args.revision)
         for path, data in expected.items():
-            require(read_json(Path(args.bundle_dir) / path) == data, f'생성한 bundle과 입력값 불일치: {path}')
+            require(read_config(Path(args.bundle_dir) / path) == data, f'생성한 bundle과 입력값 불일치: {path}')
         kubectl = ['kubectl', f'--context={kube_context(config)}', f'--kubeconfig={args.kubeconfig}']
         commands = install_plan(outputs, release, config, args.bundle_dir, args.kubeconfig)
         if not args.execute:

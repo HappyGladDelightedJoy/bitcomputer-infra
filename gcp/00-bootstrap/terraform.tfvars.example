@@ -1,5 +1,10 @@
 project_id = "replace-project-id"
 region = "asia-northeast3"
+project_name = "emr-platform"
+# 실제 빌드 운영자를 넣습니다. 비워 두면 project 관리자 외에는 빌더 SA를 가장할 수 없습니다.
+bastion_image_build_operators = ["user:replace@example.com"]
+# bastion_image_build_subnet_cidr = "10.250.0.0/26"
+# bastion_image_build_zone = "asia-northeast3-a"
 # state_bucket_name = "replace-project-id-terraform-state"
 # tools_bucket_name = "replace-project-id-dr-tools"
 repository_names = {

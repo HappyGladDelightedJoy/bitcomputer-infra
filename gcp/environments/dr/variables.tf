@@ -1,3 +1,19 @@
+variable "project_name" {
+  type    = string
+  default = "emr-platform"
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9_-]{0,62}$", var.project_name))
+    error_message = "project_name은 GCP label 형식이어야 합니다."
+  }
+}
+variable "team" {
+  type    = string
+  default = "aws4"
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9_-]{0,62}$", var.team))
+    error_message = "team은 GCP label 형식이어야 합니다."
+  }
+}
 variable "project_id" {
   type        = string
   description = "bootstrap을 적용한 GCP 프로젝트 ID."
@@ -82,11 +98,6 @@ variable "app_kubernetes_service_account" {
     condition     = can(regex("^[a-z0-9-]+/[a-z0-9-]+$", var.app_kubernetes_service_account))
     error_message = "KSA는 namespace/service-account 형식이어야 합니다."
   }
-}
-variable "notification_channels" {
-  type        = list(string)
-  default     = []
-  description = "이미 검증된 projects/.../notificationChannels/... 리소스 이름."
 }
 variable "vpn_enabled" {
   type    = bool

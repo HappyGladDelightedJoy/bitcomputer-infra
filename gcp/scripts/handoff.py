@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 
-from common import ConfigError, read_json, require, sanitize_handoff, sanitize_settings, write_json
+from common import ConfigError, read_json, read_config, require, sanitize_handoff, sanitize_settings, write_config
 
 
 def build_config(terraform_output, deployment):
@@ -23,8 +23,8 @@ def main(argv=None):
     parser.add_argument("--deployment", required=True)
     parser.add_argument("--output", required=True)
     args = parser.parse_args(argv)
-    value = build_config(read_json(args.terraform_output), read_json(args.deployment))
-    write_json(args.output, value)
+    value = build_config(read_json(args.terraform_output), read_config(args.deployment))
+    write_config(args.output, value)
     print(json.dumps({"result": "written", "path": args.output, "project_id": value["infrastructure"]["project_id"]}, ensure_ascii=False))
 
 

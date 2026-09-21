@@ -1,10 +1,11 @@
 import copy
 import sys
 import unittest
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from common import ConfigError
+from common import ConfigError, read_config, write_config
 from test_service import fixture, release
 from gitops import build_bundle, check_fresh_credentials, check_gke_version
 from git_connection import validate_connection
@@ -36,6 +37,14 @@ def artifacts():
 
 
 class GitOpsTests(unittest.TestCase):
+    def test_yaml_bundle_round_trip_keeps_eso_templates_and_types(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for path, value in build_bundle(inputs(), artifacts()).items():
+                target = Path(directory) / path
+                write_config(target, value)
+                self.assertEqual(read_config(target), value)
+                self.assertFalse(target.read_text(encoding='utf-8').lstrip().startswith('{'))
+
     def test_standby_and_isolated_roots(self):
         bundle = build_bundle(inputs(), artifacts())
         self.assertFalse(bundle['envs/gcp-dr/values.yaml']['appEnabled'])

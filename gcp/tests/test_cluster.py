@@ -88,11 +88,20 @@ class ClusterTests(unittest.TestCase):
         self.assertFalse(any("create" in argv for argv in cloud.calls))
 
     def test_absent_cluster_is_created_and_rechecked(self):
+        from cluster_policy import DEFAULTS
+        value = config()
+        value['cluster']['provisioning'] = dict(DEFAULTS, version='1.34.4-gke.1234567')
         cloud = FakeCloud([[], {}, live_cluster()])
-        result = execute_operation(config(), "create", cloud, confirm_project="emr-dr-example")
+        result = execute_operation(value, "create", cloud, confirm_project="emr-dr-example")
         self.assertEqual(result["result"], "created")
         self.assertIn("create", cloud.calls[1])
         self.assertIn("describe", cloud.calls[2])
+
+    def test_new_cluster_without_reviewed_version_is_not_created(self):
+        cloud = FakeCloud([[]])
+        with self.assertRaisesRegex(ConfigError, 'provisioning.version'):
+            execute_operation(config(), 'create', cloud, confirm_project='emr-dr-example')
+        self.assertEqual(len(cloud.calls), 1)
 
     def test_other_location_same_name_is_not_silently_duplicated(self):
         cloud = FakeCloud([[{"name": "emr-platform-dr", "location": "us-central1"}]])
@@ -154,7 +163,7 @@ class ClusterTests(unittest.TestCase):
         self.assertEqual(len(cloud.calls), 1)
 
     def test_default_cli_only_prints_a_plan(self):
-        with patch("cluster.read_json", return_value=config()), patch("cluster.execute_operation") as execute, patch("sys.stdout", new_callable=io.StringIO) as output:
+        with patch("cluster.read_config", return_value=config()), patch("cluster.execute_operation") as execute, patch("sys.stdout", new_callable=io.StringIO) as output:
             main(["standby", "--config", "not-read.json"])
         execute.assert_not_called()
         self.assertIn("--num-nodes=0", output.getvalue())

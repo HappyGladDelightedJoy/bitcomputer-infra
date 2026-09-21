@@ -17,6 +17,31 @@ class PlanPolicyTests(unittest.TestCase):
             with self.subTest(role=role), self.assertRaisesRegex(ValueError, "project scope"):
                 check_resource(resource("google_project_iam_member", {"role": role}))
 
+    def test_ephemeral_image_builder_machine_access_is_narrowly_allowed(self):
+        oslogin = resource("google_project_iam_member", {
+            "role": "roles/compute.osAdminLogin",
+            "member": "serviceAccount:emr-platform-image-builder@unit-test-project.iam.gserviceaccount.com",
+            "condition": [],
+        })
+        oslogin["address"] = 'google_project_iam_member.bastion_image_builder["roles/compute.osAdminLogin"]'
+        check_resource(oslogin)
+
+        iap = resource("google_project_iam_member", {
+            "role": "roles/iap.tunnelResourceAccessor",
+            "member": "serviceAccount:emr-platform-image-builder@unit-test-project.iam.gserviceaccount.com",
+            "condition": [{"expression": "destination.port == 22"}],
+        })
+        iap["address"] = 'google_project_iam_member.bastion_image_builder["roles/iap.tunnelResourceAccessor"]'
+        check_resource(iap)
+
+        iap["change"]["after"]["condition"] = []
+        with self.assertRaisesRegex(ValueError, "project scope"):
+            check_resource(iap)
+
+        oslogin["change"]["after"]["member"] = "serviceAccount:unrelated@unit-test-project.iam.gserviceaccount.com"
+        with self.assertRaisesRegex(ValueError, "project scope"):
+            check_resource(oslogin)
+
     def test_iap_requires_ssh_condition_at_new_module_address(self):
         grant = resource("google_iap_tunnel_instance_iam_member", {
             "role": "roles/iap.tunnelResourceAccessor",
