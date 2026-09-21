@@ -169,6 +169,41 @@ variable "redis_replicas" {
   default     = 1
 }
 
+variable "redis_parameter_group_family" {
+  description = "ElastiCache Redis 파라미터 그룹 family. 7.x 는 마이너 버전과 무관하게 redis7 하나다."
+  type        = string
+  default     = "redis7"
+  nullable    = false
+
+  validation {
+    condition = try(
+      var.redis_parameter_group_family == "redis${split(".", var.redis_engine_version)[0]}" ||
+      var.redis_parameter_group_family == "redis${split(".", var.redis_engine_version)[0]}.x",
+      false
+    )
+    error_message = "The Redis parameter family must match the engine major version."
+  }
+}
+
+variable "redis_maxmemory_policy" {
+  description = <<-EOT
+    Redis 축출 정책. 기본값 volatile-ttl 은 TTL 이 짧은 키부터 버려서, 120~600초짜리 읽기
+    캐시가 최대 28800초짜리 로그아웃 토큰 블랙리스트보다 먼저 축출되게 한다. 엔진 기본값
+    volatile-lru 로 두면 조회가 뜸한 블랙리스트 키가 먼저 밀려나 로그아웃이 풀릴 수 있다.
+  EOT
+  type        = string
+  default     = "volatile-ttl"
+  nullable    = false
+
+  validation {
+    condition = contains([
+      "volatile-lru", "allkeys-lru", "volatile-lfu", "allkeys-lfu",
+      "volatile-random", "allkeys-random", "volatile-ttl", "noeviction",
+    ], var.redis_maxmemory_policy)
+    error_message = "maxmemory-policy must be one of the values ElastiCache allows for the redis7 family."
+  }
+}
+
 variable "mq_instance_type" {
   description = <<-EOT
     AmazonMQ 브로커 인스턴스 타입. `mq.t3.micro`는 선택지가 아니다 — 신규 생성이

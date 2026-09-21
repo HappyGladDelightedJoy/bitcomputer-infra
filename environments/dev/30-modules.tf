@@ -97,6 +97,8 @@ module "data" {
   redis_node_type                   = var.redis_node_type
   redis_engine_version              = var.redis_engine_version
   redis_replicas                    = var.redis_replicas
+  redis_parameter_group_family      = var.redis_parameter_group_family
+  redis_maxmemory_policy            = var.redis_maxmemory_policy
   mq_instance_type                  = var.mq_instance_type
   mq_engine_version                 = var.mq_engine_version
   mq_deployment_mode                = var.mq_deployment_mode

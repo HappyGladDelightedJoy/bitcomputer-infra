@@ -10,7 +10,7 @@
 | 30-log-s3.tf / 32-log-delivery-policy.tf | versioned SSE-S3 로그 버킷, 수명주기, ALB/CloudFront v2 쓰기 정책, CloudTrail 쓰기 정책(조건부) |
 | 33-cloudtrail.tf | 조건부 다중 리전 관리 이벤트 trail, S3 cloudtrail/ 접두사 + CloudWatch Logs, 전달 역할 |
 | 35-xray-s3.tf | versioned X-ray S3, IA/이전 버전/미완료 업로드 정리 |
-| 40-redis.tf | Redis 7.1, replica/장애 조치, snapshot·정비 창, 조건부 slow-log 전달 |
+| 40-redis.tf | Redis 7.1, 전용 파라미터 그룹(maxmemory-policy), replica/장애 조치, snapshot·정비 창, 조건부 slow-log 전달 |
 | 50-amazon-mq.tf | RabbitMQ 엔진을 사용하는 private Amazon MQ, TLS 5671, Secrets Manager |
 | 60-aws-backup.tf | RDS/EFS 명시 대상과 태그 EBS 선택, 일정, 별도 복원 역할 |
 | 70-data-alarms.tf | 선택 RDS CPU/여유 용량 경보, SNS action 입력. 루트가 enable_observability_pipeline일 때 60-observability 경보 토픽을 action에 더한다 |
