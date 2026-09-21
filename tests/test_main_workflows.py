@@ -81,8 +81,11 @@ class MainWorkflowTests(unittest.TestCase):
         code, _, log = run_gate(script, OPERATION='apply', CONFIRM_COMMIT='a'*40, DEPLOY_ENVIRONMENT='prod')
         self.assertEqual(code, 0, log)
 
-    def test_consolidated_saved_plan_and_human_handoff(self):
-        self.assertEqual({p.name for p in (ROOT / '.github/workflows').glob('*.yml')}, {'infra.yml'})
+    def test_aws_mutation_stays_consolidated_with_separate_gcp_validation(self):
+        self.assertEqual(
+            {p.name for p in (ROOT / '.github/workflows').glob('*.yml')},
+            {'infra.yml', 'gcp-validate.yml'},
+        )
         from scripts.deploy import WORKFLOW
         self.assertEqual(WORKFLOW, '.github/workflows/infra.yml')
         deploy = workflow('infra.yml')['jobs']['deploy']
