@@ -1,0 +1,8 @@
+/deployment/dr.json
+/deployment/*.local.*
+**/backend.hcl
+**/secrets.tfvars
+**/secrets.tfvars.json
+**/*.tfplan
+**/*.kubeconfig
+/build/

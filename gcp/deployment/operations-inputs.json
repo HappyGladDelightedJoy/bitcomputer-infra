@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "project_id": "kdt4-4",
+  "region": "asia-northeast3",
+  "zone": "asia-northeast3-a",
+  "project_name": "emr-platform",
+  "name": "emr-platform-dr",
+  "cluster_name": "emr-platform-dr",
+  "state_bucket_name": "kdt4-4-terraform-state",
+  "tools_bucket_name": "kdt4-4-dr-tools",
+  "app_bucket_name": "kdt4-4-emr-platform-dr-files",
+  "service_domain": "www.bespin-global.cloud",
+  "operator_members": ["user:ba019@bespin.email"],
+  "bastion_image_build_operators": ["user:ba019@bespin.email"],
+  "repository_names": {
+    "images": "emr-images",
+    "mirror": "emr-mirror",
+    "charts": "emr-charts"
+  },
+  "github": {
+    "owner_id": "322084619",
+    "repositories": {
+      "emr": {"name": "HappyGladDelightedJoy/bitcomputer-emr", "id": "1353378773"},
+      "gitops": {"name": "HappyGladDelightedJoy/bitcomputer-gitops", "id": "1353378926"}
+    }
+  },
+  "network": {
+    "app_cidr": "10.80.0.0/20",
+    "pod_cidr": "10.84.0.0/14",
+    "service_cidr": "10.88.0.0/20",
+    "psa_cidr": "10.90.0.0/16",
+    "master_cidr": "172.20.0.0/28",
+    "image_build_cidr": "10.250.0.0/26"
+  },
+  "aws_source": {
+    "account_id": "987622176301",
+    "region": "ap-northeast-2",
+    "vpc_cidr": "10.0.0.0/16",
+    "data_cidrs": ["10.0.20.0/24", "10.0.21.0/24", "10.0.22.0/24"],
+    "database_name": "bitcomputer",
+    "database_version": "MYSQL_8_4"
+  },
+  "dynamic": {
+    "bastion_image": "projects/kdt4-4/global/images/emr-platform-bastion-20260921-v1",
+    "gke_version": "1.35.8-gke.1036000",
+    "gke_version_verified_at": "2026-09-21",
+    "vpn_peer_interfaces": {},
+    "vpn_tunnels": {},
+    "rds_private_source_ip": null,
+    "replication_username": null,
+    "image_digests": {
+      "frontend": null,
+      "springBoot": null,
+      "sqlProxy": null,
+      "externalSecrets": null,
+      "argocd": null,
+      "argocdRedis": null
+    }
+  }
+}

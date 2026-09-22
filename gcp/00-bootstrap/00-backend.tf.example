@@ -1,0 +1,4 @@
+# 최초 apply는 local state. state 버킷 생성 후 backend.tf로 복사합니다.
+terraform {
+  backend "gcs" {}
+}

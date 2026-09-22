@@ -120,3 +120,22 @@ variable "waf_log_retention_days" {
   default     = 30
   nullable    = false
 }
+variable "rds_replication_cidrs" {
+  type        = set(string)
+  default     = []
+  description = "VPN 복제 전용 source CIDR. RDS 이외의 서비스에는 적용하지 않습니다."
+  validation {
+    condition     = alltrue([for c in var.rds_replication_cidrs : can(cidrnetmask(c)) && !endswith(c, "/0")])
+    error_message = "복제 source에는 기본 경로를 사용할 수 없습니다."
+  }
+}
+
+variable "efs_failback_cidrs" {
+  type        = set(string)
+  default     = []
+  description = "VPN을 통해 EFS 2049에 접근할 GCP 파일 복사 호스트 CIDR."
+  validation {
+    condition     = alltrue([for c in var.efs_failback_cidrs : can(cidrnetmask(c)) && !endswith(c, "/0")])
+    error_message = "파일 반환 source에는 기본 경로를 사용할 수 없습니다."
+  }
+}

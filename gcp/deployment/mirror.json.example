@@ -1,0 +1,8 @@
+{
+  "images": [
+    {"source": "AWS_ACCOUNT.dkr.ecr.ap-northeast-2.amazonaws.com/emr/frontend@sha256:REPLACE", "repository": "images", "name": "frontend", "tag": "REPLACE_TESTED_SHA_TAG"},
+    {"source": "AWS_ACCOUNT.dkr.ecr.ap-northeast-2.amazonaws.com/emr/spring-boot@sha256:REPLACE", "repository": "images", "name": "spring-boot", "tag": "REPLACE_TESTED_SHA_TAG"},
+    {"source": "gcr.io/cloud-sql-connectors/cloud-sql-proxy@sha256:REPLACE", "repository": "mirror", "name": "cloud-sql-proxy", "tag": "REPLACE_TESTED_VERSION"},
+    {"source": "ghcr.io/external-secrets/external-secrets@sha256:REPLACE", "repository": "mirror", "name": "external-secrets", "tag": "v2.10.0"}
+  ]
+}

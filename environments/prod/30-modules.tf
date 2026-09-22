@@ -60,6 +60,8 @@ module "security" {
   eks_cluster_name               = var.eks_cluster_name
 
   enable_bastion_cluster_access = var.enable_bastion_cluster_access
+  rds_replication_cidrs         = var.enable_gcp_vpn ? var.gcp_replication_cidrs : []
+  efs_failback_cidrs            = var.enable_gcp_vpn ? var.gcp_file_failback_cidrs : []
 
   enable_cloudfront_waf  = var.enable_cloudfront
   enable_waf_logging     = var.enable_waf_logging
@@ -92,6 +94,8 @@ module "data" {
   rds_kms_key_arn               = module.security.rds_kms_key_arn
 
   rds_instance_class                = var.rds_instance_class
+  enable_external_replication       = var.enable_gcp_vpn
+  enable_failback_target            = var.prepare_gcp_failback
   rds_engine_version                = var.rds_engine_version
   rds_parameter_group_family        = var.rds_parameter_group_family
   rds_db_name                       = var.rds_db_name
@@ -146,6 +150,31 @@ module "data" {
   enable_cloudtrail       = var.enable_observability_pipeline
   enable_redis_slow_log   = var.enable_observability_pipeline
   redis_apply_immediately = var.redis_apply_immediately
+}
+
+# Failback 역복제는 RDS가 준비된 뒤 별도 스위치로 만든다. Terraform apply는
+# task를 시작하지 않으며, 쓰기 중지와 endpoint 검증 뒤 운영자가 시작한다.
+module "gcp_failback_dms" {
+  source = "../../modules/35-dms"
+
+  enabled     = var.enable_gcp_failback_dms
+  name_prefix = local.name_prefix
+  common_tags = local.common_tags
+
+  vpc_id                       = module.network.vpc_id
+  subnet_ids                   = module.network.private_data_subnet_ids
+  source_cidrs                 = var.gcp_replication_cidrs
+  target_rds_security_group_id = module.security.rds_security_group_id
+  source_secret_arn            = var.gcp_failback_source_secret_arn
+  source_certificate_arn       = var.gcp_failback_source_certificate_arn
+  target_secret_arn            = module.data.dms_failback_target_secret_arn
+  source_database_name         = var.rds_db_name
+  target_database_name         = var.rds_db_name
+  replication_instance_class   = var.gcp_failback_dms_instance_class
+  allocated_storage            = var.gcp_failback_dms_allocated_storage
+  alarm_actions                = var.data_alarm_actions
+
+  depends_on = [module.gcp_vpn]
 }
 
 # Bastion과 CloudFront.

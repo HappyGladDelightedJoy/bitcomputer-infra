@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "direction": "failback",
+  "project_id": "REPLACE_PROJECT_ID",
+  "aws_available": true,
+  "decision": {
+    "approved_by": "",
+    "approved_at": "",
+    "rpo_accepted": false,
+    "rpo_statement": ""
+  },
+  "checks": {
+    "artifacts_available_without_aws": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "aws_core_workflow_passed": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "core_workflow_passed": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "credentials_refreshed": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "dns_change_approved": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "files_consistent": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "final_delta_applied": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "gcp_writes_reconciled": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "gitops_synced": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "https_entry_ready": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "replication_position_reviewed": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "secrets_ready": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "source_write_fenced": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    },
+    "target_db_writable": {
+      "passed": false,
+      "observed_at": "",
+      "evidence": ""
+    }
+  }
+}

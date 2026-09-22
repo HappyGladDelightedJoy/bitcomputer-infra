@@ -8,6 +8,39 @@ mock_provider "aws" {
 }
 mock_provider "random" {}
 
+run "external_replication_enables_row_binlogs_without_replacing_database" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables { enable_external_replication = true }
+  assert {
+    condition     = anytrue([for p in aws_db_parameter_group.main.parameter : p.name == "binlog_format" && p.value == "ROW" && p.apply_method == "immediate"]) && aws_db_instance.main.backup_retention_period > 0 && !aws_db_instance.main.publicly_accessible
+    error_message = "Private external replication requires ROW binlogs and retained backups."
+  }
+}
+
+run "external_replication_rejects_disabled_binlogs" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables {
+    enable_external_replication = true
+    rds_backup_retention_days   = 0
+  }
+  expect_failures = [var.enable_external_replication]
+}
+
+run "failback_target_prepares_dms_secret_without_secret_value" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables { enable_failback_target = true }
+  assert {
+    condition = (
+      one(aws_secretsmanager_secret.dms_failback_target).name == "emr-test/failback/dms-target" &&
+      anytrue([for p in aws_db_parameter_group.main.parameter : p.name == "local_infile" && p.value == "1"])
+    )
+    error_message = "Failback preparation must create only secret metadata and enable the RDS target parameter."
+  }
+}
+
 variables {
   name_prefix                   = "emr-test"
   common_tags                   = { Environment = "test" }

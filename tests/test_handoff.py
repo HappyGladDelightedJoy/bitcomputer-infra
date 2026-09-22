@@ -38,6 +38,7 @@ def valid_outputs(environment='prod', stage='cluster'):
                 private_app_subnet_ids=['subnet-a123', 'subnet-b123', 'subnet-c123'],
                 rds_address='database.example.amazonaws.com', redis_primary_endpoint='redis.example.amazonaws.com',
                 mq_amqps_endpoint='broker.mq.ap-northeast-2.amazonaws.com', efs_id='fs-123abc',
+                efs_failback_access_points={'images': 'fsap-123abc', 'certificates': 'fsap-456def'},
                 rds_master_user_secret_arn=f'arn:aws:secretsmanager:{REGION}:{ACCOUNT}:secret:rds!db-123',
                 mq_secret_arn=f'arn:aws:secretsmanager:{REGION}:{ACCOUNT}:secret:{cluster}/amazonmq-123',
                 argocd_capability_role_arn=f'arn:aws:iam::{ACCOUNT}:role/{cluster}-argocd-capability',
@@ -128,6 +129,8 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(after['seed'], before['seed'])
         self.assertEqual(after['config']['RABBITMQ_HOST'], 'broker.mq.ap-northeast-2.amazonaws.com')
         self.assertEqual(after['externalSecrets']['mq']['secretArn'], valid_outputs()['mq_secret_arn']['value'])
+        self.assertEqual(after['storage']['efs']['accessPoints'],
+                         {'images': 'fsap-123abc', 'certificates': 'fsap-456def'})
         self.assertEqual(before, {'apps': {'frontend': {'image': {'tag': 'sha-abcdef0'}}}, 'seed': {'data': {'image': {'tag': 'sha-1234567'}}}})
 
     def test_cluster_eksctl_subnets_identity_and_observability(self):

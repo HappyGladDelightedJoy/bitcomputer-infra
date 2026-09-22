@@ -1,0 +1,2 @@
+bucket = "REPLACE_PROJECT_ID-terraform-state"
+prefix = "gcp/dr"

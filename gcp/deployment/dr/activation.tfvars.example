@@ -1,0 +1,8 @@
+# DR 승인 후 1차 activation apply에 사용합니다. service_domain은 기본 tfvars에 둡니다.
+bastion_enabled  = true
+edge_enabled     = true
+redis_enabled    = true
+filestore_enabled = true
+gitops_enabled   = true
+# GKE 생성 뒤 두 번째 apply에서 true로 바꿉니다.
+enable_workload_identity_bindings = false
