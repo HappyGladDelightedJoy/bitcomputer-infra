@@ -10,7 +10,7 @@
 | NAT·일반 인터넷 egress 없음 | Private Google Access 전용 DNS/route, PSA, private GKE, 사설 Node/Bastion | VPN과 공개 HTTPS LB는 허용한 별도 목적의 경로 |
 | AWS 상실 뒤 독립 운영 | GCS state, GCP IAM/Secret Manager, Artifact Registry 이미지·차트 사전 준비 | AWS ECR·Secrets Manager·관리형 Argo CD에 의존하지 않음 |
 | 수동 DR | 담당자 결정 → writer 차단 → 데이터 판단/승격 → 앱 검증 → Route 53 수동 변경 | HPA/노드 확장이나 GCP 내 HA failover가 CSP 간 DR 결정을 대신하지 않음 |
-| Pilot light | GKE 제어 영역·DB 복제·Redis·공유 파일·네트워크 유지, 노드 0 | REGIONAL 저장소와 HA 캐시는 대기 중에도 과금됨 |
+| Pilot light | VPC·VPN·Cloud SQL·DMS 연속 복제와 복구 산출물 유지, GKE·Bastion·Redis·Filestore·edge 없음 | DB·VPN·저장소는 대기 중에도 과금되며 GKE와 런타임은 DR 선언 후 생성 |
 
 AWS subnet은 AZ에 속하고 GCP subnet은 리전에 속한다. GCP 앱 subnet 하나를 여러 존의 GKE 노드가 공유할 수 있다. 따라서 subnet 개수를 AWS와 똑같이 늘리는 대신, 노드·Pod·데이터 서비스의 실제 장애 영역을 분리한다. 새 `gke/cluster-dr.yaml`의 존 목록을 기존 클러스터 설정에 덮어쓰면 일치 검사가 거절할 수 있다. 기존 노드 풀 변경은 별도 plan과 용량 검토 후 진행한다. [GCP VPC와 subnet](https://docs.cloud.google.com/vpc/docs/vpc), [regional GKE](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/regional-clusters)
 
@@ -45,7 +45,7 @@ RDS의 초기 데이터·ROW binlog → DMS continuous job → 기존의 빈 Clo
 - GCP는 AWS 사설 CIDR만 수신하고 default route는 받지 않는다. Service Networking peering의 custom route 교환과 Cloud Router의 PSA 광고가 필요하다. VPN이 인터넷 egress 경로가 되지 않도록 AWS 쪽도 목적지·반환 경로를 제한한다.
 - RDS의 ROW binlog, 보존 시간, 초기 적재 방법, 사용자 권한, TLS CA 및 현재 endpoint IP를 확인한다. RDS failover로 IP가 바뀌면 source 설정 재검증이 필요하다. [Cloud SQL 외부 복제](https://docs.cloud.google.com/sql/docs/mysql/replication/configure-replication-from-external)
 
-`binlog`는 MySQL 변경 기록이고 `CDC`는 그 변경을 지속해서 전달·적용하는 처리 방식이다. `DMS`는 초기 적재와 CDC를 운영한다. Terraform은 job을 먼저 `NOT_STARTED`로 만들고, VPN/BGP·RDS SG·ROW binlog·계정·TLS 검증 뒤 `dms_connectivity_verified=true`, `dms_desired_state="RUNNING"`을 함께 적용할 때만 시작한다. destination에는 사용자 DB가 없어야 한다. source 비밀번호와 선택적 client key는 sensitive지만 암호화된 GCS state에는 저장되므로 state IAM을 제한한다.
+`binlog`는 MySQL 변경 기록이고 `CDC`는 그 변경을 지속해서 전달·적용하는 처리 방식이다. `DMS`는 초기 적재와 CDC를 운영한다. Terraform의 `dms_lifecycle_phase`는 `PREPARED → REPLICATING → PROMOTED` 순서로 전환한다. `PREPARED`는 빈 destination과 `NOT_STARTED` job, `REPLICATING`은 DMS가 demote한 read replica와 실행 중 job, `PROMOTED`는 독립 primary와 완료된 job을 뜻한다. DMS가 destination을 demote하면 Cloud SQL 자동 백업이 꺼지는 것은 정상이며 복제 중 Terraform도 같은 상태를 선언한다. 자동 백업은 DMS 승격으로 primary가 된 뒤 전용 조정 plan으로 복원한다. 시작 plan은 DMS job 한 건 외의 변경을 거부한다. source 비밀번호와 선택적 client key는 sensitive지만 암호화된 GCS state에는 저장되므로 state IAM을 제한한다.
 
 ## DB 밖의 데이터와 산출물
 

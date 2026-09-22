@@ -5,7 +5,7 @@ module "dms" {
   region                    = var.region
   network                   = module.network.network
   enabled                   = var.dms_enabled
-  desired_state             = var.dms_desired_state
+  desired_state             = var.dms_lifecycle_phase == "PREPARED" ? "NOT_STARTED" : "RUNNING"
   source_database           = var.external_source
   source_password           = var.replication_password
   source_client_certificate = var.replication_client_certificate

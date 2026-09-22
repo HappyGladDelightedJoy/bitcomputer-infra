@@ -87,10 +87,10 @@ VPC에는 기본 인터넷 경로·NAT·VM 공인 IP가 없습니다. `199.36.15
 
 | 입력 | 실제 DR 준비 시 결정 |
 | --- | --- |
-| `sql_enabled`, `sql_create_database=false` | 빈 Cloud SQL DMS destination. Private IP·삭제 보호·백업/binlog |
+| `sql_enabled`, `sql_create_database=false` | 빈 Cloud SQL DMS destination. Private IP·삭제 보호. PREPARED/PROMOTED에서는 자동 백업, 모든 단계에서 binlog 유지 |
 | `dms_enabled`, `external_source` | VPN으로 도달하는 RDS private IPv4·계정·CA와 DMS profile/job |
 | `replication_password` | 민감 환경 변수. Git에 저장하지 않으며 암호화된 GCS state 접근도 제한 |
-| `dms_connectivity_verified`, `dms_desired_state` | 연결 사전 검증 전 false/NOT_STARTED, 완료 후 true/RUNNING |
+| `dms_connectivity_verified`, `dms_lifecycle_phase` | 준비 전 false/PREPARED, 복제 중 true/REPLICATING, 승격 뒤 true/PROMOTED |
 | `sql_availability_type`, `secondary_zone` | REGIONAL HA 및 별도 보조 존. 기존 PoC를 유지하면 ZONAL을 명시 |
 | `redis_enabled`, `redis_tier`, `redis_tls_enabled` | STANDARD_HA와 TLS+AUTH. 앱 연결 설정과 CA 준비 |
 | `filestore_enabled`, `filestore_tier` | REGIONAL 공유 파일. 서울 기본 용량 1TiB와 상시 비용 고려 |
@@ -108,8 +108,50 @@ GCP HA VPN을 먼저 만들고 출력된 2개 인터페이스 IP를 AWS 측 VPN 
 3. AWS에서 받은 외부 터널 IP·BGP IP/ASN·PSK를 DR 예제의 `peer_interfaces`, `tunnels`, `shared_secrets`에 넣습니다. 2개 또는 4개 터널을 지원하며 GCP의 두 gateway interface를 사용해야 합니다. PSK 파일은 Git에서 제외합니다.
 4. 두 방향 BGP 경로와 방화벽을 확인합니다. GCP는 명시한 AWS 대역만 가져오며 기본 경로를 가져오지 않습니다. Cloud SQL의 PSA 대역도 AWS에 광고하고 Service Networking peering의 custom route 교환을 사용합니다. AWS RDS SG/라우팅도 이 연결을 허용해야 합니다.
 5. RDS MySQL 8.4, ROW binlog·보존 시간, DMS 전용 계정 권한, TLS CA를 확인합니다. RDS endpoint의 private IP가 바뀌면 DMS source profile과 경로 증거를 다시 검토합니다.
-6. `dms_enabled=true`, `dms_desired_state="NOT_STARTED"`로 profile/job만 만듭니다. DMS connectivity test, BGP route, RDS SG, destination empty 여부를 확인합니다.
-7. 증거를 남긴 뒤 `dms_connectivity_verified=true`, `dms_desired_state="RUNNING"`을 함께 apply하여 초기 적재·CDC를 시작합니다. 상태·지연·최근 적용 시각과 합성 행 일치를 확인합니다.
+6. `dms_enabled=true`, `dms_lifecycle_phase="PREPARED"`로 빈 destination과 `NOT_STARTED` profile/job을 만듭니다. BGP route, RDS SG, destination empty 여부를 확인합니다.
+7. `gcloud database-migration migration-jobs demote-destination`을 실행하고 비동기 작업이 완료될 때까지 기다립니다. Cloud SQL이 `READ_REPLICA_INSTANCE`이고 자동 백업이 꺼졌는지 확인한 뒤 DMS `verify`를 실행합니다. 이 전환은 DMS가 수행하는 정상 변경이며, 복제본에는 자동 백업을 켤 수 없습니다.
+8. `gcp/deployment/dr/dms-replicating.tfvars.example`을 겹쳐 새 plan을 만듭니다. 이 overlay는 `dms_lifecycle_phase="REPLICATING"`을 선언해 Terraform도 복제본의 백업 상태를 동일하게 인식하고, DMS job만 `NOT_STARTED`에서 `RUNNING`으로 바꿉니다.
+
+```powershell
+gcloud database-migration migration-jobs demote-destination `
+  emr-platform-dr-continuous `
+  --project=PROJECT_ID `
+  --region=asia-northeast3
+
+gcloud database-migration operations describe OPERATION_ID `
+  --project=PROJECT_ID `
+  --region=asia-northeast3
+
+gcloud sql instances describe emr-platform-dr-mysql `
+  --project=PROJECT_ID `
+  --format="yaml(instanceType,masterInstanceName,state,settings.backupConfiguration)"
+
+gcloud database-migration migration-jobs verify `
+  emr-platform-dr-continuous `
+  --project=PROJECT_ID `
+  --region=asia-northeast3
+```
+
+`demoteDestination` operation의 `done: true`를 확인하기 전에는 verify와 plan으로 넘어가지 않습니다. SQL 출력은 `READ_REPLICA_INSTANCE`, `RUNNABLE`, 자동 백업 false여야 합니다.
+
+```powershell
+terraform -chdir=gcp/environments/dr plan `
+  -var-file=terraform.tfvars `
+  -var-file=../../deployment/dr/dms-replicating.tfvars.example `
+  -out=pilot-dms-running.tfplan
+
+$planJson = terraform -chdir=gcp/environments/dr show -json pilot-dms-running.tfplan
+$planJson | python -X utf8 gcp/environments/dr/tests/check_plan_policy.py --dms-start-plan -
+$planJson = $null
+```
+
+검사는 `PASS: DMS start plan changes only ... from NOT_STARTED to RUNNING.`이어야 합니다. Cloud SQL·VPN을 포함한 다른 변경, replace 또는 destroy가 하나라도 있으면 apply하지 않습니다. plan 파일은 비밀번호를 포함할 수 있으므로 저장소 밖에서 보호하고 Git에 추가하지 않습니다.
+
+```powershell
+terraform -chdir=gcp/environments/dr apply pilot-dms-running.tfplan
+```
+
+9. 초기 적재·CDC 상태, 지연, 최근 적용 시각과 합성 행 일치를 확인합니다. `REPLICATING` 중에는 이 overlay를 빠뜨린 일반 plan/apply를 실행하지 않습니다. `ignore_changes`, `-target`, `-refresh=false`, state 수동 수정으로 차이를 숨기지 않습니다.
 
 DB 트래픽은 **VPN + PSA**로 연결합니다. 이 구현에서 Cloud SQL용 PSC endpoint를 중복 생성하지 않습니다. DB 복제에는 Redis 세션, EFS/PDF 파일, S3 객체가 포함되지 않습니다. 파일은 별도 GCS/Filestore 복사·검증 및 RPO를 정해야 합니다.
 
@@ -119,12 +161,13 @@ DB 트래픽은 **VPN + PSA**로 연결합니다. 이 구현에서 Cloud SQL용 
 
 ## 5. Pilot Light 완료 기준
 
-평상시에는 `gcp/deployment/dr/pilot-light.tfvars.example`과 같은 스위치를 사용합니다. 실제 프로젝트 값은 기존 `terraform.tfvars`에 두고, 스위치 파일은 같은 `gcp/dr` state에 겹쳐 적용합니다.
+평상시에는 실제 프로젝트 값과 `pilot-light.tfvars.example`, `dms-replicating.tfvars.example`을 같은 `gcp/dr` state에 겹쳐 적용합니다. 복제 중인 환경에서 `dms-replicating` overlay를 빼면 Terraform이 primary 백업 설정을 복원하려 하므로 반드시 함께 사용합니다.
 
 ```powershell
 terraform -chdir=gcp/environments/dr plan `
   -var-file=terraform.tfvars `
   -var-file=../../deployment/dr/pilot-light.tfvars.example `
+  -var-file=../../deployment/dr/dms-replicating.tfvars.example `
   -out=pilot-light.tfplan
 terraform -chdir=gcp/environments/dr apply pilot-light.tfplan
 ```
@@ -141,8 +184,40 @@ terraform -chdir=gcp/environments/dr apply pilot-light.tfplan
 
 1. 외부 장애 증거·영향·복제 마지막 성공 시각·미복제 범위를 기록하고 담당자가 DR을 선언합니다.
 2. AWS writer가 다시 살아날 가능성까지 고려해 쓰기를 차단합니다. Route 53이 살아 있다는 사실은 writer 차단 증거가 아닙니다.
-3. 최신 DMS 위치와 RPO를 확인한 뒤 운영자가 migration job을 승격합니다. 승격은 단방향이며 Terraform이나 `cluster.py`가 대신하지 않습니다.
-4. activation overlay를 검토하고 1차 apply 합니다. 이 단계는 Bastion, Redis/Filestore, Git 연결 기반, 글로벌 edge 준비를 만들지만 아직 Workload Identity 바인딩은 만들지 않습니다.
+3. 최신 DMS 위치와 RPO를 확인한 뒤 운영자가 migration job을 승격합니다. 승격은 단방향이며 Terraform이나 `cluster.py`가 대신하지 않습니다. Cloud SQL의 `instanceType`이 primary이고 `masterInstanceName`이 비어 있으며 쓰기가 가능한지 확인합니다.
+4. `dms-promoted.tfvars.example`로 별도 조정 plan을 만들고 정책 검사를 통과시킵니다. DMS 승격이 PITR를 이미 활성화했다면 no-op이고, 그렇지 않으면 Cloud SQL 자동 백업 `false → true` 한 건만 허용합니다. DMS job을 `NOT_STARTED`로 되돌리지 않습니다.
+
+```powershell
+gcloud database-migration migration-jobs promote `
+  emr-platform-dr-continuous `
+  --project=PROJECT_ID `
+  --region=asia-northeast3
+
+gcloud database-migration migration-jobs describe `
+  emr-platform-dr-continuous `
+  --project=PROJECT_ID `
+  --region=asia-northeast3 `
+  --format="yaml(state,phase,error)"
+
+gcloud sql instances describe emr-platform-dr-mysql `
+  --project=PROJECT_ID `
+  --format="yaml(instanceType,masterInstanceName,state,settings.backupConfiguration)"
+
+terraform -chdir=gcp/environments/dr plan `
+  -var-file=terraform.tfvars `
+  -var-file=../../deployment/dr/pilot-light.tfvars.example `
+  -var-file=../../deployment/dr/dms-promoted.tfvars.example `
+  -out=promotion-reconcile.tfplan
+
+$planJson = terraform -chdir=gcp/environments/dr show -json promotion-reconcile.tfplan
+$planJson | python -X utf8 gcp/environments/dr/tests/check_plan_policy.py --dms-promotion-plan -
+$planJson = $null
+terraform -chdir=gcp/environments/dr apply promotion-reconcile.tfplan
+```
+
+검사는 `PASS: promotion plan declares primary/RUNNING and changes no resources.` 또는 `PASS: promotion plan restores backups only on ...`이어야 합니다. 다른 변경이 있으면 적용하지 않습니다. [DMS 승격 동작](https://docs.cloud.google.com/database-migration/docs/mysql/promote-migration)
+
+5. activation overlay를 검토하고 1차 apply 합니다. activation은 `dms_lifecycle_phase="PROMOTED"`를 유지하면서 Bastion, Redis/Filestore, Git 연결 기반, 글로벌 edge 준비를 만들지만 아직 Workload Identity 바인딩은 만들지 않습니다.
 
 ```powershell
 terraform -chdir=gcp/environments/dr plan `
@@ -152,7 +227,7 @@ terraform -chdir=gcp/environments/dr plan `
 terraform -chdir=gcp/environments/dr apply activation-1.tfplan
 ```
 
-Cloud SQL·VPN·DMS에 replace/destroy가 있으면 apply하지 않습니다. `activation.tfvars.example`의 `service_domain`, Redis/Filestore 선택, 운영 값은 실제 입력으로 검토합니다.
+Cloud SQL·VPN·DMS에 replace/destroy가 있거나 Cloud SQL 백업 복원 외의 수정이 다시 나타나면 apply하지 않습니다. `activation.tfvars.example`의 `service_domain`, Redis/Filestore 선택, 운영 값은 실제 입력으로 검토합니다.
 
 ## 7. Terraform 출력 전달과 Bastion에서 GKE 생성
 
@@ -217,8 +292,8 @@ python3 scripts/cluster.py delete --config cluster-dr.yaml --execute \
   --confirm-failback-complete
 ```
 
-7. 로컬에서 Pilot Light overlay로 plan/apply하여 Bastion·Redis·Filestore·GitOps 기반·edge 리소스를 제거합니다. Cloud SQL·VPN·DMS·복구 자산의 삭제나 교체가 보이면 적용하지 않습니다.
-8. 승격했던 Cloud SQL은 자동으로 replica가 되지 않습니다. 다음 DR을 위해 보존·재시드·DMS 재구성 계획을 별도로 수행합니다.
+7. 로컬에서 Pilot Light overlay로 plan/apply하여 Bastion·Redis·Filestore·GitOps 기반·edge 리소스를 제거합니다. 이때 기존 승격 DB를 보존하는 동안에는 `dms_lifecycle_phase="PROMOTED"`를 유지합니다. Cloud SQL·VPN·DMS·복구 자산의 삭제나 교체가 보이면 적용하지 않습니다.
+8. 승격했던 Cloud SQL과 완료된 DMS job은 입력을 `PREPARED`로 바꾼다고 자동으로 새 replica/job이 되지 않습니다. 다음 DR은 새 destination과 migration job을 재시드한 뒤에만 `PREPARED → REPLICATING` 수명주기를 다시 시작합니다.
 
 `standby` 명령은 리허설 중 일시적으로 노드를 0으로 낮추는 보조 기능으로만 남깁니다. 정상 failback의 최종 상태는 GKE control plane까지 없는 strict Pilot Light입니다.
 

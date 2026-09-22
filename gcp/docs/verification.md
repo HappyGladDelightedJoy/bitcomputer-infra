@@ -116,3 +116,18 @@ python gcp/scripts/validate.py --helm helm --eso-chart PATH_TO_UNPACKED_ESO_CHAR
 - 별도 리뷰: GitOps YAML 8개 의미 동일, Terraform 파일 이동의 기존 주소 보존, 중대/중요 차단 이슈 없음.
 - AWS 경로와 기존 AWS CI의 diff 없음. 신규 GCP Observability 리소스 없음.
 - 실제 IAM/WAF/Git proxy·OCI 접근, 게시/PR 생성, 이미지 부팅, 백업 복원은 미검증.
+## 2026-09-22 — DMS·Cloud SQL 생명주기 정합성
+
+DMS `demote-destination`이 기존 Cloud SQL destination을 read replica로 전환하면서 자동 백업을 끄는 실제 동작을 Terraform 선언에 반영했다. `ignore_changes`, `-target`, `-refresh=false`, state 수동 편집은 사용하지 않았다. 하나의 `dms_lifecycle_phase`가 `PREPARED`, `REPLICATING`, `PROMOTED`를 구분하며 SQL 백업 정책과 DMS desired state를 함께 결정한다.
+
+| 검사 | 결과 |
+|---|---|
+| GCP Python 전체 | 151개 통과 |
+| DMS 시작·승격 plan 정책 | 18개 통과 |
+| DR Terraform test | 45개 통과 |
+| 공식 `gcp/scripts/validate.py --init` | Bootstrap 6개, DR 45개 mock plan과 리소스·출력 정책 통과 |
+| Terraform fmt·validate | 통과 |
+| `kdt4-4` 실제 remote state plan | 0 add, DMS job 1 change, 0 destroy; Cloud SQL 변경 0건 |
+| 실제 plan 전용 정책 | `NOT_STARTED → RUNNING` DMS job 한 건만 허용해 통과 |
+
+실제 plan은 현재 Cloud SQL `READ_REPLICA_INSTANCE`와 자동 백업 비활성 상태를 새 선언이 그대로 수용하는지 확인했다. 저장된 plan은 apply하지 않았으므로 검증 시점의 DMS job은 계속 `NOT_STARTED`다. 승격 뒤 백업 복원 정책은 합성 plan 테스트로 확인했으며 실제 승격은 수행하지 않았다.

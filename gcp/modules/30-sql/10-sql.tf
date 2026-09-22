@@ -33,7 +33,7 @@ resource "google_sql_database_instance" "mysql" {
     }
 
     backup_configuration {
-      enabled                        = true
+      enabled                        = !var.dms_replica_mode
       binary_log_enabled             = true
       start_time                     = "18:00"
       transaction_log_retention_days = var.transaction_log_retention_days
