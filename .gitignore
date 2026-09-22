@@ -41,3 +41,4 @@ gcp/deployment/mirror.json
 gcp/deployment/replication-input.json
 gcp/deployment/failover-evidence.json
 gcp/deployment/failback-evidence.json
+gcp/deployment/local.json

@@ -35,3 +35,19 @@ run "service_edge" {
     error_message = "프론트 health check 포트 또는 Filestore ID가 누락됐습니다."
   }
 }
+
+run "certificate_before_activation" {
+  command = plan
+  variables {
+    certificate_enabled = true
+    service_domain      = "emr.example.com"
+  }
+  assert {
+    condition     = module.platform.edge == null && module.platform.bastion == null
+    error_message = "인증서 준비로 Bastion·IP·Cloud Armor를 생성하지 않습니다."
+  }
+  assert {
+    condition     = output.certificate_handoff.name == "emr-platform-dr-https"
+    error_message = "사전 인증서는 activation에서 같은 주소로 유지되어야 합니다."
+  }
+}

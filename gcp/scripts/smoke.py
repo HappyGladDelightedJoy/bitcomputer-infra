@@ -7,7 +7,7 @@ from pathlib import Path
 import shlex
 import sys
 
-from cluster import base_command, validate_live_cluster
+from cluster import base_command, validate_live_cluster, scaling_matches
 from common import CommandError, ConfigError, kube_context, read_config, require, run_json, validate_config
 
 
@@ -31,6 +31,8 @@ def inspect_cluster(config, mode, kubeconfig, cloud=run_json):
     validate_live_cluster(config, live)
     if mode == "standby":
         require(not (live["nodePools"][0].get("autoscaling") or {}).get("enabled", False), "standby에서 autoscaling이 켜져 있습니다")
+    else:
+        require(scaling_matches(config, live), 'autoscaling 활성화 또는 존별 최소/최대 설정 불일치')
     nodes = items(cloud(kubectl(config, kubeconfig, "nodes")), "Node")
     if mode == "standby":
         require(not nodes, "아직 Node가 남아 있습니다. 축소 완료 후 다시 확인하세요")

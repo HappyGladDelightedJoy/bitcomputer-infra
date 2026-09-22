@@ -2,6 +2,8 @@
 
 AWS 운영 방식과 맞춰 로컬에서 Terraform을 실행하고, IAP로 접속한 Bastion에서 GKE를 생성·관리합니다. AWS 코드는 그대로 두며 GCP state는 GCS에 저장합니다.
 
+이미 Pilot Light를 구축했다면 [AWS 방식 로컬 실행](docs/local-operations.md)으로 입력을 한 번 등록하고 단계별 plan/apply → Bastion GKE → 후속 apply → GitOps를 진행할 수 있습니다. 인증서·Git 연결 사전 준비는 선택 사항이며 DB 승격·GitOps 병합·DNS 전환은 수동입니다.
+
 [AWS 방식 일관성 보완](docs/aws-consistency.md)에 YAML·CI·이미지·GitOps·보안·백업 변경과 남은 실환경 확인을 정리했습니다. GCP Datadog/OTel 관측 확장은 제외합니다.
 
 현재 배포 기준은 [Pilot Light 사설 GitOps 런북](docs/gitops-pilot-light.md)입니다. 앱 차트는 GitOps 저장소로 이동했고, Bastion은 ESO/Argo 초기 설치만 수행한 뒤 Argo가 앱·ESO를 관리합니다. [업무·failover·failback PoC](docs/failover-failback-poc.md)에서 실계정 검증의 전제와 순서를 구분합니다.
@@ -13,8 +15,8 @@ AWS 운영 방식과 맞춰 로컬에서 Terraform을 실행하고, IAP로 접�
 | HA VPN, 빈 Cloud SQL destination, Google DMS 연속 복제 | 같은 `gcp/dr` state의 Pilot Light 모듈 | 장애 전 생성·동기화 유지 |
 | Bastion, Redis, Filestore | 같은 state의 활성화 모듈 | 평상시 없음, DR 선언 후 1차 apply로 생성 |
 | GKE Standard regional cluster / default-pool | Bastion의 `scripts/cluster.py` → gcloud | 평상시 없음, DR 때 생성하고 failback 뒤 삭제 |
-| 글로벌 IP·인증서·Cloud Armor | DR Terraform의 platform 모듈 | DR 선언 후 생성, DNS 전환은 수동 |
-| Git 연결·읽기 IAM | DR `45-gitops` 모듈 + proxy 활성화 스크립트 | DR 선언 후 생성 |
+| 글로벌 IP·인증서·Cloud Armor | DR Terraform의 platform 모듈 | IP·Cloud Armor는 DR 후 생성. 인증서는 선택적으로 사전 준비, DNS 전환은 수동 |
+| Git 연결·읽기 IAM | DR `45-gitops` 모듈 + proxy 활성화 스크립트 | 연결·승인은 사전 준비 가능. GKE WI 연결은 클러스터 생성 후 |
 | 앱, ESO, Gateway/HTTPRoute, PVC | Argo CD, GitOps `charts/emr-gcp-dr` | GKE 생성 뒤 bootstrap, appEnabled는 사람이 승인 |
 | DB 승격·Route 53 변경·역방향 데이터 이관 | 운영자 | 자동 실행하지 않음 |
 

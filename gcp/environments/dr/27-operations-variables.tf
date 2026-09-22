@@ -24,6 +24,16 @@ variable "edge_enabled" {
   }
 }
 
+variable "certificate_enabled" {
+  type        = bool
+  default     = false
+  description = "GKE/ALB 없이 DNS 인증·인증서만 사전 준비합니다."
+  validation {
+    condition     = !var.certificate_enabled || var.service_domain != null
+    error_message = "인증서 사전 준비에는 service_domain이 필요합니다."
+  }
+}
+
 variable "waf_preview" {
   type        = bool
   default     = true

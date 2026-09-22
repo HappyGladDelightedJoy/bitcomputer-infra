@@ -49,3 +49,19 @@ output "service_handoff" {
 }
 
 output "gitops_handoff" { value = module.gitops.handoff }
+
+output "certificate_handoff" { value = module.platform.certificate }
+
+output "deployment_contract" {
+  value = {
+    bastion_enabled                   = var.bastion_enabled
+    redis_enabled                     = var.redis_enabled
+    filestore_enabled                 = var.filestore_enabled
+    edge_enabled                      = var.edge_enabled
+    certificate_enabled               = var.certificate_enabled
+    gitops_enabled                    = var.gitops_enabled
+    gitops_repository_enabled         = var.gitops_repository_enabled
+    enable_workload_identity_bindings = var.enable_workload_identity_bindings
+    dms_lifecycle_phase               = var.dms_lifecycle_phase
+  }
+}
