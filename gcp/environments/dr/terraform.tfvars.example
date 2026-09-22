@@ -47,7 +47,7 @@ sql_binlog_expire_logs_seconds = 604800
 # 2차: VPN/BGP, RDS SG·ROW binlog·DMS 계정·TLS 확인 후 NOT_STARTED job을 생성합니다.
 # sql_enabled = true
 # dms_enabled = true
-# dms_desired_state = "NOT_STARTED"
+# dms_lifecycle_phase = "PREPARED"
 # external_source = {
 #   host = "REPLACE_AWS_PRIVATE_IPV4"
 #   username = "REPLACE_REPLICATION_USER"
@@ -58,9 +58,9 @@ sql_binlog_expire_logs_seconds = 604800
 #   PEM
 # }
 # replication_password는 TF_VAR_replication_password로 전달하며 암호화된 GCS state에도 저장됩니다.
-# 3차: DMS connectivity test와 사전 검증 후 아래 두 값을 함께 바꿉니다.
+# 3차: demote와 DMS connectivity test 후 아래 두 값을 함께 바꿉니다.
 # dms_connectivity_verified = true
-# dms_desired_state = "RUNNING"
+# dms_lifecycle_phase = "REPLICATING"
 
 redis_enabled = false
 redis_tier = "STANDARD_HA"

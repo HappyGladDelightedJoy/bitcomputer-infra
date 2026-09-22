@@ -30,9 +30,9 @@
 
 1. 장애 선언 시각, 범위, 수동 전환 결정자를 기록한다. 전환 전 source 쓰기를 확실히 차단한다. 리허설에서는 AWS 서비스의 maintenance/쓰기 차단을 먼저 설정한 뒤 AWS 연결을 격리한다.
 2. GCP에서 확인 가능한 replication 마지막 수신·적용 위치와 오류를 본다. AWS가 응답하지 않으면 원본 재조회나 lag=0을 성공 조건으로 강제할 수 없다. 마지막 확인점 이후의 손실 가능성을 명시하고 RPO를 수용한다.
-3. 운영자가 Cloud SQL 외부 복제본을 독립 primary로 승격한다. API 완료와 `read_only`, instanceType/masterInstanceName을 확인한다. 이 스크립트들은 승격을 자동 실행하지 않는다.
-4. DMS migration job 승격 결과와 Cloud SQL 쓰기 가능 상태를 확인한다. `terraform plan -refresh-only` 후 일반 plan에서 **replace/destroy가 있으면 apply하지 않는다.** `dms_desired_state`를 되돌리는 것으로 failback이나 다음 DR 준비를 대신하지 않는다.
-5. 같은 `gcp/dr` state에 activation overlay를 적용해 Bastion·Redis/Filestore·Git/edge 기반을 만든다. Cloud SQL·VPN·DMS에 replace/destroy가 있으면 중단한다.
+3. 운영자가 DMS migration job을 승격해 Cloud SQL destination을 독립 primary로 만든다. API 완료, 쓰기 가능 상태, `instanceType`과 비어 있는 `masterInstanceName`을 확인한다. 이 스크립트들은 승격을 자동 실행하지 않는다.
+4. `dms_lifecycle_phase="PROMOTED"`로 조정 plan을 만들고 전용 정책 검사로 no-op 또는 Cloud SQL 자동 백업 복원 한 건만 있는지 확인한 뒤 적용한다. DMS 승격이 PITR를 이미 활성화했다면 no-op이 정상이다. replace/destroy나 다른 변경이 있으면 적용하지 않는다. 완료된 DMS job을 `NOT_STARTED`로 되돌리는 것으로 failback이나 다음 DR 준비를 대신하지 않는다.
+5. 같은 `gcp/dr` state에 activation overlay를 적용해 Bastion·Redis/Filestore·Git/edge 기반을 만든다. 이 overlay도 `PROMOTED`를 유지하며 Cloud SQL·VPN·DMS에 replace/destroy가 있으면 중단한다.
 6. Bastion에서 GKE를 생성하고 credentials·platform smoke를 확인한다. Workload Identity 바인딩을 2차 apply한 뒤 Argo/ESO를 bootstrap하고 AR digest를 확인한다.
 7. `gitops.py activation-values`로 live primary 확인 후 appEnabled=true 값을 생성한다. GitOps에 검토/사람 병합하고 Argo Sync, Gateway/HTTPRoute/NEG/backend health, Ready Pod를 확인한다.
 8. 아직 일반 사용자 트래픽을 전환하기 전에 합성 계정으로 직접 GCP HTTPS origin을 시험한다. 로그인, 환자/대기/진료 조회, 새 진료 저장, 완료, 수기 진단서 저장/PDF를 검사한다. AI 기능은 의도한 비활성 응답을 내야 하며 MQ 없이 health가 정상이어야 한다.

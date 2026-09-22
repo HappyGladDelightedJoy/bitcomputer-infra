@@ -8,6 +8,7 @@ module "sql" {
   psa_range_name                 = module.network.psa_range_name
   enabled                        = var.sql_enabled
   create_database                = var.sql_create_database
+  dms_replica_mode               = var.dms_lifecycle_phase == "REPLICATING"
   tier                           = var.sql_tier
   availability_type              = var.sql_availability_type
   primary_zone                   = var.sql_primary_zone

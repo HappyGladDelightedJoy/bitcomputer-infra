@@ -1,0 +1,3 @@
+# DMS promote 완료와 Cloud SQL의 독립 primary 전환 확인 후에만 사용합니다.
+dms_connectivity_verified = true
+dms_lifecycle_phase       = "PROMOTED"

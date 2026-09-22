@@ -20,6 +20,8 @@ AWS 운영 방식과 맞춰 로컬에서 Terraform을 실행하고, IAP로 접�
 
 엄격한 Pilot Light에서는 GKE 제어 영역과 Bastion도 유지하지 않습니다. SQL·VPN·DMS·저장소 비용은 계속 발생합니다. API, 이미지·차트, 시크릿·파일 복구 자산과 데이터 복제 준비는 장애 전에 끝내고, GKE·edge·GitOps 런타임은 DR 선언 후 만듭니다.
 
+DMS와 Cloud SQL은 `PREPARED → REPLICATING → PROMOTED` 생명주기를 함께 사용합니다. DMS가 destination을 read replica로 바꾸는 동안 Terraform도 자동 백업을 끈 복제본 상태를 선언하고, 승격 뒤 별도 검증 plan으로 자동 백업을 복원합니다. 자세한 명령과 허용 변경 범위는 [런북](docs/runbook.md)을 따릅니다.
+
 ```text
 gcp/
 ├─ 00-bootstrap/          # GCS, Registry, API, Bastion 이미지 제작망·IAM

@@ -1,0 +1,3 @@
+# demote-destination과 verify 완료 후에만 사용합니다.
+dms_connectivity_verified = true
+dms_lifecycle_phase       = "REPLICATING"

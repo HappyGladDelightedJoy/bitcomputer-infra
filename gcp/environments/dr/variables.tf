@@ -199,17 +199,19 @@ variable "dms_enabled" {
     error_message = "DMS는 Cloud SQL, VPN tunnel 및 external_source가 준비된 경우에만 활성화할 수 있습니다."
   }
 }
-variable "dms_desired_state" {
+variable "dms_lifecycle_phase" {
   type        = string
-  default     = "NOT_STARTED"
-  description = "기본값은 NOT_STARTED입니다. VPN/BGP/RDS 준비 검증 후에만 RUNNING으로 바꿉니다."
+  default     = "PREPARED"
+  description = "PREPARED는 독립 destination과 미시작 job, REPLICATING은 DMS read replica와 실행 중 job, PROMOTED는 승격된 primary를 뜻합니다."
   validation {
-    condition     = contains(["NOT_STARTED", "RUNNING"], var.dms_desired_state)
-    error_message = "dms_desired_state는 NOT_STARTED 또는 RUNNING이어야 합니다."
+    condition     = contains(["PREPARED", "REPLICATING", "PROMOTED"], var.dms_lifecycle_phase)
+    error_message = "dms_lifecycle_phase는 PREPARED, REPLICATING 또는 PROMOTED여야 합니다."
   }
   validation {
-    condition     = var.dms_desired_state != "RUNNING" || (var.dms_enabled && var.dms_connectivity_verified)
-    error_message = "DMS RUNNING 전 dms_enabled와 dms_connectivity_verified를 true로 설정해야 합니다."
+    condition = var.dms_lifecycle_phase == "PREPARED" || (
+      var.sql_enabled && !var.sql_create_database && var.dms_enabled && var.dms_connectivity_verified
+    )
+    error_message = "REPLICATING/PROMOTED 전에는 빈 Cloud SQL destination, DMS 및 검증된 연결이 필요합니다."
   }
 }
 variable "dms_connectivity_verified" {

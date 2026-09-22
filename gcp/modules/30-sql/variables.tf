@@ -19,6 +19,11 @@ variable "create_database" {
   default     = true
   description = "DMS 초기 적재 대상은 비어 있어야 하므로 DMS 사용 시 false입니다."
 }
+variable "dms_replica_mode" {
+  type        = bool
+  default     = false
+  description = "DMS가 기존 destination을 read replica로 강등한 동안 true입니다. 이 단계에서는 자동 백업을 활성화할 수 없습니다."
+}
 variable "tier" {
   type    = string
   default = "db-custom-2-7680"
