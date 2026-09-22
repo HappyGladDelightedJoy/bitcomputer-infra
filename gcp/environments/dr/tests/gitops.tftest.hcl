@@ -1,4 +1,8 @@
-mock_provider "google" {}
+mock_provider "google" {
+  mock_data "google_project" {
+    defaults = { number = "269350746777" }
+  }
+}
 
 variables {
   project_id       = "unit-test-project"
@@ -32,8 +36,8 @@ run "private_read_only_gitops" {
     enable_workload_identity_bindings = true
   }
   assert {
-    condition     = output.gitops_handoff.proxy_url == "https://asia-northeast3-git.developerconnect.dev/unit-test-project/emr-platform-dr-github/bitcomputer-gitops"
-    error_message = "GitHub 직접 주소가 아닌 프로젝트의 Git proxy 주소가 필요합니다."
+    condition     = output.gitops_handoff.proxy_url == "https://asia-northeast3-git.developerconnect.dev/269350746777/emr-platform-dr-github/bitcomputer-gitops"
+    error_message = "Git proxy URI에는 project ID가 아닌 Google이 조회한 project number가 필요합니다."
   }
   assert {
     condition     = module.gitops.git_role == "roles/developerconnect.gitProxyReader" && module.gitops.git_condition == null

@@ -1,3 +1,8 @@
+data "google_project" "current" {
+  count      = var.enabled ? 1 : 0
+  project_id = var.project_id
+}
+
 resource "google_developer_connect_connection" "github" {
   count           = var.enabled ? 1 : 0
   project         = var.project_id

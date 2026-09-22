@@ -37,6 +37,8 @@ gcp/gke/*.local.yaml
 
 # 계정별 배포 입력·전환 증거. *.example만 커밋한다.
 gcp/deployment/release.json
+gcp/deployment/release.sources.json
+gcp/deployment/release.json.lock
 gcp/deployment/mirror.json
 gcp/deployment/replication-input.json
 gcp/deployment/failover-evidence.json

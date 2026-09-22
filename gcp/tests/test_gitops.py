@@ -14,10 +14,10 @@ from git_connection import validate_connection
 def inputs():
     value = fixture()
     value['gitops_handoff'] = {'value': {
-        'project_id': 'emr-dr-example', 'region': 'asia-northeast3',
+        'project_id': 'emr-dr-example', 'project_number': '269350746777', 'region': 'asia-northeast3',
         'connection': 'emr-platform-dr-github', 'repository': 'bitcomputer-gitops',
         'repository_url': 'https://github.com/HappyGladDelightedJoy/bitcomputer-gitops.git',
-        'proxy_url': 'https://asia-northeast3-git.developerconnect.dev/emr-dr-example/emr-platform-dr-github/bitcomputer-gitops',
+        'proxy_url': 'https://asia-northeast3-git.developerconnect.dev/269350746777/emr-platform-dr-github/bitcomputer-gitops',
         'repository_enabled': True, 'workload_identity_enabled': True,
         'service_account': 'emr-platform-dr-gitops@emr-dr-example.iam.gserviceaccount.com',
         'ksa': 'argocd/gitops-reader',
@@ -131,6 +131,9 @@ class GitOpsTests(unittest.TestCase):
                 validate_connection(info, changed, link)
         with self.assertRaises(ConfigError):
             validate_connection(info, conn, dict(link, gitProxyUri='https://github.com/elsewhere'))
+        stale = dict(info, proxy_url=info['proxy_url'].replace('269350746777', info['project_id']))
+        with self.assertRaises(ConfigError):
+            validate_connection(stale, conn, link)
 
 
 if __name__ == '__main__':
