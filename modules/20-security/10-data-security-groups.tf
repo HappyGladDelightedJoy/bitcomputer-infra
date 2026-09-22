@@ -69,3 +69,14 @@ resource "aws_vpc_security_group_ingress_rule" "rds_replication" {
   ip_protocol       = "tcp"
   tags              = var.common_tags
 }
+
+resource "aws_vpc_security_group_ingress_rule" "efs_failback" {
+  for_each          = var.efs_failback_cidrs
+  security_group_id = aws_security_group.data["efs"].id
+  description       = "GCP Filestore failback copy"
+  cidr_ipv4         = each.value
+  from_port         = 2049
+  to_port           = 2049
+  ip_protocol       = "tcp"
+  tags              = var.common_tags
+}

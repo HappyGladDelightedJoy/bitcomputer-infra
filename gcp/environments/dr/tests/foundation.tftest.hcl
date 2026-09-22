@@ -8,8 +8,8 @@ variables {
 run "private_foundation" {
   command = plan
   assert {
-    condition     = module.platform.bastion.private_ip == "10.80.0.2"
-    error_message = "Bastion IP는 교체해도 GKE MAN /32를 유지하는 예약 주소여야 합니다."
+    condition     = module.platform.bastion == null
+    error_message = "엄격한 Pilot Light에서는 GKE와 Bastion을 미리 만들지 않습니다."
   }
   assert {
     condition     = toset(keys(output.handoff)) == toset(["schema_version", "project_id", "region", "cluster_name", "network", "subnetwork", "pod_range_name", "service_range_name", "master_ipv4_cidr_block", "node_service_account", "node_network_tag", "bastion", "artifact_registry", "sql", "dms", "redis", "filestore", "app_bucket", "secrets"]) && !issensitive(output.handoff)
@@ -32,8 +32,8 @@ run "private_foundation" {
     error_message = "선택 데이터 서비스는 명시적으로 켜기 전까지 null이어야 합니다."
   }
   assert {
-    condition     = module.platform.bastion_public_ip_count == 0 && module.platform.bastion_oslogin_enabled
-    error_message = "Bastion은 공인 IP 없이 OS Login을 사용해야 합니다."
+    condition     = module.platform.bastion_public_ip_count == 0 && !module.platform.bastion_oslogin_enabled
+    error_message = "Pilot Light 기본 plan에는 Bastion이 없어야 합니다."
   }
   assert {
     condition     = module.security.workload_identity_binding_count == 0
@@ -42,6 +42,7 @@ run "private_foundation" {
 }
 run "scoped_operator_access" {
   command = plan
+  variables { bastion_enabled = true }
   assert {
     condition     = alltrue([for grant in values(module.bastion_access.operator_access.oslogin) : grant.instance == "emr-platform-dr-bastion" && grant.role == "roles/compute.osAdminLogin"]) && length(module.bastion_access.operator_access.oslogin) == 1
     error_message = "OS Login must remain scoped to the Bastion instance and explicit operator."
@@ -57,6 +58,7 @@ run "enabled_data_wiring" {
     sql_enabled       = true
     redis_enabled     = true
     filestore_enabled = true
+    bastion_enabled   = true
   }
   assert {
     condition     = output.handoff.sql != null && output.handoff.redis != null && output.handoff.filestore != null
@@ -70,7 +72,10 @@ run "immutable_image_required" {
 }
 run "post_cluster_identity" {
   command = plan
-  variables { enable_workload_identity_bindings = true }
+  variables {
+    bastion_enabled                   = true
+    enable_workload_identity_bindings = true
+  }
   assert {
     condition     = module.security.workload_identity_binding_count == 2
     error_message = "클러스터 후 ESO와 앱 KSA 바인딩이 필요합니다."

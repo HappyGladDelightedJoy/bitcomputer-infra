@@ -13,6 +13,11 @@ output "rds_master_user_secret_arn" {
   value       = aws_db_instance.main.master_user_secret[0].secret_arn
 }
 
+output "dms_failback_target_secret_arn" {
+  description = "serverName 형식으로 수동 채울 DMS 전용 RDS target secret ARN."
+  value       = try(aws_secretsmanager_secret.dms_failback_target[0].arn, null)
+}
+
 output "redis_primary_endpoint" {
   description = "ElastiCache Redis Primary 엔드포인트 호스트명"
   value       = aws_elasticache_replication_group.main.primary_endpoint_address
@@ -185,6 +190,16 @@ output "rds_kms_key_arn" {
 output "efs_dns_name" {
   description = "EFS DNS name for private VPC mounts."
   value       = aws_efs_file_system.main.dns_name
+}
+
+output "efs_mount_target_ips" {
+  description = "VPN 건너편 파일 복사 호스트가 사용할 EFS mount target 사설 IP."
+  value       = [for target in aws_efs_mount_target.main : target.ip_address]
+}
+
+output "efs_failback_access_points" {
+  description = "GitOps 정적 PV와 일치하는 images/certificates access point ID."
+  value       = { for name, point in aws_efs_access_point.failback : name => point.id }
 }
 
 output "s3_logs_bucket_id" {

@@ -117,7 +117,44 @@ DB 트래픽은 **VPN + PSA**로 연결합니다. 이 구현에서 Cloud SQL용 
 
 공식 절차: [외부 MySQL 복제](https://docs.cloud.google.com/sql/docs/mysql/replication/configure-replication-from-external), [dump를 이용한 초기 적재](https://docs.cloud.google.com/sql/docs/mysql/replication/dump-file-replication-from-external), [HA VPN과 AWS](https://docs.cloud.google.com/network-connectivity/docs/vpn/how-to/creating-ha-vpn2).
 
-## 5. Terraform 출력 → Bastion 설정
+## 5. Pilot Light 완료 기준
+
+평상시에는 `gcp/deployment/dr/pilot-light.tfvars.example`과 같은 스위치를 사용합니다. 실제 프로젝트 값은 기존 `terraform.tfvars`에 두고, 스위치 파일은 같은 `gcp/dr` state에 겹쳐 적용합니다.
+
+```powershell
+terraform -chdir=gcp/environments/dr plan `
+  -var-file=terraform.tfvars `
+  -var-file=../../deployment/dr/pilot-light.tfvars.example `
+  -out=pilot-light.tfplan
+terraform -chdir=gcp/environments/dr apply pilot-light.tfplan
+```
+
+완료 상태는 다음과 같습니다.
+
+- 유지: VPC/PGA/PSA, HA VPN·Cloud Router·BGP, Cloud SQL destination, DMS 초기 적재·CDC, GCS state/tools, Artifact Registry, Secret Manager와 파일 복구 자산.
+- 없음: Bastion VM, GKE control plane·node pool, Redis, Filestore, Developer Connect/Git proxy 런타임, 글로벌 IP·인증서·Cloud Armor, Gateway·앱 Pod.
+- 확인: DMS 지연과 마지막 적용 시각, 합성 row 일치, VPN 양쪽 터널/BGP, 이미지·차트 digest, 파일 백업 checksum, quota.
+
+`terraform plan`에 Bastion/GKE/edge가 나타나지 않아야 합니다. GKE는 Terraform 리소스가 아니므로 콘솔에 남아 있다면 state 문제가 아니라 이전 리허설의 클러스터입니다. 업무 트래픽과 데이터 보존을 확인한 뒤 `cluster.py delete`로 정리합니다.
+
+## 6. 수동 failover — 데이터 승격과 활성화 1차 apply
+
+1. 외부 장애 증거·영향·복제 마지막 성공 시각·미복제 범위를 기록하고 담당자가 DR을 선언합니다.
+2. AWS writer가 다시 살아날 가능성까지 고려해 쓰기를 차단합니다. Route 53이 살아 있다는 사실은 writer 차단 증거가 아닙니다.
+3. 최신 DMS 위치와 RPO를 확인한 뒤 운영자가 migration job을 승격합니다. 승격은 단방향이며 Terraform이나 `cluster.py`가 대신하지 않습니다.
+4. activation overlay를 검토하고 1차 apply 합니다. 이 단계는 Bastion, Redis/Filestore, Git 연결 기반, 글로벌 edge 준비를 만들지만 아직 Workload Identity 바인딩은 만들지 않습니다.
+
+```powershell
+terraform -chdir=gcp/environments/dr plan `
+  -var-file=terraform.tfvars `
+  -var-file=../../deployment/dr/activation.tfvars.example `
+  -out=activation-1.tfplan
+terraform -chdir=gcp/environments/dr apply activation-1.tfplan
+```
+
+Cloud SQL·VPN·DMS에 replace/destroy가 있으면 apply하지 않습니다. `activation.tfvars.example`의 `service_domain`, Redis/Filestore 선택, 운영 값은 실제 입력으로 검토합니다.
+
+## 7. Terraform 출력 전달과 Bastion에서 GKE 생성
 
 로컬 PowerShell:
 
@@ -133,13 +170,7 @@ gcloud compute scp gcp/build/dr-operations.tgz "${drBastion}:~/dr-operations.tgz
 gcloud compute ssh $drBastion --project=$drProject --zone=$drZone --tunnel-through-iap
 ```
 
-`handoff.py`는 허용한 비민감 필드만 복사하며 기존 출력 파일을 덮어쓰지 않습니다. 재생성 때 이전 파일을 다른 이름으로 보관하거나 새 출력 이름을 지정합니다. Terraform 원본 출력/state 대신 **cluster-dr.yaml과 스크립트만** Bastion으로 전달합니다. IAP는 공인 VM IP 없이 IAM·OS Login을 사용하고, 방화벽은 IAP 대역의 Bastion TCP22만 허용합니다. [IAP 접속](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding)
-
-## 6. Bastion에서 GKE 생성
-
-생성 전에 [클러스터 YAML 안내](../gke/README.md)에 따라 리전의 제공 버전을 조회하고
-로컬 YAML의 `cluster.provisioning.version`을 지정한 뒤 handoff를 다시 생성합니다.
-미지정 상태에서는 새 클러스터를 실제 생성하지 않습니다.
+`handoff.py`는 허용한 비민감 필드만 전달합니다. state·비밀번호·전체 Terraform 출력은 Bastion으로 복사하지 않습니다. 생성 전에 리전 제공 버전을 조회해 `cluster.provisioning.version`을 지정합니다.
 
 Bastion Linux:
 
@@ -155,68 +186,41 @@ export KUBECONFIG="$PWD/dr.kubeconfig"
 python3 scripts/smoke.py --mode platform --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
 ```
 
-첫 create는 명령만 표시합니다. 실제 create도 같은 이름의 클러스터가 있으면 private endpoint·network·range·SA·Bastion 허용 IP 등을 확인해 재사용하며, 오류/권한 거부를 '없음'으로 간주하지 않습니다. 설정이 다른 기존 클러스터를 자동 수정하거나 중복 생성하지 않습니다. CLI가 모르는 flag 오류를 내면 검증된 이미지/CLI 버전을 갱신합니다. [GKE 생성 옵션](https://docs.cloud.google.com/sdk/gcloud/reference/container/clusters/create)
+기본 regional cluster는 세 존에 각각 1개, 총 3개 노드입니다. 같은 이름이 있으면 설정을 검증해 일치할 때만 재사용합니다.
 
-기본 regional cluster는 `a,b,c` **세 존에 각각 1개, 총 3개 노드**를 만듭니다. private IP endpoint는 지정한 Bastion /32만 허용합니다. GKE의 managed control plane과 Gateway controller는 유지되지만 별도의 관리형 Argo CD는 생성하지 않습니다.
+## 8. Workload Identity 2차 apply와 GitOps 배포
 
-클러스터가 생성된 뒤 로컬 DR tfvars에서 `enable_workload_identity_bindings=true`로 바꾸고 같은 DR state에 다시 plan/apply합니다. `external-secrets/external-secrets`, `bitcomputer/bitcomputer` KSA 이름을 실제 Helm values와 맞춰야 합니다. Terraform은 KSA·SecretStore·ExternalSecret YAML을 배포하지 않습니다.
+GKE의 workload pool이 생긴 뒤 activation 입력에서 `enable_workload_identity_bindings=true`로 바꾸고 같은 `gcp/dr` state에 다시 plan/apply합니다. KSA 이름은 실제 GitOps values와 맞춰야 합니다.
 
-## 7. OCI 산출물·시크릿·앱 연결
-
-[서비스 배포 런북](service-deployment.md)의 로컬 Terraform 진입점 준비 → 이미지/차트 게시 → Secret/파일 준비 → Bastion ESO/prepare → 수동 승격 후 activate 순서를 사용합니다.
-
-이 브랜치의 GCP 전용 차트는 frontend·Spring Boot, SQL Auth Proxy, ESO, Filestore PV/PVC, GKE Gateway/HTTPRoute를 연결합니다. 기존 AWS 차트의 GCP values만 사용하지 않습니다. IAM·PGA·PSA 및 사용자 요청 흐름은 [모듈·통신 비교](network-and-modules.md)를 참고하세요.
-
-## 8. 실제 리허설 후 standby
-
-`gke/cluster-dr.local.yaml`의 `required_deployments`를 실제 렌더된 리소스 이름에 맞추고, 파일 보존에 필요한 PVC를 `required_claims`에 넣어 handoff를 갱신합니다. 기본 목록은 예제입니다.
+그다음 [사설 GitOps 런북](gitops-pilot-light.md)에 따라 Artifact Registry에서 ESO와 Argo CD를 bootstrap하고, Developer Connect Git proxy와 OCI 인증을 연결합니다. `appEnabled=false`로 플랫폼을 먼저 검증한 뒤, Cloud SQL이 유일한 writer임을 재확인하고 activation values를 사람이 검토·병합합니다.
 
 ```sh
 python3 scripts/smoke.py --mode active --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
 ```
 
-이 검사는 존별 Ready 노드, 대상 Deployment rollout, 필수 PVC Bound만 확인합니다. 다음 수동 PoC까지 확인해야 합니다.
+SecretStore/ESO, Gateway/HTTPRoute, backend health, DB 쓰기, 파일, 로그인·환자 조회·접수·진료 저장·진료 완료·수기 진단서 PDF를 확인합니다. AI 기능은 DR 제한 응답이어야 하며 핵심 업무를 막지 않아야 합니다. 검증 뒤에만 Route 53을 GCP 글로벌 주소로 수동 전환합니다.
 
-1. VPN과 실제 binlog 복제, 정한 RPO 이내 지연과 test 데이터 일치.
-2. AWS 연결을 업무가 의존하지 않는 조건에서 GCP 로그인·환자 조회·접수·진료 저장·진료 완료·수기 진단서 PDF 저장/재조회.
-3. AI 기능 요청에 DR 제한 안내가 나오고 MQ/AI endpoint 장애가 핵심 업무를 막지 않음. 버튼을 모두 숨기는 변경은 아님.
-4. 테스트 전용 DB/복제본으로 승격·역방향 이관·failback을 리허설. 운영 replica를 리허설 때문에 무조건 승격하지 않음.
-5. 데이터/파일을 보존한 채 노드 0 → 활성화를 반복하고 실제 복구 소요 시간을 측정.
+## 9. 수동 failback과 엄격한 Pilot Light 복귀
 
-사용자 트래픽이 없고 시험 쓰기가 정리된 것을 확인한 후:
+1. AWS를 복구하되 DNS부터 되돌리지 않습니다. GCP가 현재 유일한 writer입니다.
+2. GCP → AWS 역방향 이관 또는 검증된 export/import와 파일 증분 복사를 수행합니다.
+3. GCP의 신규 쓰기를 중지하고 최종 delta, 관계 무결성, 표본 checksum, PDF/파일을 검증합니다.
+4. AWS에서 실제 핵심 업무를 확인한 뒤 Route 53을 수동 복귀하고 잔여 요청을 확인합니다.
+5. GitOps에서 `appEnabled=false`를 반영하고 GCP에 업무 트래픽과 새 쓰기가 없음을 확인합니다.
+6. Bastion에서 GKE를 삭제합니다. 두 확인 플래그는 failback 완료와 무트래픽을 각각 증명합니다.
 
 ```sh
-python3 scripts/cluster.py standby --config cluster-dr.yaml
-python3 scripts/cluster.py standby --config cluster-dr.yaml --execute --confirm-project "$DR_PROJECT" --confirm-no-production-traffic
-python3 scripts/smoke.py --mode standby --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
+python3 scripts/cluster.py delete --config cluster-dr.yaml
+python3 scripts/cluster.py delete --config cluster-dr.yaml --execute \
+  --confirm-project "$DR_PROJECT" \
+  --confirm-no-production-traffic \
+  --confirm-failback-complete
 ```
 
-standby는 autoscaling을 먼저 끄고 **모든 지정 존의 default-pool을 0**으로 줄입니다. 다른 node pool이나 cluster-level node auto-provisioning(NAP)이 있으면 중단합니다. 삭제 전 drain 과정에서 PDB·볼륨·종료 지연이 생길 수 있으므로 완료 상태를 확인합니다. 노드가 없으면 앱과 노드 위 ESO/Collector Pod도 실행되지 않습니다. Cloud SQL 복제와 관리형 서비스는 노드 없이 계속 유지됩니다.
+7. 로컬에서 Pilot Light overlay로 plan/apply하여 Bastion·Redis·Filestore·GitOps 기반·edge 리소스를 제거합니다. Cloud SQL·VPN·DMS·복구 자산의 삭제나 교체가 보이면 적용하지 않습니다.
+8. 승격했던 Cloud SQL은 자동으로 replica가 되지 않습니다. 다음 DR을 위해 보존·재시드·DMS 재구성 계획을 별도로 수행합니다.
 
-## 9. 수동 failover
-
-1. 외부 장애 증거·영향·복제 마지막 성공 시각·미복제 데이터 범위를 기록하고 담당자가 DR을 결정합니다. Route 53이 정상이어도 AWS가 쓰기를 다시 시작할 가능성을 고려해 기존 writer를 차단합니다.
-2. 최신 DMS 복제 위치를 확인하고 **운영자가 DMS migration job을 승격**합니다. 승격은 단방향이며 `cluster.py`나 Terraform이 자동 수행하지 않습니다. 마지막 적용 이후 데이터 손실 가능성을 판단해야 합니다.
-3. 승격 후 일반 plan에서 Cloud SQL 교체·삭제 또는 DMS 재시작이 없는지 확인합니다. 승격된 destination은 앱의 유일한 writer가 됩니다.
-4. 노드를 활성화합니다.
-
-   ```sh
-   python3 scripts/cluster.py activate --config cluster-dr.yaml --execute --confirm-project "$DR_PROJECT"
-   python3 scripts/smoke.py --mode platform --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
-   ```
-
-5. 갱신한 output으로 서비스 런북의 `service.py activate`와 `smoke.py --mode active`를 실행하고 SecretStore/ESO, DB 쓰기, 파일, HTTPS 인증서와 실제 핵심 업무를 확인합니다. GKE 생성·노드 증설에 필요한 quota가 확보되어 있어야 합니다.
-6. GCP 진입점으로 Route 53을 **수동 전환**하고 DNS 캐시/TTL이 남는 동안 두 클라우드에 쓰기가 나뉘지 않게 합니다. 전환 시각·최종 DB 위치·검증 결과를 기록합니다.
-
-DMS `desired_state`는 복제 job 시작 상태이며 DB 승격 스위치가 아닙니다. GKE의 active/standby도 용량 설정일 뿐 DB 역할·DNS·사람의 DR 결정을 뜻하지 않습니다.
-
-## 10. 수동 failback
-
-1. AWS 복구만 확인하고 DNS부터 되돌리지 않습니다. GCP에서 새로 저장한 진료 데이터와 파일이 현재 최신 원본입니다.
-2. AWS 대상 DB/스토리지를 준비하고 GCP → AWS 역방향 복제 또는 검증된 export/import를 수행합니다. 현재 RDS → Cloud SQL 설정이 자동으로 반대로 작동하지 않습니다.
-3. 짧은 쓰기 중단 시간을 정해 GCP의 새 쓰기를 막고, 최종 delta·행/업무별 검증·파일 참조를 맞춥니다. 양쪽 동시 쓰기를 허용하지 않습니다.
-4. AWS의 로그인·접수·저장·진단서 파일을 실제로 확인한 뒤 Route 53을 수동 복귀합니다. TTL과 잔여 요청을 확인합니다.
-5. GCP에 새 쓰기가 없고 AWS가 정상임을 확인한 뒤에만 standby 명령을 실행합니다. 승격했던 Cloud SQL을 다음 DR용 DMS destination으로 재사용하는 것은 자동 토글이 아니며, 보존·재적재 계획이 필요한 별도 작업입니다.
+`standby` 명령은 리허설 중 일시적으로 노드를 0으로 낮추는 보조 기능으로만 남깁니다. 정상 failback의 최종 상태는 GKE control plane까지 없는 strict Pilot Light입니다.
 
 ## 검증 범위
 

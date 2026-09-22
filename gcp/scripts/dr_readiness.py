@@ -29,6 +29,12 @@ def evaluate(document, project, now=None):
     now = now or datetime.now(timezone.utc)
     require(document.get('schema_version') == 1 and document.get('project_id') == project, '증거 schema/project 불일치')
     direction = document['direction']
+    if direction == 'failover':
+        require(document.get('aws_available') is False,
+                'failover 증거는 AWS 업무 경로 장애를 명시해야 합니다')
+    else:
+        require(document.get('aws_available') is True,
+                'failback은 AWS 업무 경로 복구가 확인된 뒤에만 가능합니다')
     decision = document.get('decision', {})
     require(bool(decision.get('approved_by')) and decision.get('rpo_accepted') is True
             and bool(decision.get('rpo_statement')), '담당자 승인과 데이터 손실 범위 수용 기록이 필요합니다')
@@ -37,7 +43,9 @@ def evaluate(document, project, now=None):
         item = document.get('checks', {}).get(key, {})
         require(item.get('passed') is True and bool(item.get('evidence')), f'확인되지 않은 전환 조건: {key}')
         fresh(item.get('observed_at'), now)
-    return {'result': 'operator-evidence-complete', 'direction': direction, 'target': 'gcp' if direction == 'failover' else 'aws',
+    return {'result': 'operator-evidence-complete', 'direction': direction,
+            'target': 'gcp' if direction == 'failover' else 'aws', 'project_id': project,
+            'evaluated_at': now.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'),
             'note': '입력 증거의 형식·누락만 검사했습니다. 증거 진위·실제 데이터 정합성·DNS 변경 성공을 보장하지 않습니다.'}
 
 

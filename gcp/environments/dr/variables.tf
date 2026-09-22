@@ -181,6 +181,16 @@ variable "external_source" {
     error_message = "DMS source는 VPN으로 도달하는 RFC1918 IPv4, 계정, 포트와 CA 인증서가 필요합니다."
   }
 }
+variable "sql_transaction_log_retention_days" {
+  type        = number
+  default     = 7
+  description = "Failback 역복제를 위한 Cloud SQL transaction log 보존 일수."
+}
+variable "sql_binlog_expire_logs_seconds" {
+  type        = number
+  default     = 604800
+  description = "Failback 역복제를 위한 MySQL binlog 보존 초."
+}
 variable "dms_enabled" {
   type    = bool
   default = false

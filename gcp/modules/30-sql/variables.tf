@@ -54,3 +54,23 @@ variable "primary_zone" {
     error_message = "SQL primary는 같은 리전에 있어야 하고 HA secondary와 달라야 합니다."
   }
 }
+
+variable "transaction_log_retention_days" {
+  description = "AWS failback DMS가 읽을 Cloud SQL transaction log 보존 기간"
+  type        = number
+  default     = 7
+  validation {
+    condition     = var.transaction_log_retention_days >= 1 && var.transaction_log_retention_days <= 7
+    error_message = "transaction log 보존 기간은 1~7일이어야 합니다."
+  }
+}
+
+variable "binlog_expire_logs_seconds" {
+  description = "MySQL binlog 보존 시간. transaction log 보존 기간과 같은 7일이 기본입니다."
+  type        = number
+  default     = 604800
+  validation {
+    condition     = var.binlog_expire_logs_seconds >= 86400
+    error_message = "failback을 위해 binlog를 최소 1일 보존해야 합니다."
+  }
+}

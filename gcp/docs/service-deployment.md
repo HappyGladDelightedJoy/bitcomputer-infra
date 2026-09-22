@@ -136,7 +136,6 @@ python3 scripts/service.py prepare --terraform-output service-inputs.json --rele
 AWS writer 차단과 RPO를 확인한 뒤 운영자가 DMS continuous migration job을 승격합니다. 이는 단방향 수동 작업입니다. Terraform 상태값이나 handoff JSON만 바꿔 승격한 것으로 처리하지 않으며, 실제 Cloud SQL이 쓰기 가능한 독립 destination인지 확인한 뒤 앱을 활성화합니다.
 
 ```sh
-python3 scripts/cluster.py activate --config cluster-dr.yaml --execute --confirm-project "$DR_PROJECT"
 python3 scripts/service.py activate --terraform-output service-inputs.json --release release.json --values-output active-values.json --config cluster-dr.yaml --kubeconfig "$KUBECONFIG"
 python3 scripts/service.py activate --terraform-output service-inputs.json --release release.json --values-output active-values.json --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT" --confirm-write-authority
 python3 scripts/smoke.py --mode active --config cluster-dr.yaml --kubeconfig "$KUBECONFIG" --execute --confirm-project "$DR_PROJECT"
@@ -148,7 +147,7 @@ HTTPRoute의 현재 generation에 대해 Accepted·ResolvedRefs가 True인지 �
 
 새 차트는 각 앱에 HPA(CPU 70%, 최소 2·최대 6)와 PDB(`minAvailable: 1`)를 만듭니다. HPA 사용 시 Deployment에 replicas를 선언하지 않으며, HPA를 끄면 `replicas`를 사용합니다. 존에는 `DoNotSchedule` 분산과 `nodeTaintsPolicy: Honor`, 노드에는 부드러운 분산을 적용합니다. 앱 `prepare` 상태에는 HPA/PDB도 생성하지 않습니다. 새 노드 풀 예제는 3존을 사용하고 activate 이후 존별 최소 1·최대 3개로 확장합니다. 실제 처리량을 보장하는 수치는 아니므로 quota·Pod requests·DB 연결 수를 함께 검증합니다.
 
-`standby`의 노드 0 전환은 클러스터 autoscaler를 먼저 끕니다. 남아 있는 HPA가 직접 노드를 만들지는 않습니다. PDB는 관리 작업을 지연시킬 수 있으므로 트래픽이 없다는 확인과 노드 축소 완료 확인이 필요합니다.
+이 단계에 오기 전에 activation 1차 apply, `cluster.py create`, Workload Identity 2차 apply, GitOps bootstrap이 끝나야 합니다. `standby`는 리허설 중 일시 중단에만 사용하며 정상 failback에서는 무트래픽·데이터 보존 확인 뒤 GKE를 삭제합니다.
 
 **인터넷이 되는 운영자 PC**에서 DNS 전환 전 검사:
 
@@ -158,7 +157,7 @@ curl --resolve emr.your-domain.example:443:GCP_GLOBAL_IP https://emr.your-domain
 
 브라우저 테스트는 운영자 PC hosts override 또는 별도 리허설 도메인을 이용합니다. NAT가 없는 Bastion에서 공용 LB에 curl을 보내는 검사는 이 네트워크의 외부 접속 검사가 아닙니다. 로그인 → 환자 조회/접수 → 진료 저장/완료 → 수기 진단서 저장/PDF 조회를 확인하고 AI 제한도 확인합니다. 이 기능 검증을 마친 후 Route 53 A 레코드를 사람이 전환합니다.
 
-서비스 안정화 후 이전 차트/이미지 버전으로 되돌릴 때도 DB 스키마·데이터 호환성을 확인합니다. `helm rollback`이 DB나 파일을 과거로 복원하지는 않습니다. failback은 AWS를 새 standby로 복구 → GCP 변경 데이터·파일 역동기화 → GCP 쓰기 정지 → 최종 동기화·업무 검증 → Route 53 복귀 순서로 수행합니다. 상세 결정 항목은 [기존 런북](runbook.md)의 failback 절을 따릅니다.
+서비스 안정화 후 이전 차트/이미지 버전으로 되돌릴 때도 DB 스키마·데이터 호환성을 확인합니다. `helm rollback`이 DB나 파일을 과거로 복원하지는 않습니다. failback은 AWS 복구 → GCP 변경 데이터·파일 역동기화 → GCP 쓰기 정지 → 최종 동기화·업무 검증 → Route 53 복귀 → GKE 삭제 → Pilot Light Terraform 복귀 순서로 수행합니다. 상세 결정 항목은 [기존 런북](runbook.md)의 failback 절을 따릅니다.
 
 ## 참고 문서
 

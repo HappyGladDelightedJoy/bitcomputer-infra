@@ -1,4 +1,5 @@
 resource "google_compute_address" "bastion" {
+  count        = var.bastion_enabled ? 1 : 0
   project      = var.project_id
   name         = "${var.name}-bastion"
   region       = var.region
@@ -8,6 +9,7 @@ resource "google_compute_address" "bastion" {
 }
 
 resource "google_compute_instance" "bastion" {
+  count                     = var.bastion_enabled ? 1 : 0
   project                   = var.project_id
   name                      = "${var.name}-bastion"
   zone                      = var.zone
@@ -23,7 +25,7 @@ resource "google_compute_instance" "bastion" {
   }
   network_interface {
     subnetwork = var.subnetwork
-    network_ip = google_compute_address.bastion.address
+    network_ip = google_compute_address.bastion[0].address
   }
   metadata = {
     enable-oslogin         = "TRUE"

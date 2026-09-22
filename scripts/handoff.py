@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTEXT_KEYS = {'environment', 'stage', 'account_id', 'region', 'cluster_name', 'project_name', 'source_sha', 'plan_run_id'}
 BASE_OUTPUTS = ('vpc_id', 'private_app_subnet_ids', 'rds_address', 'redis_primary_endpoint',
                 'mq_amqps_endpoint', 'rds_master_user_secret_arn', 'mq_secret_arn', 'efs_id',
+                'efs_failback_access_points',
                 'argocd_capability_role_arn', 'argocd_cluster_arn', 'argocd_gitops_repo_url',
                 'logs_bucket', 'backup_selection_tag', 'alb_access_log_attributes', 'deployment_contract')
 CLUSTER_OUTPUTS = ('karpenter_controller_role_arn', 'karpenter_node_instance_profile_name', 'karpenter_interruption_queue_name')
@@ -101,6 +102,11 @@ def validate(outputs, context):
     for key in ('rds_master_user_secret_arn', 'mq_secret_arn'):
         pattern(result[key], rf'arn:aws:secretsmanager:{region}:{account}:secret:[A-Za-z0-9/_+=.@!-]+', key)
     pattern(result['efs_id'], r'fs-[a-f0-9]+', 'EFS ID')
+    access_points = result['efs_failback_access_points']
+    ensure(isinstance(access_points, dict) and set(access_points) == {'images', 'certificates'},
+           'Invalid EFS failback access point fields')
+    for name, access_point_id in access_points.items():
+        pattern(access_point_id, r'fsap-[a-f0-9]+', f'{name} EFS access point ID')
     for key in ('argocd_capability_role_arn', 'karpenter_controller_role_arn'):
         if key in result:
             role_arn(result[key], context, key)
@@ -153,6 +159,7 @@ def update_values(values, outputs, context, settings=None):
         result.setdefault('externalSecrets', {}).setdefault(target, {})['secretArn'] = data[key]
     result['externalSecrets'].setdefault('app', {})['secretName'] = f'{context["project_name"]}/{context["environment"]}/app'
     result.setdefault('storage', {}).setdefault('efs', {})['fileSystemId'] = data['efs_id']
+    result['storage']['efs']['accessPoints'] = copy.deepcopy(data['efs_failback_access_points'])
     tag = data['backup_selection_tag']
     result['storage']['ebsBackupTag'] = f'{tag["key"]}={tag["value"]}'
     gateway = result.setdefault('gateway', {})

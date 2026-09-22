@@ -20,7 +20,7 @@ TOOLS = {
     'kubectl': 'kubectl',
     'helm': 'helm',
 }
-PACKAGES = {'nfs-common', 'google-guest-agent', 'google-compute-engine-oslogin', 'ca-certificates'}
+PACKAGES = {'nfs-common', 'rsync', 'google-guest-agent', 'google-compute-engine-oslogin', 'ca-certificates'}
 DESTINATION = Path('/opt/bastion-tools')
 PYTHON_SITE_PACKAGES = Path('/usr/local/lib/python3.11/dist-packages')
 
@@ -73,7 +73,7 @@ def validate_manifest(manifest):
             not all(isinstance(name, str) and name.endswith('.deb') and
                     safe_relative_path(name).parts[0:2] == ('offline', 'deb') for name in debs)):
         raise ValueError('debs must be unique reviewed packages under offline/deb')
-    required_debs = {'nfs-common', 'libevent-core-2.1-7'}
+    required_debs = {'nfs-common', 'libevent-core-2.1-7', 'rsync'}
     missing_debs = {
         package for package in required_debs
         if not any(PurePosixPath(name).name.startswith(f'{package}_') for name in debs)
@@ -170,6 +170,7 @@ def validate_system(manifest, runner=run):
         if actual != 'install ok installed|' + version:
             raise ValueError(f'{package}: expected installed {version}, found {actual}')
     runner(['mount.nfs', '-V'])
+    runner(['rsync', '--version'])
 
 
 def install_bundle(root, manifest):

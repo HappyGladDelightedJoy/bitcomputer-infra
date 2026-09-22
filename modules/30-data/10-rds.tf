@@ -22,6 +22,15 @@ resource "aws_db_parameter_group" "main" {
     }
   }
 
+  dynamic "parameter" {
+    for_each = var.enable_failback_target ? [1] : []
+    content {
+      name         = "local_infile"
+      value        = "1"
+      apply_method = "immediate"
+    }
+  }
+
   parameter {
     name  = "log_output"
     value = "FILE"

@@ -59,9 +59,9 @@ root output `handoff`의 값은 다음 형식이다. 값이 없는 선택 리소
 
 ## GKE 작업 경계
 
-`cluster.py`는 `plan`, `create`, `credentials`, `activate`, `standby`, `status`를 제공한다. 기본은 출력만 하는 plan이며 변경 명령에는 `--execute --confirm-project`가 필요하다. standby에는 `--confirm-no-production-traffic`도 필요하다. SSH 인바운드 정책과 별개로 제어 영역의 외부 IP 접근을 비활성화한다.
+`cluster.py`는 `plan`, `create`, `credentials`, `activate`, `standby`, `status`, `delete`를 제공한다. 기본은 출력만 하며 변경 명령에는 `--execute --confirm-project`가 필요하다. standby와 delete에는 `--confirm-no-production-traffic`, delete에는 `--confirm-failback-complete`도 필요하다. SSH 인바운드 정책과 별개로 제어 영역의 외부 IP 접근을 비활성화한다.
 
-regional GKE의 노드 수가 존별 수임을 설정과 화면에 표시한다. standby는 autoscaling을 비활성화한 뒤 0으로 줄인다. 별도 node pool이나 cluster-level NAP가 있으면 중단한다. activate는 정해진 수로 확장하고 명시적으로 선택한 autoscaling 정책을 설정한다. 생성 시 같은 이름의 클러스터가 있으면 무조건 수정하지 않고 배치·보안·identity를 확인한다. 조회 오류를 리소스 없음으로 취급하지 않는다.
+regional GKE의 노드 수가 존별 수임을 설정과 화면에 표시한다. strict Pilot Light에는 클러스터가 없으며 DR 때 create한다. standby는 리허설 중 autoscaling을 끄고 0으로 줄이는 임시 기능이고, 정상 failback은 delete로 control plane까지 제거한다. 별도 node pool이나 cluster-level NAP가 있으면 standby를 중단한다. 생성 시 같은 이름의 클러스터가 있으면 무조건 수정하지 않고 배치·보안·identity를 확인한다. 조회 오류를 리소스 없음으로 취급하지 않는다.
 
 ## 검증
 

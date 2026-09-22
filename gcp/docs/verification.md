@@ -88,7 +88,7 @@ ESO 2.1.0 이미지에서 수정 가능한 Critical `CVE-2026-33186`이 확인�
 코드 리뷰에서 발견한 두 문제를 회귀 테스트로 재현하고 수정했습니다.
 
 - 구버전 Ready Pod가 새 Pod의 준비 실패를 가릴 수 있던 rollout 판정: 전체/갱신/Ready/Available replica 일치를 확인합니다.
-- NAP가 켜진 클러스터가 standby 뒤 노드를 다시 만들 수 있던 문제: NAP 활성 상태의 클러스터 재사용·조작을 거절합니다.
+- NAP가 켜진 클러스터가 관리 범위를 벗어나는 문제: NAP 활성 상태의 클러스터 재사용·조작을 거절합니다.
 
 Bastion 고정 내부 IP, Filestore 초기 소유권 설정용 관리자 /32, Basic Filestore의 export 대역 중복 금지, 외부 SQL의 사설 source 주소·민감값 출력 금지도 검사했습니다. 서비스 확장에서는 모듈 주소 이동, 인증서·Cloud Armor, Redis CA/SQL Proxy 설정, 프론트에 DB secret 미주입, replica 배포 차단, 활성 릴리스의 prepare 덮어쓰기 거절, namespace 불일치 거절을 검증했습니다.
 

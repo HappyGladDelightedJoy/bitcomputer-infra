@@ -33,13 +33,24 @@ resource "google_sql_database_instance" "mysql" {
     }
 
     backup_configuration {
-      enabled            = true
-      binary_log_enabled = true
-      start_time         = "18:00"
+      enabled                        = true
+      binary_log_enabled             = true
+      start_time                     = "18:00"
+      transaction_log_retention_days = var.transaction_log_retention_days
       backup_retention_settings {
         retained_backups = 7
         retention_unit   = "COUNT"
       }
+    }
+
+    database_flags {
+      name  = "binlog_row_image"
+      value = "full"
+    }
+
+    database_flags {
+      name  = "binlog_expire_logs_seconds"
+      value = tostring(var.binlog_expire_logs_seconds)
     }
 
     maintenance_window {

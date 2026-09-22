@@ -12,6 +12,7 @@
   },
   "os_packages": {
     "nfs-common": "REPLACE_DPKG_VERSION",
+    "rsync": "REPLACE_DPKG_VERSION",
     "google-guest-agent": "REPLACE_DPKG_VERSION",
     "google-compute-engine-oslogin": "REPLACE_DPKG_VERSION",
     "ca-certificates": "REPLACE_DPKG_VERSION"
@@ -21,6 +22,7 @@
     "debs": [
       "offline/deb/REPLACE_LIBEVENT_CORE_2_1_7_PACKAGE.deb",
       "offline/deb/REPLACE_NFS_COMMON_PACKAGE.deb"
+      ,"offline/deb/REPLACE_RSYNC_PACKAGE.deb"
     ]
   },
   "files": {
@@ -31,5 +33,6 @@
     "offline/python/REPLACE_REVIEWED_PYYAML_6_0_3_WHEEL.whl": "REPLACE_VERIFIED_SHA256",
     "offline/deb/REPLACE_LIBEVENT_CORE_2_1_7_PACKAGE.deb": "REPLACE_VERIFIED_SHA256",
     "offline/deb/REPLACE_NFS_COMMON_PACKAGE.deb": "REPLACE_VERIFIED_SHA256"
+    ,"offline/deb/REPLACE_RSYNC_PACKAGE.deb": "REPLACE_VERIFIED_SHA256"
   }
 }

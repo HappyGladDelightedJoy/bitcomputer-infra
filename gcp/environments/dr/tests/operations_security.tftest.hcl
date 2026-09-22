@@ -37,7 +37,11 @@ run "invalid_profile" {
 
 run "waf_preview" {
   command = plan
-  variables { service_domain = "emr.example.com" }
+  variables {
+    bastion_enabled = true
+    edge_enabled    = true
+    service_domain  = "emr.example.com"
+  }
   assert {
     condition     = length(module.platform.waf_rules) == 2 && alltrue([for rule in module.platform.waf_rules : rule.preview && rule.action == "deny(403)" && rule.priority < 1000 && strcontains(rule.expression, "'sensitivity': 1")])
     error_message = "SQLi/XSS must precede throttle and begin in preview at sensitivity 1."
@@ -51,6 +55,8 @@ run "waf_preview" {
 run "waf_enforcement" {
   command = plan
   variables {
+    bastion_enabled = true
+    edge_enabled    = true
     service_domain  = "emr.example.com"
     waf_preview     = false
     waf_sensitivity = 2

@@ -13,6 +13,7 @@ variables {
   vpc_endpoint_security_group_id = "sg-0123456789abcdef0"
   eks_cluster_name               = "emr-test"
   rds_replication_cidrs          = ["10.90.0.0/16"]
+  efs_failback_cidrs             = ["10.91.0.10/32"]
 }
 run "replication_opens_only_mysql_without_expanding_app_subnets" {
   command = plan
@@ -26,6 +27,11 @@ run "replication_opens_only_mysql_without_expanding_app_subnets" {
     override_during = plan
     values          = { id = "sg-11111111" }
   }
+  override_resource {
+    target          = aws_security_group.data["efs"]
+    override_during = plan
+    values          = { id = "sg-22222222" }
+  }
   assert {
     condition = (
       length(aws_vpc_security_group_ingress_rule.rds_replication) == 1 &&
@@ -36,5 +42,13 @@ run "replication_opens_only_mysql_without_expanding_app_subnets" {
       alltrue([for rule in aws_vpc_security_group_ingress_rule.data_from_private_app : rule.cidr_ipv4 != "10.90.0.0/16"])
     )
     error_message = "Replication must not grant GCP access to Redis, MQ or EFS."
+  }
+  assert {
+    condition = (
+      length(aws_vpc_security_group_ingress_rule.efs_failback) == 1 &&
+      aws_vpc_security_group_ingress_rule.efs_failback["10.91.0.10/32"].from_port == 2049 &&
+      aws_vpc_security_group_ingress_rule.efs_failback["10.91.0.10/32"].security_group_id == "sg-22222222"
+    )
+    error_message = "File failback must open only EFS NFS and remain separate from RDS replication."
   }
 }

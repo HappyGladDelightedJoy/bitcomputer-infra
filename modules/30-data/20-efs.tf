@@ -37,3 +37,29 @@ resource "aws_efs_mount_target" "main" {
   subnet_id       = each.value
   security_groups = [var.efs_security_group_id]
 }
+
+
+# Failback 파일 복사는 EFS 루트의 고정 경로에 쓰고, Kubernetes는 같은 경로를
+# access point로 마운트한다. 동적 provisioner의 임의 디렉터리에 의존하지 않는다.
+resource "aws_efs_access_point" "failback" {
+  for_each       = toset(["images", "certificates"])
+  file_system_id = aws_efs_file_system.main.id
+
+  posix_user {
+    uid = 1000
+    gid = 1000
+  }
+
+  root_directory {
+    path = "/${each.key}"
+    creation_info {
+      owner_uid   = 1000
+      owner_gid   = 1000
+      permissions = "0755"
+    }
+  }
+
+  tags = merge(var.common_tags, {
+    Name = "${var.name_prefix}-${each.key}"
+  })
+}

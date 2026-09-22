@@ -36,6 +36,22 @@ class TerraformLayoutTests(unittest.TestCase):
         self.assertNotIn('resource "google_sql_source_representation_instance"', source)
         self.assertNotIn("master_instance_name", source)
 
+    def test_cloud_sql_retains_full_row_binlogs_for_failback(self):
+        source = (ROOT / "modules" / "30-sql" / "10-sql.tf").read_text(encoding="utf-8")
+        self.assertIn('name  = "binlog_row_image"', source)
+        self.assertIn('value = "full"', source)
+        self.assertIn('name  = "binlog_expire_logs_seconds"', source)
+        self.assertIn('transaction_log_retention_days = var.transaction_log_retention_days', source)
+
+    def test_strict_pilot_light_and_activation_profiles_are_explicit(self):
+        deployment = ROOT / "deployment" / "dr"
+        pilot = (deployment / "pilot-light.tfvars.example").read_text(encoding="utf-8")
+        active = (deployment / "activation.tfvars.example").read_text(encoding="utf-8")
+        for setting in ("bastion_enabled", "edge_enabled", "redis_enabled", "filestore_enabled", "gitops_enabled"):
+            self.assertRegex(pilot, rf"(?m)^{setting}\s*=\s*false$")
+            self.assertRegex(active, rf"(?m)^{setting}\s*=\s*true$")
+        self.assertNotIn("google_container_cluster", "\n".join(path.read_text(encoding="utf-8") for path in ROOT.rglob("*.tf")))
+
 
 if __name__ == "__main__":
     unittest.main()

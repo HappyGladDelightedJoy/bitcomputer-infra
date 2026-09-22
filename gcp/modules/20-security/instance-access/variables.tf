@@ -2,6 +2,11 @@ variable "bastion_name" {
   type = string
 }
 
+variable "enabled" {
+  type    = bool
+  default = false
+}
+
 variable "operator_members" {
   type        = set(string)
   description = "IAP/OS Login 운영자 IAM user 또는 group."

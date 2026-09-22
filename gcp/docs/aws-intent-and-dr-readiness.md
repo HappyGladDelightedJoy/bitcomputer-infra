@@ -59,7 +59,7 @@ RDS의 초기 데이터·ROW binlog → DMS continuous job → 기존의 빈 Clo
 | 플랫폼 이미지·차트 | AR mirror의 SQL Proxy/ESO, AR charts의 DR/ESO 차트 | immutable 버전·digest와 chart/values 일치 |
 | 운영 도구 | Bastion 이미지, gcloud/Helm/kubectl 및 GCS 도구 묶음 | GitHub·공용 패키지 저장소 다운로드 없이 활성화 |
 
-파일 동기화는 DB와 원자적으로 이루어지지 않는다. 사전 전체 복사 후 변경분을 주기적으로 옮기고, immutable 파일명을 사용하거나 덮어쓰기·삭제의 처리 규칙을 정해야 한다. 초기에는 삭제 전파를 자동 적용하지 않는다. source EFS/PVC 실제 위치를 확인한 뒤 VPN으로 제한된 파일 복사 경로를 구성하거나 GCS의 보존된 사본을 준비한다. node 0 상태에서도 돌아갈 실행 주체가 필요하다. Bastion을 작업 서버로 사용할 경우 운영 접속과 작업의 IAM·프로세스·자원 경합을 분리해서 검토한다. 이번 코드가 파일 복제 서비스를 설치한 것은 아니다.
+파일 동기화는 DB와 원자적으로 이루어지지 않는다. 사전 전체 복사 후 변경분을 주기적으로 옮기고, immutable 파일명을 사용하거나 덮어쓰기·삭제의 처리 규칙을 정해야 한다. 초기에는 삭제 전파를 자동 적용하지 않는다. source EFS/PVC 실제 위치를 확인한 뒤 VPN으로 제한된 파일 복사 경로를 구성하거나 GCS의 보존된 사본을 준비한다. strict Pilot Light에는 GKE와 Bastion이 없으므로 연속 파일 복제가 필요하면 별도 관리형 실행 주체나 외부 작업 절차를 정해야 한다. 이번 코드가 파일 복제 서비스를 설치한 것은 아니다.
 
 ## 사람이 승인하는 전환과 복귀
 

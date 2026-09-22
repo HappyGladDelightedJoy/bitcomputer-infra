@@ -14,6 +14,8 @@ run "edge_off_by_default" {
 run "service_edge" {
   command = plan
   variables {
+    bastion_enabled                   = true
+    edge_enabled                      = true
     service_domain                    = "emr.example.com"
     sql_enabled                       = true
     redis_enabled                     = true

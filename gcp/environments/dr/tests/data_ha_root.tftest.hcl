@@ -6,7 +6,10 @@ variables {
 }
 run "regional_handoff" {
   command = plan
-  variables { filestore_enabled = true }
+  variables {
+    bastion_enabled   = true
+    filestore_enabled = true
+  }
   assert {
     condition     = output.service_handoff.filestore_location == "asia-northeast3" && output.service_handoff.filestore_zone == "asia-northeast3-a"
     error_message = "New location must coexist with the legacy zone field."
@@ -15,6 +18,7 @@ run "regional_handoff" {
 run "legacy_handoff" {
   command = plan
   variables {
+    bastion_enabled   = true
     filestore_enabled = true
     filestore_tier    = "BASIC_HDD"
   }

@@ -28,6 +28,9 @@ storage:
   efs:
     # 테라폼 output efs_id
     fileSystemId: "REPLACE-efs_id"
+    accessPoints:
+      images: "fsap-00000000000000000"
+      certificates: "fsap-11111111111111111"
 
 serviceAccounts:
   llmGateway:

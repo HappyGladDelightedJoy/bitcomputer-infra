@@ -474,3 +474,9 @@ variable "enable_external_replication" {
     error_message = "RDS binlog 복제에는 1일 이상의 자동 백업 보관 기간이 필요합니다."
   }
 }
+
+variable "enable_failback_target" {
+  description = "GCP Cloud SQL에서 AWS RDS로 되돌릴 DMS target 설정을 활성화합니다."
+  type        = bool
+  default     = false
+}

@@ -9,16 +9,16 @@ AWS 운영 방식과 맞춰 로컬에서 Terraform을 실행하고, IAP로 접�
 | 대상 | 생성·관리 주체 | Pilot Light에서 유지 |
 | --- | --- | --- |
 | API, state/tools GCS, Artifact Registry 3개, Bastion 이미지 전용 VPC·IAM | `00-bootstrap` Terraform | 유지 |
-| VPC, Private Google Access, PSA, IAM, Bastion | `environments/dr` Terraform | 유지 |
+| VPC, Private Google Access, PSA, IAM | `environments/dr` Terraform | 유지 |
 | HA VPN, 빈 Cloud SQL destination, Google DMS 연속 복제 | 같은 `gcp/dr` state의 Pilot Light 모듈 | 장애 전 생성·동기화 유지 |
-| Redis, Filestore | 같은 state의 활성화 데이터 모듈 | 기본값 false, DR 활성화 준비 시 생성 |
-| GKE Standard regional cluster / default-pool | Bastion의 `scripts/cluster.py` → gcloud | 클러스터 유지, 노드 0개 |
-| 글로벌 IP·인증서·Cloud Armor | DR Terraform의 platform 모듈 | 사전 준비, DNS 전환은 수동 |
-| Git 연결·읽기 IAM | DR `45-gitops` 모듈 + proxy 활성화 스크립트 | 관리형 연결 유지 |
-| 앱, ESO, Gateway/HTTPRoute, PVC | Argo CD, GitOps `charts/emr-gcp-dr` | appEnabled=false, 노드 0이면 Argo/ESO도 중지 |
+| Bastion, Redis, Filestore | 같은 state의 활성화 모듈 | 평상시 없음, DR 선언 후 1차 apply로 생성 |
+| GKE Standard regional cluster / default-pool | Bastion의 `scripts/cluster.py` → gcloud | 평상시 없음, DR 때 생성하고 failback 뒤 삭제 |
+| 글로벌 IP·인증서·Cloud Armor | DR Terraform의 platform 모듈 | DR 선언 후 생성, DNS 전환은 수동 |
+| Git 연결·읽기 IAM | DR `45-gitops` 모듈 + proxy 활성화 스크립트 | DR 선언 후 생성 |
+| 앱, ESO, Gateway/HTTPRoute, PVC | Argo CD, GitOps `charts/emr-gcp-dr` | GKE 생성 뒤 bootstrap, appEnabled는 사람이 승인 |
 | DB 승격·Route 53 변경·역방향 데이터 이관 | 운영자 | 자동 실행하지 않음 |
 
-노드가 0개여도 GKE 제어 영역, SQL, VPN, 저장소 등은 비용이 발생합니다. API·DB·인증서·이미지·데이터 복제를 처음 준비하는 작업은 장애 전에 끝내야 합니다.
+엄격한 Pilot Light에서는 GKE 제어 영역과 Bastion도 유지하지 않습니다. SQL·VPN·DMS·저장소 비용은 계속 발생합니다. API, 이미지·차트, 시크릿·파일 복구 자산과 데이터 복제 준비는 장애 전에 끝내고, GKE·edge·GitOps 런타임은 DR 선언 후 만듭니다.
 
 ```text
 gcp/
@@ -36,13 +36,14 @@ gcp/
 │  └─ 66-filestore/       # 활성화 시 공유 파일 저장소
 ├─ environments/dr/      # 30~34 Pilot Light, 60~90 활성화, 단일 gcp/dr state
 ├─ gke/cluster-dr.yaml   # AWS eksctl YAML에 대응하는 클러스터 설정 템플릿
+├─ deployment/dr/        # 같은 gcp/dr state에 적용할 pilot-light/activation 스위치
 ├─ deployment/           # 릴리스/DR 증거 입력 예제; 차트는 GitOps 소유
 ├─ scripts/              # handoff, GKE, 미러링, ESO 설정, 앱 배포, smoke
 ├─ tests/                # Python 단위 테스트
 └─ docs/runbook.md        # 최초 구축 → 대기 → failover → failback
 ```
 
-State는 `gcp/bootstrap`, `gcp/dr` 두 prefix로 분리합니다. GKE는 Terraform state 밖에서 gcloud가 관리하므로 `terraform destroy`가 GKE를 정리하지 않습니다. 같은 GKE를 Terraform에 중복 선언하지 마세요.
+State는 `gcp/bootstrap`, `gcp/dr` 두 prefix로 분리합니다. Pilot Light와 activation은 별도 state가 아니라 같은 `gcp/dr` state에 서로 다른 입력 overlay를 적용합니다. GKE는 Terraform state 밖에서 gcloud가 관리하므로 failback 때 `cluster.py delete`를 별도로 실행해야 하며, 같은 GKE를 Terraform에 중복 선언하지 않습니다.
 
 ## 실행 전 준비
 

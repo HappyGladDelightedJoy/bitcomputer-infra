@@ -3,6 +3,18 @@ variable "app_cidr" {
   default = "10.80.0.0/20"
 }
 
+variable "bastion_enabled" {
+  type        = bool
+  default     = false
+  description = "DR activation에서만 private Bastion을 생성합니다."
+}
+
+variable "edge_enabled" {
+  type        = bool
+  default     = false
+  description = "DR activation에서만 HTTPS edge 기반을 생성합니다."
+}
+
 variable "bastion_image" {
   type        = string
   description = "검증된 도구가 설치된 immutable custom image self-link; family는 금지합니다."

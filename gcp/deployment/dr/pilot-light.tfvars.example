@@ -1,0 +1,7 @@
+# 같은 gcp/dr state에 겹쳐 적용하는 비민감 수명주기 입력입니다.
+bastion_enabled  = false
+edge_enabled     = false
+redis_enabled    = false
+filestore_enabled = false
+gitops_enabled   = false
+enable_workload_identity_bindings = false

@@ -60,7 +60,7 @@ class Base(unittest.TestCase):
 
 
 class WriterTests(Base):
-    def test_a_rebuild_rewrites_the_eight_values_six_urls_and_the_vpc(self):
+    def test_a_rebuild_rewrites_the_values_six_urls_and_the_vpc(self):
         plan = self.plan()
         what = sorted(item[1] for item in plan.changes)
         self.assertEqual(what.count('repoURL'), 6)
@@ -76,6 +76,8 @@ class WriterTests(Base):
         self.assertEqual(values['config']['MYSQL_HOST'], 'database.example.amazonaws.com')
         self.assertEqual(values['config']['SPRING_RABBITMQ_HOST'], 'broker.mq.ap-northeast-2.amazonaws.com')
         self.assertEqual(values['storage']['efs']['fileSystemId'], 'fs-123abc')
+        self.assertEqual(values['storage']['efs']['accessPoints'],
+                         {'images': 'fsap-123abc', 'certificates': 'fsap-456def'})
         self.assertEqual(values['serviceAccounts']['llmGateway']['roleArn'], role_settings()['llm_gateway_role_arn'])
         lbc = self.load(gitops_values.LBC)
         self.assertEqual(lbc['spec']['source']['helm']['valuesObject']['vpcId'], 'vpc-123abc')
@@ -205,8 +207,12 @@ class RefusalTests(Base):
 
     def test_a_flow_mapping_is_not_guessed_at(self):
         path = self.gitops / VALUES
-        text = self.text(VALUES).replace('  efs:\n    # 테라폼 output efs_id\n    fileSystemId: "fs-0ead07f1826b1dcff"',
-                                         '  efs: { fileSystemId: "fs-0ead07f1826b1dcff" }')
+        text = self.text(VALUES).replace(
+            '  efs:\n    # 테라폼 output efs_id\n    fileSystemId: "fs-0ead07f1826b1dcff"\n'
+            '    accessPoints:\n      images: "fsap-00000000000000000"\n'
+            '      certificates: "fsap-11111111111111111"',
+            '  efs: { fileSystemId: "fs-0ead07f1826b1dcff", accessPoints: { images: '
+            '"fsap-00000000000000000", certificates: "fsap-11111111111111111" } }')
         path.write_text(text, encoding='utf-8')
         with self.assertRaises(ValueError) as caught:
             self.plan()

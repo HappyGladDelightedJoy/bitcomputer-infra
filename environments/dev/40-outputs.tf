@@ -45,6 +45,11 @@ output "efs_id" {
   value       = module.data.efs_id
 }
 
+output "efs_failback_access_points" {
+  description = "공통 handoff 계약의 images/certificates EFS access point ID"
+  value       = module.data.efs_failback_access_points
+}
+
 output "xray_bucket" {
   description = "X-Ray 코퍼스·모델 S3 버킷 이름"
   value       = module.data.xray_bucket

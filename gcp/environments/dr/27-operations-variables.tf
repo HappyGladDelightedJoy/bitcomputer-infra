@@ -8,6 +8,22 @@ variable "bastion_iam_profile" {
   }
 }
 
+variable "bastion_enabled" {
+  type        = bool
+  default     = false
+  description = "엄격한 Pilot Light에서는 false, DR activation에서 true."
+}
+
+variable "edge_enabled" {
+  type        = bool
+  default     = false
+  description = "HTTPS edge 기반은 DR activation에서만 생성합니다."
+  validation {
+    condition     = !var.edge_enabled || (var.bastion_enabled && var.service_domain != null)
+    error_message = "edge_enabled=true에는 bastion_enabled=true와 service_domain이 필요합니다."
+  }
+}
+
 variable "waf_preview" {
   type        = bool
   default     = true

@@ -74,6 +74,36 @@ class ClusterTests(unittest.TestCase):
             execute_operation(config(), "standby", cloud, confirm_project="emr-dr-example")
         self.assertEqual(cloud.calls, [])
 
+    def test_delete_requires_failback_and_no_traffic_confirmations(self):
+        cloud = FakeCloud([])
+        with self.assertRaisesRegex(ConfigError, "failback-complete"):
+            execute_operation(
+                config(), "delete", cloud,
+                confirm_project="emr-dr-example",
+                confirm_no_production_traffic=True,
+            )
+        self.assertEqual(cloud.calls, [])
+
+        with self.assertRaisesRegex(ConfigError, "production-traffic"):
+            execute_operation(
+                config(), "delete", cloud,
+                confirm_project="emr-dr-example",
+                confirm_failback_complete=True,
+            )
+        self.assertEqual(cloud.calls, [])
+
+    def test_delete_removes_existing_cluster_after_both_confirmations(self):
+        cloud = FakeCloud([live_cluster(), {}])
+        result = execute_operation(
+            config(), "delete", cloud,
+            confirm_project="emr-dr-example",
+            confirm_no_production_traffic=True,
+            confirm_failback_complete=True,
+        )
+        self.assertEqual(result, {"result": "deleted", "cluster": "emr-platform-dr"})
+        self.assertIn("delete", cloud.calls[1])
+        self.assertIn("--quiet", cloud.calls[1])
+
     def test_permission_error_is_not_treated_as_absent_cluster(self):
         cloud = FakeCloud([CommandError("permission denied")])
         with self.assertRaises(CommandError):
@@ -167,6 +197,12 @@ class ClusterTests(unittest.TestCase):
             main(["standby", "--config", "not-read.json"])
         execute.assert_not_called()
         self.assertIn("--num-nodes=0", output.getvalue())
+
+    def test_delete_dry_run_prints_cluster_delete_command(self):
+        with patch("cluster.read_config", return_value=config()), patch("cluster.execute_operation") as execute, patch("sys.stdout", new_callable=io.StringIO) as output:
+            main(["delete", "--config", "not-read.json"])
+        execute.assert_not_called()
+        self.assertIn("clusters delete", output.getvalue())
 
 
 if __name__ == "__main__":

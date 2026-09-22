@@ -28,6 +28,7 @@ class ImageBundleTests(unittest.TestCase):
                          'kubectl': 'v1.34.1', 'helm': 'v3.19.0',
                          'python': '3.11.9', 'pyyaml': '6.0.3'},
             'os_packages': {'nfs-common': '1:2.6.2-4',
+                            'rsync': '3.2.7-1',
                             'google-guest-agent': '20250901.00-0',
                             'google-compute-engine-oslogin': '20250901.00-0',
                             'ca-certificates': '20250419'},
@@ -37,6 +38,7 @@ class ImageBundleTests(unittest.TestCase):
                     'offline/deb/libevent-core-2.1-7_2.1.12-stable-8_amd64.deb',
                     'offline/deb/libnfsidmap1_1%3a2.6.2-4_amd64.deb',
                     'offline/deb/nfs-common_1%3a2.6.2-4_amd64.deb',
+                    'offline/deb/rsync_3.2.7-1_amd64.deb',
                 ],
             },
             'files': {},
@@ -117,6 +119,7 @@ class ImageBundleTests(unittest.TestCase):
             ('kubectl', 'version', '--client=true', '-o', 'json'): '{"clientVersion":{"gitVersion":"v1.34.1"}}',
             ('helm', 'version', '--template', '{{.Version}}'): 'v3.19.0',
             ('mount.nfs', '-V'): 'mount.nfs: (linux nfs-utils 2.6.2)',
+            ('rsync', '--version'): 'rsync  version 3.2.7  protocol version 31',
         }
         for package, version in self.manifest['os_packages'].items():
             outputs[('dpkg-query', '-W', '-f=${Status}|${Version}', package)] = 'install ok installed|' + version
@@ -153,7 +156,7 @@ class ImageBundleTests(unittest.TestCase):
             self.module.install_pyyaml_wheel(wheel, self.root / 'unsafe-site')
 
     def test_missing_required_debs_are_rejected(self):
-        for missing_package in ['nfs-common', 'libevent-core']:
+        for missing_package in ['nfs-common', 'libevent-core', 'rsync']:
             manifest = copy.deepcopy(self.manifest)
             manifest['offline_packages']['debs'] = [
                 path for path in manifest['offline_packages']['debs']

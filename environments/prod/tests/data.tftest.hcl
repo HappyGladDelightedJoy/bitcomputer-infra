@@ -28,6 +28,19 @@ run "external_replication_rejects_disabled_binlogs" {
   expect_failures = [var.enable_external_replication]
 }
 
+run "failback_target_prepares_dms_secret_without_secret_value" {
+  command = plan
+  module { source = "../../modules/30-data" }
+  variables { enable_failback_target = true }
+  assert {
+    condition = (
+      one(aws_secretsmanager_secret.dms_failback_target).name == "emr-test/failback/dms-target" &&
+      anytrue([for p in aws_db_parameter_group.main.parameter : p.name == "local_infile" && p.value == "1"])
+    )
+    error_message = "Failback preparation must create only secret metadata and enable the RDS target parameter."
+  }
+}
+
 variables {
   name_prefix                   = "emr-test"
   common_tags                   = { Environment = "test" }

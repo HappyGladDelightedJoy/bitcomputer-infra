@@ -1,5 +1,5 @@
 resource "google_compute_instance_iam_member" "oslogin" {
-  for_each      = var.operator_members
+  for_each      = var.enabled ? var.operator_members : toset([])
   project       = var.project_id
   zone          = var.zone
   instance_name = var.bastion_name
@@ -8,7 +8,7 @@ resource "google_compute_instance_iam_member" "oslogin" {
 }
 
 resource "google_iap_tunnel_instance_iam_member" "ssh" {
-  for_each = var.operator_members
+  for_each = var.enabled ? var.operator_members : toset([])
   project  = var.project_id
   zone     = var.zone
   instance = var.bastion_name

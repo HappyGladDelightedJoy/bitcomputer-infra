@@ -26,7 +26,7 @@ class YamlConfigTests(unittest.TestCase):
             expected = build_config({'handoff': {'value': HANDOFF}}, DEPLOYMENT)
             self.assertEqual(read_config(target), expected)
             self.assertTrue(target.read_text(encoding='utf-8').startswith('schema_version:'))
-            for operation in ('create', 'activate', 'standby', 'credentials', 'status'):
+            for operation in ('create', 'activate', 'standby', 'credentials', 'status', 'delete'):
                 with self.subTest(operation=operation), patch('cluster.run_json') as cloud, contextlib.redirect_stdout(io.StringIO()):
                     cluster_main([operation, '--config', str(target)])
                     cloud.assert_not_called()

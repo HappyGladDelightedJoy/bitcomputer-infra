@@ -24,7 +24,7 @@ module "filestore" {
   network        = module.network.network
   psa_range_name = module.network.psa_range_name
   client_cidrs   = [var.app_cidr, var.pod_cidr]
-  admin_cidr     = "${module.platform.bastion_private_ip}/32"
+  admin_cidr     = var.filestore_enabled && module.platform.bastion_private_ip != null ? "${module.platform.bastion_private_ip}/32" : null
   enabled        = var.filestore_enabled
   tier           = var.filestore_tier
   capacity_gb    = var.filestore_capacity_gb

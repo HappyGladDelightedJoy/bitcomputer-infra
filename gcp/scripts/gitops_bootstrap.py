@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seed Argo CD from AR on the Bastion, or refresh credentials after zero-node standby."""
+"""Seed Argo CD from AR on the Bastion, or refresh credentials during a rehearsal."""
 import argparse
 import json
 from pathlib import Path

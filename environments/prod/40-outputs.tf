@@ -95,6 +95,11 @@ output "efs_id" {
   value       = module.data.efs_id
 }
 
+output "efs_failback_access_points" {
+  description = "GitOps 정적 PV가 사용할 images/certificates EFS access point ID"
+  value       = module.data.efs_failback_access_points
+}
+
 output "xray_bucket" {
   description = "X-Ray 코퍼스·모델 S3 버킷 이름"
   value       = module.data.xray_bucket
@@ -198,6 +203,26 @@ output "cloudfront_domain_name" {
 output "cloudfront_distribution_id" {
   description = "CloudFront 배포 ID. enable_cloudfront=false면 null"
   value       = module.platform.cloudfront_distribution_id
+}
+
+output "efs_failback" {
+  description = "GCP→AWS 파일 반환에 필요한 EFS 사설 IP와 고정 access point."
+  value = {
+    mount_target_ips = module.data.efs_mount_target_ips
+    access_points    = module.data.efs_failback_access_points
+  }
+}
+
+output "gcp_failback_dms" {
+  description = "수동 start/stop/검증에 사용할 GCP→AWS DMS 리소스 ARN."
+  value = {
+    task_arn             = module.gcp_failback_dms.replication_task_arn
+    replication_instance = module.gcp_failback_dms.replication_instance_arn
+    source_endpoint_arn  = module.gcp_failback_dms.source_endpoint_arn
+    target_endpoint_arn  = module.gcp_failback_dms.target_endpoint_arn
+    security_group_id    = module.gcp_failback_dms.security_group_id
+    target_secret_arn    = module.data.dms_failback_target_secret_arn
+  }
 }
 
 output "cloudfront_vpc_origin_id" {

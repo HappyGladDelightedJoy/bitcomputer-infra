@@ -2,11 +2,11 @@
 """Write the per-build infrastructure values into a bitcomputer-gitops checkout.
 
 Every rebuild changes the same handful of identifiers, and until now a person copied
-them by hand from terraform output into eight files - a missed value once turned every
+them by hand from terraform output into several files - a missed value once turned every
 browser request into a 403. This rewrites exactly those lines and nothing else:
 
     envs/<env>/values.yaml   MYSQL_HOST, REDIS_HOST, RABBITMQ_HOST, SPRING_RABBITMQ_HOST,
-                             externalSecrets rds/mq secretArn, storage efs fileSystemId,
+                             externalSecrets rds/mq secretArn, storage efs fileSystemId/accessPoints,
                              serviceAccounts llmGateway roleArn
     argocd/*, argocd/staged/*, bootstrap/*   the CodeConnections repoURL
     argocd/platform-aws-load-balancer-controller.yaml   vpcId
@@ -71,6 +71,8 @@ VALUE_PATHS = (
     ('externalSecrets', 'rds', 'secretArn'),
     ('externalSecrets', 'mq', 'secretArn'),
     ('storage', 'efs', 'fileSystemId'),
+    ('storage', 'efs', 'accessPoints', 'images'),
+    ('storage', 'efs', 'accessPoints', 'certificates'),
     ('serviceAccounts', 'llmGateway', 'roleArn'),
 )
 KEY = re.compile(r'([A-Za-z0-9_.-]+):(?:\s|$)')

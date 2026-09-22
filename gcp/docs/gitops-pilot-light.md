@@ -144,13 +144,11 @@ AWS처럼 번호를 붙인 작은 모듈과 root 호출을 사용한다. 기존 
 
 ## Pilot Light와 재기동
 
-상시 유지: VPC/PGA/DNS, VPN/Cloud Router, 복제 Cloud SQL, Redis, Filestore/파일 복사 대상, Secret Manager, Artifact Registry, GKE control plane, Developer Connect, GCS state/tools, 예약 LB IP·인증서·Cloud Armor. SQL/Redis/Filestore와 GKE control plane 비용은 노드가 0이어도 남는다.
+상시 유지하는 것은 VPC/PGA/PSA, VPN/Cloud Router, 복제 Cloud SQL과 DMS, Secret Manager·Artifact Registry·GCS의 복구 자산이다. **Bastion, GKE, Redis, Filestore, Developer Connect/Git proxy 런타임, edge와 Argo CD·ESO Pod는 유지하지 않는다.** DB CDC는 관리형 DB/VPN에서 계속되며 파일 연속 복제가 필요하면 GKE Pod가 아닌 별도 실행 위치가 필요하다.
 
-GKE default-pool을 0으로 줄이면 **Argo CD·ESO·앱 Pod도 모두 중지**한다. 자체 Argo를 상시 실행하려고 별도 노드를 남기는 구성은 이번 선택에 포함하지 않는다. DB CDC는 관리형 DB/VPN에서 지속할 수 있다. 파일 복사 작업을 Pod에만 두면 함께 멈추므로 별도 실행 위치/스케줄이 필요하다. 이 변경에서 파일 연속 복제 서비스를 구현한 것은 아니다.
+DR 선언 뒤 Terraform activation 1차 apply로 Bastion·활성화 데이터·Git/edge 기반을 만들고, Bastion에서 `cluster.py create`로 GKE를 만든다. Workload Identity 2차 apply 후 `gitops_bootstrap.py install`이 AR 로그인 → ESO → Argo CD → repository Secret → root 순서로 초기화한다. 초기에는 `appEnabled=false`를 유지한다.
 
-대기 전: GitOps `appEnabled=false` 반영 → Argo Synced 확인 → 앱 Deployment가 제거됐는지 확인 → 트래픽 없음 확인 → 기존 `cluster.py standby --confirm-no-production-traffic`로 CA를 끄고 노드 0. 데이터 PVC/PV는 `Prune=false,Delete=false`, PV는 Retain을 유지한다. 정상 서비스 중인 GCP를 다시 render한 false values로 덮지 않는다.
-
-재기동: `cluster.py activate` → 노드 Ready/CSI 준비 → `gitops_bootstrap.py resume`로 저장소·브랜치를 대조하고 두 토큰 갱신 확인 → Argo Git/OCI 접근 확인 → DB 승격/단일 writer 확인 → `activation-values` 생성·GitOps 사람 병합 → 서비스 검증 → 수동 Route 53 변경. resume에도 install과 같은 입력과 `--revision`, `--confirm-gitops-standby`를 전달한다. 기존 bundle 경로를 다른 설정으로 덮어쓰지 않는다.
+Cloud SQL 승격과 단일 writer를 확인한 뒤 `activation-values`를 생성해 사람이 GitOps PR을 검토·병합한다. Argo Sync, 업무 검증 뒤 Route 53을 수동 전환한다. failback 때는 앱을 비활성화하고 데이터 보존·무트래픽을 확인한 뒤 `cluster.py delete`로 GKE를 제거하고 Terraform Pilot Light overlay로 활성화 리소스를 정리한다. `standby`/`resume`은 리허설 중 일시 중단에만 사용한다.
 
 ```sh
 python gcp/scripts/gitops.py activation-values --terraform-output promoted-outputs.json --release release.json --output-dir activation-review --confirm-project PROJECT_ID --confirm-write-authority

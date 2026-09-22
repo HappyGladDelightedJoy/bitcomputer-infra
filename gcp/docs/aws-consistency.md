@@ -5,7 +5,7 @@ GitHub PR 생성, DR 전환은 실행하지 않았다. GCP Observability 확장�
 
 | 항목 | 변경 내용 | 실환경에서 남는 확인 |
 |---|---|---|
-| 클러스터 설정 | `gke/cluster-dr.yaml`에 노드·확장·생성 버전·애드온·보안·시스템 신호를 명시 | 해당 리전의 정확한 버전 선택, 실제 생성/0-node 복귀 |
+| 클러스터 설정 | `gke/cluster-dr.yaml`에 노드·확장·생성 버전·애드온·보안·시스템 신호를 명시 | 해당 리전의 정확한 버전 선택, DR 생성·failback 삭제 |
 | PR 검증 | `gcp-validate.yml`에서 Python·TF validate/mock plan 수행, 클라우드 인증 없음 | main 필수 검사 지정은 GitHub 설정에서 별도 수행 |
 | Bastion 이미지 | bootstrap 전용 VPC·SA·IAP + 고정 base image + 해시 검증 offline bundle + Packer | 실제 승인된 base/bundle, 새 VM 부팅·IAP·NFS·GKE 확인 |
 | 파일 규칙 | root `20-locals.tf`, `40-outputs.tf`, 목적별 모듈 파일명, 변수/output 분리 | 이름 변경만으로 리소스를 이동하지 않음. 실제 plan 확인 |

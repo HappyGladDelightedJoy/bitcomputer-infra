@@ -30,8 +30,10 @@ cluster-dr.yaml의 로컬 사본 + Terraform output
 검증한 wheel을 별도 전달해 오프라인 설치한다. 운영 VPC에서 PyPI에 접속하지 않는다.
 
 `create`는 기존 클러스터를 검증하며 모든 설정을 자동 업데이트하는 명령이 아니다.
-YAML 변경만으로 실행 중 클러스터가 바뀌지 않는다. `standby`는 자동 확장을 끄고
-노드를 0개로, `activate`는 YAML의 존별 노드 수와 자동 확장 범위로 설정한다.
+YAML 변경만으로 실행 중 클러스터가 바뀌지 않는다. strict Pilot Light에는 GKE가
+없고 DR 선언 뒤 `create`한다. `standby`는 리허설 중 자동 확장을 끄고 노드를 0개로
+낮추는 임시 기능이며, failback 완료 후에는 `delete`로 control plane까지 제거한다.
+`activate`는 기존 클러스터를 YAML의 존별 노드 수와 자동 확장 범위로 복구한다.
 기본값은 3개 존 × 1개이며 활성화 최대는 3개 존 × 3개다.
 
 `cluster.provisioning`에 생성 버전, 필수 애드온, Gateway, 노드 이미지·디스크,

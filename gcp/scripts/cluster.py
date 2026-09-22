@@ -44,6 +44,8 @@ def command_plan(config, operation):
         return [base_command(config, "describe")]
     if operation == "credentials":
         return [base_command(config, "get-credentials") + ["--internal-ip"]]
+    if operation == "delete":
+        return [base_command(config, "delete") + ["--quiet"]]
     require(operation in ("activate", "standby"), "지원하지 않는 operation")
     count = 0 if operation == "standby" else cluster["active_nodes_per_zone"]
     commands = [base_command(config, "update") + [pool, "--no-enable-autoscaling", "--quiet"],
@@ -67,7 +69,7 @@ def validate_live_cluster(config, live):
     infra, desired = config["infrastructure"], config["cluster"]
     require(live.get("name") == infra["cluster_name"] and live.get("location", live.get("zone")) == infra["region"], "조회된 cluster/region이 다릅니다")
     require(live.get("status") == "RUNNING", "클러스터가 RUNNING 상태가 아닙니다")
-    require(not (live.get("autoscaling") or {}).get("enableNodeAutoprovisioning", False), "노드 자동 프로비저닝이 켜져 있어 0-node standby를 보장할 수 없습니다")
+    require(not (live.get("autoscaling") or {}).get("enableNodeAutoprovisioning", False), "관리 범위 밖의 노드 자동 프로비저닝이 켜져 있습니다")
     for field in ("network", "subnetwork"):
         require(matches_resource(live.get(field), infra[field]), f"기존 클러스터의 {field}가 다릅니다")
     require(set(live.get("locations", [])) == set(desired["node_locations"]), "기존 node locations가 다릅니다")
@@ -95,13 +97,18 @@ def validate_live_cluster(config, live):
     require(infra["node_network_tag"] in node.get("tags", []), "Node firewall tag가 없습니다")
 
 
-def execute_operation(config, operation, cloud=run_json, *, confirm_project=None, confirm_no_production_traffic=False, kubeconfig=None):
+def execute_operation(config, operation, cloud=run_json, *, confirm_project=None, confirm_no_production_traffic=False, confirm_failback_complete=False, kubeconfig=None):
     config = validate_config(config)
     require(operation != "plan", "plan은 실행할 수 없습니다")
     infra = config["infrastructure"]
     require(confirm_project == infra["project_id"], "--confirm-project 값이 대상 project_id와 같아야 합니다")
-    if operation == "standby":
-        require(confirm_no_production_traffic, "standby에는 --confirm-no-production-traffic 확인이 필요합니다")
+    if operation in ("standby", "delete"):
+        require(
+            confirm_no_production_traffic,
+            f"{operation}에는 --confirm-no-production-traffic 확인이 필요합니다",
+        )
+    if operation == "delete":
+        require(confirm_failback_complete, "delete에는 --confirm-failback-complete 확인이 필요합니다")
     commands = command_plan(config, operation)
     describe = base_command(config, "describe")
     if operation == "create":
@@ -119,6 +126,9 @@ def execute_operation(config, operation, cloud=run_json, *, confirm_project=None
         return {"result": "created", "cluster": infra["cluster_name"]}
     live = cloud(describe)
     validate_live_cluster(config, live)
+    if operation == "delete":
+        cloud(commands[0], expect_json=False)
+        return {"result": "deleted", "cluster": infra["cluster_name"]}
     if operation == "status":
         return {"result": "valid", "cluster": infra["cluster_name"], "status": live["status"]}
     if operation == "credentials":
@@ -142,16 +152,17 @@ def execute_operation(config, operation, cloud=run_json, *, confirm_project=None
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("plan", "create", "credentials", "activate", "standby", "status"))
+    parser.add_argument("operation", choices=("plan", "create", "credentials", "activate", "standby", "status", "delete"))
     parser.add_argument("--config", required=True)
     parser.add_argument("--execute", action="store_true", help="생략하면 API 호출 없이 명령만 표시")
     parser.add_argument("--confirm-project")
     parser.add_argument("--confirm-no-production-traffic", action="store_true")
+    parser.add_argument("--confirm-failback-complete", action="store_true")
     parser.add_argument("--kubeconfig")
     args = parser.parse_args(argv)
     config = validate_config(read_config(args.config))
     if not args.execute:
-        nodes = 0 if args.operation == "standby" else config["cluster"]["active_nodes_per_zone"] if args.operation == "activate" else config["cluster"]["initial_nodes_per_zone"]
+        nodes = 0 if args.operation in ("standby", "delete") else config["cluster"]["active_nodes_per_zone"] if args.operation == "activate" else config["cluster"]["initial_nodes_per_zone"]
         print(f"DRY RUN: {config['infrastructure']['project_id']} / {config['infrastructure']['cluster_name']}")
         print(f"regional 노드 수: 존별 {nodes} × {len(config['cluster']['node_locations'])}개 존 (자동 확장 활성 시 범위 내 변동)")
         for command in command_plan(config, args.operation):
@@ -159,7 +170,14 @@ def main(argv=None):
         if args.operation == "credentials":
             print("실행 시 --kubeconfig로 전용 파일을 지정하세요.")
         return
-    result = execute_operation(config, args.operation, confirm_project=args.confirm_project, confirm_no_production_traffic=args.confirm_no_production_traffic, kubeconfig=args.kubeconfig)
+    result = execute_operation(
+        config,
+        args.operation,
+        confirm_project=args.confirm_project,
+        confirm_no_production_traffic=args.confirm_no_production_traffic,
+        confirm_failback_complete=args.confirm_failback_complete,
+        kubeconfig=args.kubeconfig,
+    )
     print(json.dumps(result, ensure_ascii=False))
 
 

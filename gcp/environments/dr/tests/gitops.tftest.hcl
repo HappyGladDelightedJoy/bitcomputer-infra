@@ -26,6 +26,7 @@ run "connection_before_github_approval" {
 run "private_read_only_gitops" {
   command = plan
   variables {
+    bastion_enabled                   = true
     gitops_enabled                    = true
     gitops_repository_enabled         = true
     enable_workload_identity_bindings = true

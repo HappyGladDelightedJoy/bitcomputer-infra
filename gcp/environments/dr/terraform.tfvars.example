@@ -41,6 +41,8 @@ database_name = "bitcomputer"
 sql_availability_type = "REGIONAL"
 secondary_zone = "asia-northeast3-b"
 sql_tier = "db-custom-2-7680"
+sql_transaction_log_retention_days = 7
+sql_binlog_expire_logs_seconds = 604800
 # 1차: VPN·RDS 준비 전 dms_enabled=false로 SQL까지만 생성합니다.
 # 2차: VPN/BGP, RDS SG·ROW binlog·DMS 계정·TLS 확인 후 NOT_STARTED job을 생성합니다.
 # sql_enabled = true
@@ -68,7 +70,10 @@ filestore_enabled = false
 filestore_tier = "REGIONAL"
 filestore_capacity_gb = 1024
 gateway_backend_ports = ["80", "443", "3000", "8080"]
-# 설정하면 HTTPS 진입점의 IP·인증서·Cloud Armor를 준비합니다.
+# 평상시에는 둘 다 false. DR 선언 후 activation profile로 true로 전환합니다.
+bastion_enabled = false
+edge_enabled = false
+# edge_enabled=true일 때 HTTPS 진입점의 IP·인증서·Cloud Armor를 준비합니다.
 # service_domain = "emr.your-domain.example"
 
 # 클러스터의 PROJECT.svc.id.goog workload pool 생성 이후 두 번째 apply에서 true.
