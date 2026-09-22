@@ -1,12 +1,14 @@
 output "handoff" {
   value = var.enabled ? {
-    project_id                = var.project_id
-    region                    = var.region
-    connection                = "${var.name}-github"
-    repository                = var.repository_name
-    repository_url            = var.repository_url
-    repository_enabled        = var.repository_enabled
-    proxy_url                 = "https://${var.region}-git.developerconnect.dev/${var.project_id}/${var.name}-github/${var.repository_name}"
+    project_id         = var.project_id
+    project_number     = data.google_project.current[0].number
+    region             = var.region
+    connection         = "${var.name}-github"
+    repository         = var.repository_name
+    repository_url     = var.repository_url
+    repository_enabled = var.repository_enabled
+    # Provider 미노출 gitProxyUri는 조회한 project number로 구성하고 CLI에서 실제 값과 대조합니다.
+    proxy_url                 = "https://${var.region}-git.developerconnect.dev/${data.google_project.current[0].number}/${var.name}-github/${var.repository_name}"
     service_account           = google_service_account.reader[0].email
     ksa                       = var.kubernetes_service_account
     workload_identity_enabled = var.enable_workload_identity_bindings

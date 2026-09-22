@@ -25,7 +25,9 @@ def git_info(outputs):
     require(info['repository_enabled'] and info['workload_identity_enabled'], '저장소 연결·Workload Identity apply가 필요합니다')
     for key in ('connection', 'repository'):
         require(re.fullmatch(r'[a-z][a-z0-9-]{2,62}', info[key]) is not None, f'{key} 형식 오류')
-    expected = f"https://{info['region']}-git.developerconnect.dev/{info['project_id']}/{info['connection']}/{info['repository']}"
+    require(re.fullmatch(r'[1-9][0-9]*', str(info.get('project_number', ''))) is not None,
+            'GitOps output에 project number가 필요합니다. 현재 stage를 다시 plan/apply하세요')
+    expected = f"https://{info['region']}-git.developerconnect.dev/{info['project_number']}/{info['connection']}/{info['repository']}"
     require(info['proxy_url'] == expected, 'Git proxy URL이 Terraform 프로젝트·연결과 다릅니다')
     require(re.fullmatch(r'argocd/[a-z][a-z0-9-]*', info['ksa']) is not None, 'Git reader KSA는 argocd namespace여야 합니다')
     service_account(info['service_account'], infra['project_id'], 'gitops_service_account')

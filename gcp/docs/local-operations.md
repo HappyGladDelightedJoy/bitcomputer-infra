@@ -93,9 +93,57 @@ if ($LASTEXITCODE -ne 0) { throw 'Git proxy 검증 실패' }
 
 이 단계에서는 GKE·Bastion·Redis·Filestore·서비스 글로벌 IP·Cloud Armor를 생성하지 않습니다. 인증서와 Git 연결만 사전 준비해 장애 중 외부 승인 절차를 줄입니다. `certificate_enabled`의 기본값은 false이므로 기존 사용자의 동작은 바뀌지 않습니다.
 
-## 3. 게시 결과로 release 파일 생성
+### 기존 Git proxy URI 오류에서 재개
 
-기존 EMR·GitOps 게시 workflow가 성공한 뒤 두 실행의 게시 결과 JSON을 내려받습니다. 이미지 digest를 여러 곳에 직접 복사하는 대신 아래 도구를 사용합니다. 경로는 실제 내려받은 파일로 바꿉니다.
+Google provider 7.46.1은 `gitProxyUri`를 노출하지 않습니다. Terraform은 `google_project`로 조회한 숫자 project number를 사용하고, `git-proxy`가 Developer Connect의 실제 URI와 다시 대조합니다. project ID로 조립한 이전 output이 state에 남아 있으면 코드 업데이트만으로 검사가 통과하지 않습니다.
+
+현재 `standby`까지 적용한 운영자는 최신 코드에서 `plan --stage standby`를 다시 실행하고 저장된 plan을 검토·apply합니다. 이 수정 자체는 project 조회와 output 갱신이며 연결/link 재생성을 요구하지 않습니다. 다른 변경이나 삭제·교체가 보이면 중단합니다. 이미 foundation 이상을 진행한 환경은 현재 stage를 유지해야 하며 standby로 되돌리지 않습니다. 이전 코드에서 만든 plan은 재사용하지 않습니다.
+
+```powershell
+$planText = (python gcp/scripts/local_inputs.py plan --stage standby) -join [Environment]::NewLine
+if ($LASTEXITCODE -ne 0) { throw 'standby plan 실패' }
+$planDir = [string](($planText | ConvertFrom-Json).plan_directory)
+if ([string]::IsNullOrWhiteSpace($planDir)) { throw 'plan 경로가 없습니다' }
+Get-Content -LiteralPath (Join-Path $planDir 'review.json')
+```
+
+검토 후 별도로 실행합니다.
+
+```powershell
+python gcp/scripts/local_inputs.py apply --plan-dir "$planDir" --confirm-project kdt4-4
+if ($LASTEXITCODE -ne 0) { throw 'output 갱신 apply 실패' }
+python gcp/scripts/local_inputs.py git-proxy
+if ($LASTEXITCODE -ne 0) { throw 'Git proxy 검증 실패' }
+```
+
+마지막 명령은 읽기 전용 검사입니다. 이미 활성화한 proxy를 다시 만들거나 승인할 필요가 없습니다. 아직 비활성인 신규 연결에만 기존 `--execute --confirm-project` 명령을 사용합니다.
+
+## 3. 게시 실행 ID 두 개로 release 준비
+
+기존 EMR `GCP DR artifacts`와 GitOps `GCP GitOps artifacts`의 **main / workflow_dispatch / publish=true 실행이 성공**한 뒤 실행 ID 두 개를 지정합니다. ID는 GitHub Actions 실행 URL의 `/actions/runs/숫자` 또는 아래 목록에서 확인합니다. push/PR 검사나 publish=false 실행에는 필요한 게시 Artifact가 없으므로 사용할 수 없습니다. 아직 게시한 적이 없다면 기존 workflow를 수동 실행합니다. 이 도구는 새 게시 실행·GitOps PR·병합을 하지 않습니다.
+
+```powershell
+gh run list --repo HappyGladDelightedJoy/bitcomputer-emr --workflow gcp-artifacts.yml --branch main --event workflow_dispatch --limit 10 --json databaseId,conclusion,headSha,createdAt
+gh run list --repo HappyGladDelightedJoy/bitcomputer-gitops --workflow gcp-artifacts.yml --branch main --event workflow_dispatch --limit 10 --json databaseId,conclusion,headSha,createdAt
+$appRun = Read-Host '사용할 EMR 게시 성공 실행 ID'
+$platformRun = Read-Host '사용할 GitOps 게시 성공 실행 ID'
+if ($appRun -notmatch '^[1-9][0-9]*$' -or $platformRun -notmatch '^[1-9][0-9]*$') { throw '숫자 실행 ID 두 개가 필요합니다' }
+$prepareArgs = @('gcp/scripts/release_prepare.py', '--app-run', $appRun, '--platform-run', $platformRun, '--confirm-redis-tls')
+python @prepareArgs
+if ($LASTEXITCODE -ne 0) { throw '릴리스 자동 준비 실패' }
+```
+
+`gh`에는 두 저장소 Actions 읽기 권한이 필요합니다. 도구는 고정한 실행의 상태·workflow 경로·main branch·조직/저장소 numeric ID·source SHA를 확인하고, `gcp-dr-published-digests`와 `gcp-platform-published-digests`를 **Artifact ID로** 다운로드합니다. ZIP SHA-256을 확인하고 메모리에서 `published.json`만 읽습니다. 저장소 코드를 다운로드해 실행하거나 ZIP을 디스크에 풀지 않습니다. EMR receipt의 SHA는 선택한 실행의 SHA와 같아야 합니다.
+
+이어서 기존 builder로 릴리스를 구성하고 실제 이미지 6개·차트 3개, 차트 immutable tags, GKE 버전, Bastion 이미지 READY를 확인합니다. 모두 통과한 뒤 `gcp/deployment/release.json`과 실행·Artifact 출처인 `release.sources.json`을 저장합니다. 같은 입력의 재실행은 재검증만 하며 기존 파일을 덮어쓰지 않습니다. 다른 릴리스/실행을 선택하면 중단합니다. 변경을 검토하려면 저장소 밖 비공개 디렉터리의 새 `--out` 경로를 사용하고, 이후 명령의 `--release`도 그 파일을 명시합니다. Artifact가 만료되면 승인한 버전을 기존 게시 workflow로 다시 게시·재사용한 새 성공 실행을 선택합니다. 가장 최신 실행을 자동 선택하지 않습니다.
+
+`--confirm-redis-tls`는 해당 앱의 Redis AUTH/TLS 호환 검사를 확인했다는 뜻입니다. 이 도구가 앱 테스트·Pod pull 권한·실제 업무 성공을 대신하지 않습니다. 단계 6-4 촬영은 선택한 실행 ID·검증 요약·완료 경로만 보여주면 됩니다. DB/JWT 시크릿과 파일 복구는 다음 별도 단계입니다.
+
+차트 세 개의 실제 digest도 선택한 게시 결과와 대조합니다. 릴리스와 출처 파일은 같은 잠금으로 보호하며 저장 직전·직후 내용을 확인합니다. 강제 종료로 `release.json.lock`이 남았다면 기록된 PID의 작업이 실행 중인지 확인합니다. 살아 있는 작업의 잠금은 지우지 말고, 종료가 확인된 경우에만 해당 로컬 잠금을 정리한 뒤 같은 실행 ID로 재시도합니다. 이는 Terraform state lock과 별개입니다.
+
+### 기존 JSON을 이미 내려받은 경우
+
+수동 JSON 경로도 호환을 위해 유지합니다. 아직 파일을 받지 않았다면 위 자동 준비만 실행하면 되며 아래를 중복 실행하지 않습니다. 이미 받은 경우 경로를 실제 파일로 바꿉니다.
 
 ```powershell
 $releaseArgs = @(

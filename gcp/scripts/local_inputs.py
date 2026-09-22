@@ -217,7 +217,7 @@ class LocalInputs:
         selected = export_inputs(outputs)
         if ((outputs.get('gitops_handoff') or {}).get('value') or {}).get('workload_identity_enabled'):
             _, git = git_info(outputs)
-            fields = ('project_id', 'region', 'connection', 'repository', 'repository_url', 'repository_enabled',
+            fields = ('project_id', 'project_number', 'region', 'connection', 'repository', 'repository_url', 'repository_enabled',
                       'proxy_url', 'service_account', 'ksa', 'workload_identity_enabled')
             selected['gitops_handoff'] = {'value': {key: git[key] for key in fields}}
         write_json(directory / 'outputs.json', selected)
