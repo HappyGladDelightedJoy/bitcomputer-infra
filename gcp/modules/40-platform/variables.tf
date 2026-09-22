@@ -15,6 +15,11 @@ variable "edge_enabled" {
   description = "DR activation에서만 HTTPS edge 기반을 생성합니다."
 }
 
+variable "certificate_enabled" {
+  type    = bool
+  default = false
+}
+
 variable "bastion_image" {
   type        = string
   description = "검증된 도구가 설치된 immutable custom image self-link; family는 금지합니다."

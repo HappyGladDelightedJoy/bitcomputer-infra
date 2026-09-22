@@ -164,7 +164,7 @@ def sanitize_handoff(raw):
         require(sql["connection_name"] == f"{project}:{region}:{sql['instance_name']}", "SQL connection_name 불일치")
         sql["private_ip"] = private_ipv4(sql["private_ip"], "sql.private_ip")
         require(isinstance(sql["database_name"], str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", sql["database_name"]), "잘못된 database_name")
-        require(sql["role"] in ("primary", "external_replica"), "잘못된 sql.role")
+        require(sql["role"] in ("primary", "replica", "external_replica"), "잘못된 sql.role")
         result["sql"] = sql
     if result["redis"] is not None:
         redis = select(result["redis"], ("host", "port"), "redis")

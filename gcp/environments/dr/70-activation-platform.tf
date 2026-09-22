@@ -8,6 +8,7 @@ module "platform" {
   bastion_service_account = module.security.service_account_emails["bastion"]
   name                    = local.name_prefix
   edge_enabled            = var.edge_enabled
+  certificate_enabled     = var.certificate_enabled
   project_id              = var.project_id
   region                  = var.region
   subnetwork              = module.network.subnetwork

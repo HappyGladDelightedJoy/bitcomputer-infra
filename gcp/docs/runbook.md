@@ -1,5 +1,7 @@
 # GCP DR 구축·운영 런북
 
+이미 Pilot Light를 구축한 운영자의 반복 입력을 줄이는 경로는 [AWS 방식 로컬 실행](local-operations.md)을 참고합니다. 기존 모듈과 state를 사용하며 아래 수동 명령과 섞어 실행하지 않습니다.
+
 > 2026-09-21: 이 문서의 직접 Helm 배포는 기존 호환 경로입니다. 새 배포는 [사설 GitOps 런북](gitops-pilot-light.md)을 따릅니다. Argo 인수 후 같은 앱/ESO를 Helm으로 변경하지 않습니다.
 
 로컬 Terraform → GCP Bastion → gcloud GKE → kubectl/Helm 순서입니다. 아래 `PROJECT_ID`와 예제값은 실제 프로젝트 값으로 바꿉니다. **이 문서는 코드 검증 결과와 실제 배포 성공을 구분합니다.** 최초 구축 뒤 업무 리허설까지 마쳐야 DR 준비가 끝납니다.

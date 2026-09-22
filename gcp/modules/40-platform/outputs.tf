@@ -29,3 +29,11 @@ output "edge" {
     dns_authorization = google_certificate_manager_dns_authorization.https[0].dns_resource_record
   }
 }
+
+output "certificate" {
+  value = (var.edge_enabled || var.certificate_enabled) && var.service_domain != null ? {
+    name              = google_certificate_manager_certificate.https[0].name
+    domain            = var.service_domain
+    dns_authorization = google_certificate_manager_dns_authorization.https[0].dns_resource_record
+  } : null
+}

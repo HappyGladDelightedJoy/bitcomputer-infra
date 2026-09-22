@@ -46,6 +46,12 @@ def command_plan(config, operation):
         return [base_command(config, "get-credentials") + ["--internal-ip"]]
     if operation == "delete":
         return [base_command(config, "delete") + ["--quiet"]]
+    if operation == "reconcile-scaling":
+        scaling = cluster["autoscaling"]
+        flags = (["--enable-autoscaling", f"--min-nodes={scaling['min_nodes_per_zone']}",
+                  f"--max-nodes={scaling['max_nodes_per_zone']}"] if scaling['enabled']
+                 else ["--no-enable-autoscaling"])
+        return [base_command(config, "update") + [pool, *flags, "--quiet"]]
     require(operation in ("activate", "standby"), "지원하지 않는 operation")
     count = 0 if operation == "standby" else cluster["active_nodes_per_zone"]
     commands = [base_command(config, "update") + [pool, "--no-enable-autoscaling", "--quiet"],
@@ -97,6 +103,16 @@ def validate_live_cluster(config, live):
     require(infra["node_network_tag"] in node.get("tags", []), "Node firewall tag가 없습니다")
 
 
+def scaling_matches(config, live):
+    desired = config['cluster']['autoscaling']
+    actual = live['nodePools'][0].get('autoscaling') or {}
+    return (actual.get('enabled', False) == desired['enabled'] and
+            (not desired['enabled'] or
+             (actual.get('minNodeCount') == desired['min_nodes_per_zone'] and
+              actual.get('maxNodeCount') == desired['max_nodes_per_zone'] and
+              not actual.get('totalMinNodeCount') and not actual.get('totalMaxNodeCount'))))
+
+
 def execute_operation(config, operation, cloud=run_json, *, confirm_project=None, confirm_no_production_traffic=False, confirm_failback_complete=False, kubeconfig=None):
     config = validate_config(config)
     require(operation != "plan", "plan은 실행할 수 없습니다")
@@ -126,6 +142,13 @@ def execute_operation(config, operation, cloud=run_json, *, confirm_project=None
         return {"result": "created", "cluster": infra["cluster_name"]}
     live = cloud(describe)
     validate_live_cluster(config, live)
+    if operation == "reconcile-scaling":
+        if not scaling_matches(config, live):
+            cloud(commands[0])
+            live = cloud(describe)
+            validate_live_cluster(config, live)
+            require(scaling_matches(config, live), 'autoscaling 정책 적용을 확인하지 못했습니다')
+        return {'result': 'scaling-reconciled', 'cluster': infra['cluster_name']}
     if operation == "delete":
         cloud(commands[0], expect_json=False)
         return {"result": "deleted", "cluster": infra["cluster_name"]}
@@ -152,7 +175,7 @@ def execute_operation(config, operation, cloud=run_json, *, confirm_project=None
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("plan", "create", "credentials", "activate", "standby", "status", "delete"))
+    parser.add_argument("operation", choices=("plan", "create", "credentials", "reconcile-scaling", "activate", "standby", "status", "delete"))
     parser.add_argument("--config", required=True)
     parser.add_argument("--execute", action="store_true", help="생략하면 API 호출 없이 명령만 표시")
     parser.add_argument("--confirm-project")

@@ -5,14 +5,14 @@ resource "google_compute_global_address" "https" {
 }
 
 resource "google_certificate_manager_dns_authorization" "https" {
-  count   = var.edge_enabled && var.service_domain != null ? 1 : 0
+  count   = (var.edge_enabled || var.certificate_enabled) && var.service_domain != null ? 1 : 0
   project = var.project_id
   name    = "${var.name}-https"
   domain  = var.service_domain
 }
 
 resource "google_certificate_manager_certificate" "https" {
-  count   = var.edge_enabled && var.service_domain != null ? 1 : 0
+  count   = (var.edge_enabled || var.certificate_enabled) && var.service_domain != null ? 1 : 0
   project = var.project_id
   name    = "${var.name}-https"
   managed {
@@ -22,13 +22,13 @@ resource "google_certificate_manager_certificate" "https" {
 }
 
 resource "google_certificate_manager_certificate_map" "https" {
-  count   = var.edge_enabled && var.service_domain != null ? 1 : 0
+  count   = (var.edge_enabled || var.certificate_enabled) && var.service_domain != null ? 1 : 0
   project = var.project_id
   name    = "${var.name}-https"
 }
 
 resource "google_certificate_manager_certificate_map_entry" "https" {
-  count        = var.edge_enabled && var.service_domain != null ? 1 : 0
+  count        = (var.edge_enabled || var.certificate_enabled) && var.service_domain != null ? 1 : 0
   project      = var.project_id
   name         = "${var.name}-https"
   map          = google_certificate_manager_certificate_map.https[0].name

@@ -144,7 +144,7 @@ AWS처럼 번호를 붙인 작은 모듈과 root 호출을 사용한다. 기존 
 
 ## Pilot Light와 재기동
 
-상시 유지하는 것은 VPC/PGA/PSA, VPN/Cloud Router, 복제 Cloud SQL과 DMS, Secret Manager·Artifact Registry·GCS의 복구 자산이다. **Bastion, GKE, Redis, Filestore, Developer Connect/Git proxy 런타임, edge와 Argo CD·ESO Pod는 유지하지 않는다.** DB CDC는 관리형 DB/VPN에서 계속되며 파일 연속 복제가 필요하면 GKE Pod가 아닌 별도 실행 위치가 필요하다.
+상시 유지하는 것은 VPC/PGA/PSA, VPN/Cloud Router, 복제 Cloud SQL과 DMS, Secret Manager·Artifact Registry·GCS의 복구 자산이다. [로컬 실행 경로](local-operations.md)를 사용하면 **Developer Connect 연결·Git proxy 승인과 인증서 DNS 인증도 사전 준비**한다. **Bastion, GKE, Redis, Filestore, 서비스 글로벌 IP·Cloud Armor와 Argo CD·ESO Pod는 유지하지 않는다.** DB CDC는 관리형 DB/VPN에서 계속되며 파일 연속 복제가 필요하면 GKE Pod가 아닌 별도 실행 위치가 필요하다.
 
 DR 선언 뒤 Terraform activation 1차 apply로 Bastion·활성화 데이터·Git/edge 기반을 만들고, Bastion에서 `cluster.py create`로 GKE를 만든다. Workload Identity 2차 apply 후 `gitops_bootstrap.py install`이 AR 로그인 → ESO → Argo CD → repository Secret → root 순서로 초기화한다. 초기에는 `appEnabled=false`를 유지한다.
 
