@@ -38,7 +38,7 @@ data "aws_iam_policy_document" "github_actions_assume_role" {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
       values = [
-        "repo:HappyGladDelightedJoy@322084619/bitcomputer-infra@1353379059:ref:refs/heads/main"
+        "repo:HappyGladDelightedJoy@322084619/bitcomputer-infra@1353379059:ref:refs/heads/release"
       ]
     }
   }

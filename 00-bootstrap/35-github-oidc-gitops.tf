@@ -35,8 +35,8 @@ data "aws_iam_policy_document" "github_actions_gitops_assume_role" {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
       values = [
-        "repo:HappyGladDelightedJoy@322084619/bitcomputer-gitops@1353378926:ref:refs/heads/main",
-        "repo:HappyGladDelightedJoy/bitcomputer-gitops:ref:refs/heads/main",
+        "repo:HappyGladDelightedJoy@322084619/bitcomputer-gitops@1353378926:ref:refs/heads/release",
+        "repo:HappyGladDelightedJoy/bitcomputer-gitops:ref:refs/heads/release",
         "repo:HappyGladDelightedJoy@322084619/bitcomputer-gitops@1353378926:ref:refs/tags/chart-v*",
         "repo:HappyGladDelightedJoy/bitcomputer-gitops:ref:refs/tags/chart-v*",
       ]
