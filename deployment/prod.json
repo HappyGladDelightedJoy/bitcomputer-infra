@@ -26,7 +26,7 @@
   "enable_datadog_privatelink": true,
   "enable_observability_pipeline": true,
   "enable_sanitized_edge_logs": true,
-  "datadog_external_id": "1e67faf7553541cca64c656a163f7889",
+  "datadog_external_id": "b3970d9fa41a4d169cb1fdccbc5548c0",
   "existing_rds_log_types": [],
   "bastion_ami_id": "ami-09eaa4cca8f5588db",
   "workload_s3_access": {},
