@@ -258,7 +258,7 @@ def bootstrap_manifests(data, context):
                          'finalizers': ['resources-finalizer.argocd.argoproj.io']},
             'spec': {
                 'project': 'default',
-                'source': {'repoURL': data['argocd_gitops_repo_url'], 'targetRevision': 'main', 'path': 'argocd'},
+                'source': {'repoURL': data['argocd_gitops_repo_url'], 'targetRevision': 'release', 'path': 'argocd'},
                 'destination': {'name': 'in-cluster', 'namespace': 'argocd'},
                 'syncPolicy': {'automated': {'selfHeal': True, 'prune': True},
                                'syncOptions': ['CreateNamespace=true']},

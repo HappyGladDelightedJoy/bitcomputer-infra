@@ -236,7 +236,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release" --jq '.object.sha')
           [[ "$current" =~ ^[0-9a-f]{40}$ && "$current" == "$GITHUB_SHA" ]] || {
             echo '::error::Main moved; create a new plan from the current reviewed revision.'; exit 1;
           }

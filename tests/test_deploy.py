@@ -58,7 +58,7 @@ class FakeCommands:
                        State={'Code': 'active'}, VpcId='vpc-123')
         self.run = dict(id=123, run_attempt=1, repository={'full_name': 'owner/infra'},
                         path='.github/workflows/infra.yml', event='workflow_dispatch',
-                        head_branch='main', head_sha='a' * 40, status='completed', conclusion='success')
+                        head_branch='release', head_sha='a' * 40, status='completed', conclusion='success')
 
     def __call__(self, argv, cwd=None):
         self.calls.append(list(argv))

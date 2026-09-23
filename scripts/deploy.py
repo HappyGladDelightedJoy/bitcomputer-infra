@@ -394,7 +394,7 @@ class Deployment:
         endpoint = f'/repos/{self.env["GITHUB_REPOSITORY"]}/actions/runs/{run_id}/attempts/{attempt}'
         run = json.loads(self.command(['gh', 'api', endpoint], cwd=self.root))
         expected = dict(id=int(run_id), run_attempt=int(attempt), path=WORKFLOW, event='workflow_dispatch',
-                        head_branch='main', head_sha=self.env['GITHUB_SHA'], status='completed', conclusion='success')
+                        head_branch='release', head_sha=self.env['GITHUB_SHA'], status='completed', conclusion='success')
         require(all(run.get(key) == value for key, value in expected.items())
                 and run.get('repository', {}).get('full_name') == self.env['GITHUB_REPOSITORY'],
                 'Saved plan must originate from a successful matching main workflow run and attempt')
