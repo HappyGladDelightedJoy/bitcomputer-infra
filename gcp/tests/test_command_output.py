@@ -82,15 +82,15 @@ class CommandOutputTests(unittest.TestCase):
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, text=True, encoding='utf-8') as process:
                 first = queue.Queue()
-                reader = threading.Thread(target=lambda: first.put(process.stdout.readline()), daemon=True)
+                reader = threading.Thread(target=lambda: first.put([process.stdout.readline(), process.stdout.readline()]), daemon=True)
                 reader.start()
                 try:
-                    self.assertEqual(first.get(timeout=10).strip(), 'Creating resource')
+                    self.assertEqual([line.strip() for line in first.get(timeout=10)],
+                                     ['Creating resource', 'Progress on stderr'])
                     reader.join(timeout=1)
                     self.assertIsNone(process.poll(), 'progress must be visible while the child is running')
                     rest, _ = process.communicate('continue\n', timeout=10)
                     self.assertEqual(process.returncode, 0)
-                    self.assertIn('Progress on stderr', rest)
                     self.assertIn('Creation complete', rest)
                 finally:
                     if process.poll() is None:
