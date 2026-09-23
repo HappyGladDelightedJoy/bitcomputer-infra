@@ -1,6 +1,6 @@
 {
   "identity_center": {
-    "instance_arn": "arn:aws:sso:::instance/ssoins-7230e547044c1a12",
+    "instance_arn": "arn:aws:sso:::instance/ssoins-72301faf20c0df83",
     "region": "ap-northeast-2",
     "admin_id": "0488cdbc-60f1-70b2-fab9-81405b359c72",
     "admin_type": "SSO_USER"

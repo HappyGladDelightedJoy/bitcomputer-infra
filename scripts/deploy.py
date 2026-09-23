@@ -123,7 +123,7 @@ class Deployment:
             print(f"Private failure diagnostics: s3://{self.backend['bucket']}/{key}", file=sys.stderr)
 
     def guard(self, environment):
-        require(self.env.get('GITHUB_REF') == 'refs/heads/main', 'Deployment requires main')
+        require(self.env.get('GITHUB_REF') == 'refs/heads/release', 'Deployment requires release')
         require(environment in ('dev', 'prod'), 'Unknown environment')
         for key in ('AWS_ACCOUNT_ID', 'TF_STATE_BUCKET', 'TF_STATE_REGION', 'GITHUB_REPOSITORY',
                     'GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'GH_TOKEN'):

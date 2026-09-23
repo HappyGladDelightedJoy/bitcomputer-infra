@@ -25,7 +25,7 @@ refused before anything is staged.
     python scripts/gitops_values.py --gitops-dir ../bitcomputer-gitops --write    # write
     python scripts/gitops_values.py --gitops-dir ../bitcomputer-gitops --pr       # branch, commit, PR
 
---pr works in a detached temporary worktree off origin/main, pushes a new branch named
+--pr works in a detached temporary worktree off origin/release, pushes a new branch named
 for the build and the current UTC time, and opens a pull request; no local branch is
 created, so the same build can open another pull request later. Merging stays with a
 person: that click is the moment prod changes.
@@ -260,18 +260,18 @@ def open_pull_request(plan, gitops, command=subprocess.run, now=None):
     # The UTC time makes every run push a branch of its own.
     stamp = (now or datetime.now(timezone.utc)).strftime('%Y%m%d%H%M%S')
     branch = f'infra-values/{context["environment"]}-{context["stage"]}-{context["source_sha"][:7]}-{stamp}'
-    git('fetch', 'origin', 'main', cwd=gitops)
+    git('fetch', 'origin', 'release', cwd=gitops)
     folder = Path(tempfile.mkdtemp(prefix='gitops-values-'))
     worktree = folder / 'checkout'
     try:
         # Detached: no local branch exists to collide with the next run or be left behind.
-        git('worktree', 'add', '--detach', str(worktree), 'origin/main', cwd=gitops)
+        git('worktree', 'add', '--detach', str(worktree), 'origin/release', cwd=gitops)
         try:
-            # The plan was made against the given checkout; rebuild it on origin/main so a
+            # The plan was made against the given checkout; rebuild it on origin/release so a
             # stale local checkout cannot produce a pull request against old content.
             fresh = Plan(worktree, plan.outputs, plan.context, plan.settings).build()
             if not fresh.changes:
-                print('origin/main already matches this build; no pull request opened.')
+                print('origin/release already matches this build; no pull request opened.')
                 return None
             fresh.write()
             git('add', *fresh.texts, cwd=worktree)
@@ -281,7 +281,7 @@ def open_pull_request(plan, gitops, command=subprocess.run, now=None):
                     '```\n' + fresh.summary() + '\n```\n')
             git('commit', '-m', title, cwd=worktree)
             git('push', 'origin', f'HEAD:refs/heads/{branch}', cwd=worktree)
-            result = command(['gh', 'pr', 'create', '--repo', REPOSITORY, '--base', 'main', '--head', branch,
+            result = command(['gh', 'pr', 'create', '--repo', REPOSITORY, '--base', 'release', '--head', branch,
                               '--title', title, '--body', body], cwd=worktree, capture_output=True, text=True,
                              encoding='utf-8', check=True)
             url = result.stdout.strip()
@@ -302,7 +302,7 @@ def main(argv=None):
     parser.add_argument('--settings', type=Path, default=None)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--write', action='store_true', help='Write into --gitops-dir')
-    mode.add_argument('--pr', action='store_true', help='Branch off origin/main, commit, push and open a PR')
+    mode.add_argument('--pr', action='store_true', help='Branch off origin/release, commit, push and open a PR')
     args = parser.parse_args(argv)
     try:
         read = lambda path: json.loads(path.read_text(encoding='utf-8'))

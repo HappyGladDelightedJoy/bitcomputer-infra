@@ -19,7 +19,7 @@ def run_gate(script, **values):
     with tempfile.TemporaryDirectory() as folder:
         output = Path(folder) / 'output'
         output.touch()
-        env = dict(os.environ, GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/main',
+        env = dict(os.environ, GITHUB_EVENT_NAME='workflow_dispatch', GITHUB_REF='refs/heads/release',
                    GITHUB_SHA='a'*40, AWS_OPERATIONS_ENABLED='true', GITHUB_OUTPUT=output.as_posix())
         env.update(values)
         result = subprocess.run([bash, '--noprofile', '--norc', '-c', script], cwd=ROOT,
@@ -31,8 +31,8 @@ class MainWorkflowTests(unittest.TestCase):
         for name in FILES:
             events = workflow(name)['on']
             with self.subTest(name=name):
-                self.assertEqual(events['pull_request']['branches'], ['main'])
-                self.assertEqual(set(events['push']['branches']), {'main', FEATURE})
+                self.assertEqual(events['pull_request']['branches'], ['release'])
+                self.assertEqual(set(events['push']['branches']), {'release', FEATURE})
                 for event in ('pull_request', 'push'):
                     self.assertNotIn('paths', events[event])
                 # PRs from any source are admitted; unrelated push refs are not.
@@ -48,7 +48,7 @@ class MainWorkflowTests(unittest.TestCase):
                 for job in workflow(name)['jobs'].values():
                     if not any(step.get('uses', '').startswith('aws-actions/') for step in job.get('steps', [])):
                         continue
-                    for constraint in ("github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'", "vars.AWS_OPERATIONS_ENABLED == 'true'"):
+                    for constraint in ("github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/release'", "vars.AWS_OPERATIONS_ENABLED == 'true'"):
                         self.assertIn(constraint, job['if'])
 
     def test_actual_cloud_gate(self):

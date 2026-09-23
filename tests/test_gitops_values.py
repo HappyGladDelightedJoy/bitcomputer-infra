@@ -298,12 +298,12 @@ class PullRequestTests(Base):
         patcher.start()
         self.addCleanup(patcher.stop)
         origin = Path(self.temp.name) / 'origin.git'
-        self.git('init', '--bare', '-b', 'main', str(origin), cwd=self.temp.name)
-        self.git('init', '-b', 'main', cwd=self.gitops)
+        self.git('init', '--bare', '-b', 'release', str(origin), cwd=self.temp.name)
+        self.git('init', '-b', 'release', cwd=self.gitops)
         self.git('add', '.', cwd=self.gitops)
         self.git('commit', '-m', 'snapshot', cwd=self.gitops)
         self.git('remote', 'add', 'origin', str(origin), cwd=self.gitops)
-        self.git('push', 'origin', 'main', cwd=self.gitops)
+        self.git('push', 'origin', 'release', cwd=self.gitops)
         self.origin = origin
         self.gh = []
 
@@ -346,7 +346,7 @@ class PullRequestTests(Base):
         self.git('fetch', 'origin', cwd=self.gitops)
         self.git('merge', '--squash', f'origin/{first}', cwd=self.gitops)
         self.git('commit', '-m', 'squash merge', cwd=self.gitops)
-        self.git('push', 'origin', 'main', cwd=self.gitops)
+        self.git('push', 'origin', 'release', cwd=self.gitops)
         outputs = valid_outputs('prod', 'cluster')
         outputs['efs_id']['value'] = 'fs-456def'
         url = self.open(self.plan(outputs=outputs), now=SECOND)
@@ -399,7 +399,7 @@ class PullRequestTests(Base):
     def test_no_pr_when_origin_main_already_matches(self):
         self.plan().write()
         self.git('commit', '-am', 'already applied', cwd=self.gitops)
-        self.git('push', 'origin', 'main', cwd=self.gitops)
+        self.git('push', 'origin', 'release', cwd=self.gitops)
         url = self.open()
         self.assertIsNone(url)
         self.assertEqual(self.gh, [])

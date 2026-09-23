@@ -22,7 +22,7 @@ ALB = f'arn:aws:elasticloadbalancing:{REGION}:{ACCOUNT}:loadbalancer/app/interna
 MQ_LOG = '/aws/amazonmq/broker/b-1234/general'
 ENV = dict(AWS_ACCOUNT_ID=ACCOUNT, TF_STATE_BUCKET='private-state-bucket',
            TF_STATE_REGION=REGION, GITHUB_REPOSITORY='owner/infra',
-           GITHUB_REF='refs/heads/main', GITHUB_SHA='a' * 40,
+           GITHUB_REF='refs/heads/release', GITHUB_SHA='a' * 40,
            GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1', GH_TOKEN='test-token')
 
 
