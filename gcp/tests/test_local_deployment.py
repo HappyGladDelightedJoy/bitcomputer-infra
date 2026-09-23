@@ -11,6 +11,39 @@ except ModuleNotFoundError:
 
 
 class LocalDeploymentTests(unittest.TestCase):
+    def backup_change(self, enabled=True, start_time='00:31'):
+        before = {'settings': [{'tier': 'db-custom-2-7680', 'backup_configuration': [{
+            'enabled': enabled, 'start_time': start_time, 'binary_log_enabled': True,
+            'transaction_log_retention_days': 7}]}]}
+        after = copy.deepcopy(before)
+        after['settings'][0]['backup_configuration'][0].update(enabled=True, start_time='18:00')
+        return {'actions': ['update'], 'before': before, 'after': after}
+
+    def test_promotion_restores_declared_backup_time_after_dms_enabled_backups(self):
+        for enabled in (True, False):
+            change = self.backup_change(enabled=enabled)
+            original = copy.deepcopy(change)
+            self.assertTrue(contract.backup_only(change))
+            self.assertEqual(change, original)
+
+    def test_backup_reconciliation_rejects_unrelated_changes(self):
+        for key, value in [('binary_log_enabled', False), ('transaction_log_retention_days', 1),
+                           ('start_time', '12:00'), ('enabled', False)]:
+            change = self.backup_change()
+            change['after']['settings'][0]['backup_configuration'][0][key] = value
+            with self.subTest(key=key):
+                self.assertFalse(contract.backup_only(change))
+        change = self.backup_change()
+        change['after']['settings'][0]['tier'] = 'db-custom-4-15360'
+        self.assertFalse(contract.backup_only(change))
+
+    def test_backup_time_restore_is_rejected_before_promotion(self):
+        plan = self.plan()
+        plan['resource_changes'] = [{'address': 'module.sql.google_sql_database_instance.mysql[0]',
+                                    'change': self.backup_change()}]
+        with self.assertRaises(ValueError):
+            contract.review_plan(plan, 'foundation', 'REPLICATING', 'kdt4-4', 'emr-platform-dr', 'asia-northeast3')
+
     def setUp(self):
         self.assertIsNotNone(contract, 'local_contract stage orchestration is missing')
 

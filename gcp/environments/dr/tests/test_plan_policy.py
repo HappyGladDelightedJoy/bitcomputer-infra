@@ -1,3 +1,4 @@
+import copy
 """Policy regression tests use planned values, not Terraform source text."""
 import json
 from pathlib import Path
@@ -166,6 +167,21 @@ class PlanPolicyTests(unittest.TestCase):
             "google_sql_database_instance", address, before, after,
         )], "primary")
         self.assertEqual(checker(plan), address)
+
+    def test_dms_promotion_restores_service_selected_backup_time(self):
+        checker = self.dms_promotion_checker()
+        before = {"instance_type": "CLOUD_SQL_INSTANCE", "master_instance_name": None, "settings": [{"backup_configuration": [{
+            "enabled": True, "start_time": "00:31", "binary_log_enabled": True,
+        }]}]}
+        after = copy.deepcopy(before)
+        after["settings"][0]["backup_configuration"][0]["start_time"] = "18:00"
+        resource = {"address": check_plan_policy.SQL_INSTANCE_ADDRESS,
+                    "type": "google_sql_database_instance",
+                    "change": {"actions": ["update"], "before": before, "after": after}}
+        checker(self.lifecycle_plan([resource], "primary"))
+        after["settings"][0]["backup_configuration"][0]["start_time"] = "12:00"
+        with self.assertRaises(ValueError):
+            checker(self.lifecycle_plan([resource], "primary"))
 
     def test_dms_promotion_plan_allows_noop_after_service_restores_pitr(self):
         checker = self.dms_promotion_checker()

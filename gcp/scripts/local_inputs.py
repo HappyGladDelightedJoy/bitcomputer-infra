@@ -69,6 +69,15 @@ class LocalInputs:
         require(executable is not None, f'{argv[0]}를 PATH에서 찾지 못했습니다')
         env = {k: v for k, v in os.environ.items() if not k.startswith(('TF_VAR_', 'TF_CLI_ARGS', 'TF_LOG'))}
         env.update(TF_INPUT='0', CHECKPOINT_DISABLE='1', PYTHONUTF8='1')
+        operation = next((arg for arg in argv[1:] if not str(arg).startswith('-')), None)
+        # apply와 IAP 작업은 콘솔을 직접 사용합니다.
+        iap = argv[:3] in (['gcloud', 'compute', 'scp'], ['gcloud', 'compute', 'ssh'])
+        if (argv[0] == 'terraform' and operation == 'apply') or iap:
+            result = subprocess.run([executable, *map(str, argv[1:])], cwd=self.root,
+                                    env=env, timeout=7200)
+            if result.returncode:
+                raise ValueError(f'{argv[0]} {operation} 실패 (exit {result.returncode}). 위 터미널 오류를 확인하세요')
+            return ''
         result = subprocess.run([executable, *map(str, argv[1:])], cwd=self.root, env=env,
                                 capture_output=True, encoding='utf-8-sig', errors='replace', timeout=7200)
         if result.returncode:

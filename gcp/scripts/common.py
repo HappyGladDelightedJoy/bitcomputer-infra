@@ -228,12 +228,21 @@ def run_json(argv, *, env=None, timeout=1800, expect_json=True):
     executable = shutil.which(argv[0])
     if not executable:
         raise CommandError(f"실행 파일을 찾을 수 없습니다: {argv[0]}")
+    mutation = (argv[:3] == ['gcloud', 'container', 'clusters'] and len(argv) > 3
+                and argv[3] in ('create', 'update', 'resize', 'delete', 'get-credentials'))
+    live = mutation or not expect_json
+    if live:
+        print('실행 중: ' + ' '.join(argv[:4]), flush=True)
     try:
-        result = subprocess.run([executable, *argv[1:]], check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=timeout)
+        result = subprocess.run([executable, *argv[1:]], check=False,
+                                stdout=subprocess.PIPE if expect_json else None,
+                                stderr=None if live else subprocess.PIPE,
+                                text=True, encoding="utf-8", errors="replace", env=env, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CommandError(f"명령 실행 실패: {argv[0]}") from exc
     if result.returncode:
-        raise CommandError(f"{argv[0]} 실패({result.returncode}): {result.stderr.strip()[:2000]}")
+        detail = (result.stderr or "위 터미널 오류를 확인하세요").strip()[:2000]
+        raise CommandError(f"{argv[0]} 실패({result.returncode}): {detail}")
     if not expect_json or not result.stdout.strip():
         return None
     try:
