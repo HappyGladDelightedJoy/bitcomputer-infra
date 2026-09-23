@@ -23,6 +23,8 @@ VS Code PowerShell에서 저장소 루트로 이동합니다. `python`, `terrafo
 
 ```powershell
 Set-Location C:\work\HappyGladDelightedJoy\bitcomputer-infra
+$env:PYTHONUTF8 = "1"
+$env:PYTHONIOENCODING = "utf-8"
 python -m pip install -r gcp/requirements.txt
 ```
 
@@ -47,6 +49,8 @@ if ($LASTEXITCODE -ne 0) { throw 'backend 확인·초기화 실패' }
 python gcp/scripts/local_inputs.py status
 if ($LASTEXITCODE -ne 0) { throw '현재 상태 확인 실패' }
 ```
+
+Terraform apply 및 IAP 전송·Bastion 실행은 표준 출력과 오류를 터미널에 실시간 표시합니다. plan/output의 JSON 캡처와 비공개 진단 파일은 유지합니다. Bastion 번들은 Python UTF-8과 unbuffered 출력을 사용하며 Python 3.11 문법을 지원합니다.
 
 등록은 기존 파일을 덮어쓰지 않습니다. `init`은 지정 프로젝트의 bucket과 `gcp/dr` prefix를 사용하며, 이미 다른 backend에 연결돼 있으면 멈춥니다. 자동 state 이전은 없습니다. `status`의 `REPLICATING`은 SQL 역할 판별 결과이며 **CDC의 최신성·무손실을 보증하지 않습니다.** DMS 상태와 실제 복제 지연은 별도로 확인합니다.
 
@@ -239,7 +243,24 @@ python gcp/scripts/local_inputs.py plan --stage delivery
 if ($LASTEXITCODE -ne 0) { throw 'delivery plan 실패' }
 ```
 
-공통 apply로 승격 후 SQL 백업 설정 등을 반영합니다. 이어서 앱 쓰기 권한을 GCP에 부여하기로 결정한 뒤 실행합니다.
+공통 apply로 승격 후 SQL 백업 설정을 반영합니다. DMS가 승격하면서 백업을 이미 켜고 임의 시각을 지정할 수 있습니다. 승격 완료 뒤에는 백업 활성화와 선언된 UTC 18:00 복원만 허용하며, DB 사양·보존 기간·다른 SQL 속성 변경은 계속 차단합니다. 수동 plan 검사 도구도 같은 정책을 사용합니다. 이전에 생성한 plan은 재사용하지 않습니다.
+
+### Filestore 디렉터리 준비
+
+앱 활성화 전에 아래 명령을 실행합니다. Terraform handoff의 Filestore IP·공유 이름을 읽어 IAP로 Bastion에서 실행하므로 주소를 직접 입력하지 않습니다.
+
+~~~powershell
+python gcp/scripts/bastion_operations.py files --execute --confirm-project kdt4-4
+if ($LASTEXITCODE -ne 0) { throw '파일 준비 실패: 앱 활성화를 진행하지 마세요' }
+~~~
+
+GKE에는 ROOT_SQUASH가 적용되고 Bastion 고정 IP /32에만 NO_ROOT_SQUASH가 허용됩니다. 따라서 GKE의 root Job으로 mkdir/chown을 실행하면 Permission denied가 발생합니다. 권한 정책을 완화하지 말고 위 Bastion 명령을 사용합니다. Bastion 고정 이미지의 nfs-common·sudo·setpriv가 필요하며 런타임 인터넷 설치는 하지 않습니다.
+
+도구는 certificates·images 두 디렉터리만 UID/GID 1000, 모드 0770으로 준비합니다. 하위 기존 파일에는 재귀 chown/chmod를 수행하지 않습니다. 심볼릭 링크는 거부하고 UID 1000으로 임시 파일 생성·삭제를 검사합니다. 명령 실패는 즉시 반환하며 마운트를 해제합니다. 성공 시 PASS를 출력합니다. 기존 이미지·PDF 복구는 별도이며 이 명령이 복구를 대신하지 않습니다.
+
+실패한 일회성 Kubernetes Job은 complete 조건만 기다리면 Failed 이후에도 timeout까지 대기합니다. Job/Pod 상태·이벤트와 kubectl logs로 원인을 확인하고, 이 디렉터리 준비에는 Job을 재생성하지 않습니다.
+
+앱 DB 사용자·권한과 Redis 시크릿까지 준비된 뒤 앱 쓰기 권한을 GCP에 부여하기로 결정하고 실행합니다.
 
 ```powershell
 $activeArgs = @(
@@ -277,3 +298,9 @@ python gcp/scripts/service_health.py http
 - 완료한 단계의 활성화 플래그를 되돌리는 실행은 차단합니다. 기존 수동 단계용 overlay를 추가로 섞지 않습니다.
 - 원본 입력 파일과 진단 로그·plan은 로컬 비공개 자료입니다. Git 커밋·화면 촬영 대상으로 사용하지 않습니다.
 - 인증, GitHub 승인, Secret 준비 등 첫 설치 작업과 반복 failover 단계를 구분합니다. 초기 준비를 끝내도 클러스터·스토리지 생성 시간은 그대로 필요합니다.
+
+### 승격·DNS 확인 시 주의
+
+- DMS 승격 명령에는 지원하지 않는 --async를 넣지 않습니다. 요청 후 describe로 DMS COMPLETED와 Cloud SQL RUNNABLE·CLOUD_SQL_INSTANCE·masterInstanceName 없음까지 확인합니다. 요청을 반복하지 않습니다.
+- Route 53 INSYNC는 권한 DNS 반영 완료입니다. 이전 CloudFront CNAME TTL이 남아 있으면 재귀 DNS는 계속 이전 응답을 반환할 수 있습니다. 로컬 DNS 캐시 삭제가 1.1.1.1의 캐시까지 지우지는 않습니다.
+- 이전 TTL 만료 후 GCP IP 응답과 일반 브라우저 업무 동작을 확인합니다. 강제 IP 매핑 테스트 브라우저와 구분하고 DNS 변경 요청을 반복하지 않습니다.

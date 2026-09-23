@@ -30,9 +30,11 @@ def checked_release(value):
 
 
 def remote_commands(operation, project, revision=None):
-    require(operation in ('cluster', 'bootstrap', 'resume', 'smoke'), '지원하지 않는 Bastion 작업')
+    require(operation in ('cluster', 'bootstrap', 'resume', 'smoke', 'files'), '지원하지 않는 Bastion 작업')
     require(re.fullmatch(r'[a-z][a-z0-9-]{4,28}[a-z0-9]', project), 'project ID 형식 오류')
     flags = ['--config', 'cluster-dr.yaml', '--execute', '--confirm-project', project]
+    if operation == 'files':
+        return [['python3', 'scripts/file_prepare.py', *flags]]
     credentials = ['python3', 'scripts/cluster.py', 'credentials', *flags, '--kubeconfig', 'dr.kubeconfig']
     if operation == 'cluster':
         return [['python3', 'scripts/cluster.py', 'create', *flags],
@@ -101,7 +103,7 @@ def pack(root, directory, operation, project, revision=None):
         shutil.copyfile(source, scripts / source.name)
     if (directory / 'gitops').exists():
         shutil.copytree(directory / 'gitops', payload / 'gitops')
-    (payload / 'run.sh').write_text('set -eu\nexport PYTHONUTF8=1\n' +
+    (payload / 'run.sh').write_text('set -eu\nexport PYTHONUTF8=1\nexport PYTHONUNBUFFERED=1\n' +
                                    '\n'.join(shlex.join(cmd) for cmd in remote_commands(operation, project, revision)) + '\n',
                                    encoding='utf-8', newline='\n')
     archive = directory / 'bundle.tgz'
@@ -115,7 +117,7 @@ def pack(root, directory, operation, project, revision=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=('cluster', 'bootstrap', 'resume', 'smoke', 'render', 'render-active'))
+    parser.add_argument('operation', choices=('cluster', 'bootstrap', 'resume', 'smoke', 'files', 'render', 'render-active'))
     parser.add_argument('--config', default=str(ROOT / 'gcp/deployment/local.json'))
     parser.add_argument('--release')
     parser.add_argument('--reviewed-gitops-sha')

@@ -42,12 +42,17 @@ def check_forward(prior, desired):
 def backup_only(change):
     before, after = copy.deepcopy(change.get('before') or {}), copy.deepcopy(change.get('after') or {})
     try:
-        old = before['settings'][0]['backup_configuration'][0].pop('enabled')
-        new = after['settings'][0]['backup_configuration'][0].pop('enabled')
-    except (KeyError, IndexError, TypeError):
+        old_backup = before['settings'][0]['backup_configuration'][0]
+        new_backup = after['settings'][0]['backup_configuration'][0]
+        old_enabled, new_enabled = old_backup.pop('enabled'), new_backup.pop('enabled')
+        old_time, new_time = old_backup.pop('start_time', None), new_backup.pop('start_time', None)
+    except (KeyError, IndexError, TypeError, AttributeError):
         return False
-    return old is False and new is True and before == after
-
+    # DMS promotion can enable backups with a service-selected time.
+    time_restore = old_time != new_time and new_time == '18:00'
+    return (type(old_enabled) is bool and new_enabled is True
+            and (old_time == new_time or time_restore)
+            and (old_enabled is False or time_restore) and before == after)
 
 def review_plan(plan, stage, phase, project, name, region):
     require(not plan.get('errored'), '오류가 있는 Terraform plan')
@@ -79,6 +84,6 @@ def review_plan(plan, stage, phase, project, name, region):
                 f'기존 Pilot Light 리소스 변경 차단: {address}')
         if address.startswith('module.sql.'):
             require(phase == 'PROMOTED' and actions == ['update'] and backup_only(change),
-                    'SQL 변경은 승격 후 자동 백업 복원만 허용합니다')
+                    'SQL 변경은 승격 후 백업 활성화·선언된 백업 시각(18:00) 복원만 허용합니다')
         changes.append({'address': address, 'actions': actions})
     return changes

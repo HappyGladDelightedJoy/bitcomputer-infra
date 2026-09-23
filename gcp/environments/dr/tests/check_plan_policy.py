@@ -9,6 +9,9 @@ from pathlib import Path
 import re
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+from local_contract import backup_only
+
 
 def require(condition: bool, message: str) -> None:
     if not condition:
@@ -209,18 +212,6 @@ def check_dms_start_plan(plan: dict) -> str:
     return DMS_START_ADDRESS
 
 
-def _without_backup_enabled(value: dict) -> tuple[dict, bool | None]:
-    normalized = copy.deepcopy(value)
-    settings = normalized.get("settings") or []
-    require(len(settings) == 1, "Promotion plan must contain one Cloud SQL settings block.")
-    backups = settings[0].pop("backup_configuration", None) or []
-    require(len(backups) == 1, "Promotion plan must contain one Cloud SQL backup block.")
-    backup = backups[0]
-    enabled = backup.pop("enabled", None)
-    settings[0]["backup_configuration"] = [backup]
-    return normalized, enabled
-
-
 def check_dms_promotion_plan(plan: dict) -> str:
     require_lifecycle_output(plan, "primary")
     require_sql_runtime(plan, "primary")
@@ -239,16 +230,8 @@ def check_dms_promotion_plan(plan: dict) -> str:
     )
     change = resource.get("change", {})
     require(change.get("actions") == ["update"], "Promotion reconciliation must be an in-place SQL update.")
-    before_without_enabled, before_enabled = _without_backup_enabled(change.get("before") or {})
-    after_without_enabled, after_enabled = _without_backup_enabled(change.get("after") or {})
-    require(
-        before_without_enabled == after_without_enabled,
-        "Promotion reconciliation may change only Cloud SQL backup enabled.",
-    )
-    require(
-        before_enabled is False and after_enabled is True,
-        "Promotion reconciliation must restore Cloud SQL automated backups.",
-    )
+    require(backup_only(change),
+            "Promotion reconciliation may change only Cloud SQL backup enabled and restore start_time to 18:00.")
     return SQL_INSTANCE_ADDRESS
 
 
