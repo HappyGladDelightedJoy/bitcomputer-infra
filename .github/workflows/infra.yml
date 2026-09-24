@@ -145,7 +145,8 @@ jobs:
   # private repository. The decision lives in an issue instead and stays as the
   # audit trail. This job holds no cloud credentials and never reads the plan; the
   # approver opens the linked plan run, which already printed the reviewed
-  # addresses and actions.
+  # addresses and actions. A repository admin (who also triggered the run) skips
+  # the wait; the issue is still opened and closed as the record.
   approval:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release' && vars.AWS_OPERATIONS_ENABLED == 'true' && (inputs.operation == 'apply' || inputs.operation == 'bootstrap-cluster')
     needs: manual-guard
@@ -165,7 +166,7 @@ jobs:
       - name: Validate the approver list before opening an issue
         run: |
           python3 scripts/approval.py --check-only --environment "${{ inputs.environment }}"             --plan-run-id "${{ inputs.plan_run_id }}" --plan-run-attempt "${{ inputs.plan_run_attempt }}"
-      - name: Wait for a second person to approve the apply
+      - name: Wait for a second person to approve the apply (admins skip)
         run: |
           python3 scripts/approval.py --environment "${{ inputs.environment }}"             --plan-run-id "${{ inputs.plan_run_id }}" --plan-run-attempt "${{ inputs.plan_run_attempt }}"
 

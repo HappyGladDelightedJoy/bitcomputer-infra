@@ -23,12 +23,18 @@ ENV = {
 class FakeClient:
     """Records writes and replays a scripted comment timeline."""
 
-    def __init__(self, timeline=()):
+    def __init__(self, timeline=(), permissions=None):
         self.timeline = list(timeline)
+        self.permissions = permissions or {}
         self.writes = []
         self.state = None
 
     def request(self, method, path, payload=None):
+        if method == 'GET' and path.startswith('collaborators/'):
+            level = self.permissions.get(path.split('/')[1])
+            if level == 'error':
+                raise approval.ApprovalError('GitHub API GET collaborators failed with 403')
+            return {'permission': level}
         self.writes.append((method, path, payload))
         if method == 'POST' and path == 'issues':
             return {'number': 7}
@@ -133,6 +139,42 @@ class DecisionTests(unittest.TestCase):
         instance.run('prod', '5', '1')
         self.assertNotIn('arn:aws', str(client.writes))
         self.assertNotIn('TF_STATE_BUCKET', str(client.writes))
+
+
+class AdminTests(unittest.TestCase):
+    def test_admin_applies_without_waiting_and_leaves_a_closed_issue(self):
+        client = FakeClient(permissions={'requester': 'admin'})
+        self.assertEqual(gate(client).run('prod', '5', '1'), 0)
+        self.assertEqual(client.state, 'closed')
+        self.assertFalse(any(method == 'GET' for method, _, _ in client.writes))
+        self.assertTrue(client.writes[0][2]['title'].startswith('Apply by admin: prod'))
+        self.assertIn('actions/runs/5/attempts/1', client.writes[0][2]['body'])
+        self.assertIn('repository admin', client.writes[1][2]['body'])
+
+    def test_admin_does_not_need_a_second_name_in_the_approver_list(self):
+        client = FakeClient(permissions={'requester': 'admin'})
+        self.assertEqual(gate(client, DEPLOY_APPROVERS='requester').run('prod', '5', '1'), 0)
+
+    def test_write_access_still_waits_for_a_second_person(self):
+        client = FakeClient([[comment('reviewer', 'approve')]], permissions={'requester': 'write'})
+        self.assertEqual(gate(client, ticks=[0, 1]).run('prod', '5', '1'), 0)
+        self.assertTrue(client.writes[0][2]['title'].startswith('Apply approval:'))
+        self.assertIn('Approved by @reviewer', client.writes[-2][2]['body'])
+
+    def test_failed_permission_lookup_falls_back_to_the_gate(self):
+        client = FakeClient([[comment('requester', 'approve')]], permissions={'requester': 'error'})
+        with self.assertRaises(approval.ApprovalError):
+            gate(client, ticks=[0, 10 ** 6]).run('prod', '5', '1')
+
+    def test_re_run_by_a_non_admin_does_not_inherit_the_admin_skip(self):
+        client = FakeClient([[]], permissions={'requester': 'admin', 'writer': 'write'})
+        with self.assertRaises(approval.ApprovalError):
+            gate(client, ticks=[0, 10 ** 6], GITHUB_TRIGGERING_ACTOR='writer').run('prod', '5', '1')
+        self.assertTrue(client.writes[0][2]['title'].startswith('Apply approval:'))
+
+    def test_re_run_by_another_admin_keeps_the_skip(self):
+        client = FakeClient(permissions={'requester': 'admin', 'owner2': 'admin'})
+        self.assertEqual(gate(client, GITHUB_TRIGGERING_ACTOR='owner2').run('prod', '5', '1'), 0)
 
 
 class WorkflowWiringTests(unittest.TestCase):
