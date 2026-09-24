@@ -8,6 +8,14 @@ without one, and leaves the decision in an issue that stays as the audit trail.
 The job that runs this holds no cloud credentials. Approvers read the plan run
 linked from the issue; that run already printed the reviewed addresses and
 actions, and only that summary ever leaves the private plan storage.
+
+Repository admins apply without a second person. Admins can already change the
+workflow, the approver list and the branch rules, so the gate never held them;
+it only slowed them down. The issue is still opened and closed at once so the
+apply stays in the audit trail. Both the actor and the person who triggered the
+run must be admins - a re-run keeps the original actor, and without the second
+check anyone with write access could re-run an admin's apply unreviewed. If the
+permission lookup fails the normal two-person gate applies.
 """
 import argparse
 import json
@@ -79,6 +87,23 @@ class Gate:
         require(others, 'The only approver is the requester; an apply needs a second person.')
         return names, actor, others
 
+    def is_admin(self, login):
+        try:
+            result = self.client.request('GET', f'collaborators/{urllib.parse.quote(login)}/permission')
+        except ApprovalError:
+            return False
+        return isinstance(result, dict) and result.get('permission') == 'admin'
+
+    def admin_actor(self):
+        """The admin who may skip the gate, or None."""
+        actor = self.setting('GITHUB_ACTOR')
+        require(actor, 'GITHUB_ACTOR is missing.')
+        triggering = self.setting('GITHUB_TRIGGERING_ACTOR') or actor
+        for login in {actor.lower(): actor, triggering.lower(): triggering}.values():
+            if not LOGIN.fullmatch(login) or not self.is_admin(login):
+                return None
+        return actor
+
     def minutes(self, key, default):
         raw = self.setting(key) or str(default)
         require(raw.isdigit() and 0 < int(raw) <= 24 * 60, f'{key} must be minutes between 1 and 1440.')
@@ -90,16 +115,30 @@ class Gate:
         require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', self.setting('GITHUB_REPOSITORY') or ''),
                 'GITHUB_REPOSITORY is missing.')
         require(re.fullmatch(r'[0-9a-f]{40}', self.setting('GITHUB_SHA') or ''), 'GITHUB_SHA is missing.')
-        names, actor, others = self.approvers()
         self.minutes('APPROVAL_TIMEOUT_MINUTES', 60)
-        return names, actor, others
+        admin = self.admin_actor()
+        if admin:
+            return None, admin, []
+        return self.approvers()
 
-    def body(self, environment, run_id, attempt, others):
+    def body(self, environment, run_id, attempt, others, admin=False):
         server = self.setting('GITHUB_SERVER_URL', 'https://github.com')
         repository = self.setting('GITHUB_REPOSITORY')
         plan = f'{server}/{repository}/actions/runs/{run_id}/attempts/{attempt}'
         apply_run = f'{server}/{repository}/actions/runs/{self.setting("GITHUB_RUN_ID")}'
         listed = ', '.join(f'@{name}' for name in others)
+        if admin:
+            return (
+                f'`{self.setting("GITHUB_ACTOR")}` applied on **{environment}** as a repository admin; '
+                'no second approval is required.\n\n'
+                f'| | |\n|---|---|\n'
+                f'| Environment | `{environment}` |\n'
+                f'| Reviewed commit | `{self.setting("GITHUB_SHA")}` |\n'
+                f'| Saved plan | [run {run_id} attempt {attempt}]({plan}) |\n'
+                f'| Apply run | [{self.setting("GITHUB_RUN_ID")}]({apply_run}) |\n\n'
+                'The saved plan run lists the addresses and actions. The apply reuses that stored '
+                'binary plan, and a plan containing a delete or replace was already rejected.'
+            )
         return (
             f'`{self.setting("GITHUB_ACTOR")}` requested an apply on **{environment}**.\n\n'
             f'| | |\n|---|---|\n'
@@ -142,6 +181,16 @@ class Gate:
 
     def run(self, environment, run_id, attempt):
         names, actor, others = self.check(environment, run_id, attempt)
+        if names is None:
+            issue = self.client.request('POST', 'issues', {
+                'title': f'Apply by admin: {environment} from plan run {run_id}.{attempt}',
+                'body': self.body(environment, run_id, attempt, others, admin=True),
+            })
+            number = issue.get('number')
+            require(isinstance(number, int), 'The audit issue was not created.')
+            self.close(number, f'@{actor} is a repository admin. The apply job continues without a second approval.')
+            print(f'{actor} is a repository admin; no approval needed. Recorded in issue #{number}.', file=self.out)
+            return 0
         timeout = self.minutes('APPROVAL_TIMEOUT_MINUTES', 60)
         poll = int(self.setting('APPROVAL_POLL_SECONDS') or '15')
         issue = self.client.request('POST', 'issues', {
@@ -177,8 +226,11 @@ def main(argv=None):
     try:
         if args.check_only:
             require(token, 'GITHUB_TOKEN is missing.')
-            gate.check(args.environment, args.plan_run_id, args.plan_run_attempt)
-            print('Approval inputs and approver list are valid.')
+            names, actor, _ = gate.check(args.environment, args.plan_run_id, args.plan_run_attempt)
+            if names is None:
+                print(f'Approval inputs are valid. {actor} is a repository admin and needs no second approval.')
+            else:
+                print('Approval inputs and approver list are valid.')
             return 0
         return gate.run(args.environment, args.plan_run_id, args.plan_run_attempt)
     except ApprovalError as error:
