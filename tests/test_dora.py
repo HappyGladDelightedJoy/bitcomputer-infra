@@ -700,9 +700,7 @@ class WorkflowTests(unittest.TestCase):
         if 'schedule' in self.workflow()['on']:
             return
         text = self.workflow_text()
-        self.assertRegex(text, r"
-\s*# schedule:\s*
-", 'paused trigger must stay in the file as a comment')
+        self.assertRegex(text, r"\n\s*# schedule:\s*\n", 'paused trigger must stay in the file as a comment')
         # Whoever revives it has to fix the branch/trust mismatch first; say so next to it.
         self.assertIn('신뢰 정책', text)
 
