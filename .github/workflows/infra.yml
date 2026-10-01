@@ -10,8 +10,13 @@ on:
   # DORA collection only. Datadog drops series points older than an hour, so the
   # cadence is a correctness constraint rather than a preference: a slower
   # schedule would tag every deployment late and graph it at collection time.
-  schedule:
-    - cron: '*/30 * * * *'
+  #
+  # 2026-10-01 잠시 꺼 둔다. 스케줄은 기본 브랜치(main)에서 뜨는데 새 계정의 OIDC
+  # 신뢰 정책은 release 만 허용해 자격증명 단계에서 매번 실패했고, 클러스터도 철거
+  # 상태라 볼 것이 없다. 재구축 뒤 DORA 가 필요하면 아래 두 줄을 되살리되, 그때는
+  # 기본 브랜치를 release 로 바꾸거나 신뢰 정책에 그 브랜치를 넣어야 한다.
+  # schedule:
+  #   - cron: '*/30 * * * *'
   workflow_dispatch:
     inputs:
       operation:
