@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 import io
 import json
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -679,13 +680,37 @@ class WorkflowTests(unittest.TestCase):
         options = self.workflow()['on']['workflow_dispatch']['inputs']['operation']['options']
         self.assertIn('dora', options)
 
-    def test_the_collector_runs_on_a_schedule(self):
-        self.assertIn('schedule', self.workflow()['on'])
+    def workflow_text(self):
+        return (ROOT / '.github/workflows/infra.yml').read_text(encoding='utf-8')
+
+    def scheduled_crons(self):
+        """Live cron expressions, or the commented-out ones while the schedule is paused.
+
+        The schedule fires from the default branch, and the new account's trust
+        policy admits release alone, so the trigger is paused as a comment until the
+        two agree again (2026-10-01). The cadence contract below must hold for the
+        expression that will be revived, not only for a live one.
+        """
+        schedule = self.workflow()['on'].get('schedule')
+        if schedule:
+            return [entry['cron'] for entry in schedule]
+        return re.findall(r"^\s*#\s+- cron: '([^']+)'", self.workflow_text(), re.MULTILINE)
+
+    def test_the_collector_is_scheduled_or_paused_with_a_documented_reason(self):
+        if 'schedule' in self.workflow()['on']:
+            return
+        text = self.workflow_text()
+        self.assertRegex(text, r"
+\s*# schedule:\s*
+", 'paused trigger must stay in the file as a comment')
+        # Whoever revives it has to fix the branch/trust mismatch first; say so next to it.
+        self.assertIn('신뢰 정책', text)
 
     def test_the_schedule_is_inside_the_datadog_ingestion_window(self):
         # A slower cadence would push every point past the one-hour limit and
         # every deployment would arrive tagged late.
-        expressions = [entry['cron'] for entry in self.workflow()['on']['schedule']]
+        expressions = self.scheduled_crons()
+        self.assertTrue(expressions, 'no cron expression, live or paused, in infra.yml')
         self.assertTrue(any(entry.startswith('*/') and int(entry.split()[0][2:]) <= 30
                             for entry in expressions), expressions)
 
